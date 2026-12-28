@@ -50,6 +50,9 @@ jobs:
               print("Expected format: <type>/<issue-number>-<short-kebab-summary>, <type>/<short-kebab-summary> or epic/v<version>")
               print("Allowed prefixes: feat/, fix/, docs/, chore/, refactor/, test/, ci/, perf/, security/, release/")
               sys.exit(1)
+          if base != "main" and not epic.match(base):
+              print(f"::error::A pull request targets main or an epic's branch, not '{base}'")
+              sys.exit(1)
           if base == "main" and not (epic.match(branch) or bot.match(branch) or branch.startswith("security/")):
               print(f"::error::Only an epic's branch, a security/ branch or a dependency bot targets main; '{branch}' targets its epic's branch")
               sys.exit(1)

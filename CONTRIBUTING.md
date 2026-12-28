@@ -12,6 +12,7 @@ Where GitHub offers rulesets to this repository, two active GitHub Repository Ru
 
 - **Pull Requests required:** Direct pushes to `main` are blocked; every change lands via a PR.
 - **Merge methods:** An epic pull request lands on `main` as a merge commit, and a branch that addresses a security advisory as a squash. The owner makes both.
+- **Up to date:** A pull request must contain the tip of `main` before it merges.
 - **Force pushes & deletions blocked:** `main` cannot be force-pushed or deleted.
 - **Required status checks:** `PR Conventions` and `Secret scan` from the first session; the scaffold sub-issue adds the project's CI checks. CodeQL runs on every pull request and reports to the Security tab; it is not a required check until the scaffold sub-issue decides.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
@@ -90,7 +91,7 @@ PR titles and squash commit messages must follow [Conventional Commits](https://
 Allowed types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `perf`, `security`, `build`, `revert`.
 Use `!` before `:` (e.g., `feat(api)!: ...`) for breaking changes.
 
-> **Enforced automatically:** The `PR Conventions` GitHub Actions workflow validates both the branch name and PR title on every pull request.
+> **Enforced automatically:** The `PR Conventions` GitHub Actions workflow validates the branch name, the PR title and where the pull request points on every pull request.
 
 **Examples:**
 
@@ -116,19 +117,21 @@ Each sub-issue is sized for one or two focused task pull requests and owns one t
 
 ### From a sub-issue to `main`
 
-The session that hands out a task is its parent. The session that does the task opens the pull request and stops there.
+The session that hands out a task is its parent, and a session that makes a change itself is its own parent.
 
 1. When work on an epic starts, its branch `epic/v<version>` is cut from `main`.
-2. A task branch is cut from the epic's branch, and its pull request targets the epic's branch.
-3. A fresh subagent reviews the diff of the task pull request, and the parent triages each finding:
+2. A task branch is cut from the epic's branch, and its pull request targets the epic's branch. The session that does the task opens the pull request and does not merge it. CI is watched until it is green: by the task session where it can wait, otherwise by the parent, which sends a failure back to the task session.
+3. A fresh subagent reviews the diff of the pull request, and the parent triages each finding:
    - `Fix now` or `Major`: fixed in that pull request.
-   - Any other label: filed as an issue, under the epic it belongs to, or in the backlog, which is an issue with no parent and no milestone.
+   - Any other label: filed as an issue, under the epic it belongs to or in the backlog, which holds the issues with no parent and no milestone.
    - A finding the parent judges wrong: dropped, with the reason given.
-   - A security finding: never filed and never written into a comment. One in the task's own diff is fixed there; any other is raised with the owner directly.
-4. Once those fixes are in and CI is green on the last commit, the parent squash-merges the task pull request into the epic's branch and closes the sub-issue by hand.
-5. When `main` moves while the epic is open, the parent cuts a branch from the epic's branch, merges `main` into it, and merges its pull request with a merge commit. A squash would leave the epic's branch behind `main`, and `Protect main` would then refuse the epic.
+   - A security advisory, which is a finding that describes a vulnerability: never filed and never written into a comment. The parent raises it with the owner directly, and they triage it together.
+
+   The parent records the findings and what was done with each in one comment on the pull request.
+4. Once those fixes are in and CI is green on the last commit, the parent squash-merges the task pull request into the epic's branch and, when it completes the sub-issue, closes the sub-issue by hand.
+5. When `main` moves while the epic is open, the parent cuts a branch from the epic's branch, merges `main` into it, and merges its pull request with a merge commit. A squash would leave the epic's branch behind `main`, and `Protect main` would then refuse the epic. Such a pull request needs no review unless the merge had conflicts.
 6. When the epic's sub-issues are done and no pull request is open against the epic's branch, the parent opens the epic pull request into `main`, with `Closes #<number>` for the epic.
-7. A fresh subagent reviews the settled diff. A finding is fixed through a task pull request into the epic's branch. A security advisory is raised with the owner directly and triaged together, never written into a comment.
+7. A fresh subagent reviews the settled diff, and the parent triages each finding as in step 3. A fix lands through a task pull request into the epic's branch.
 8. The owner reviews the epic pull request and merges it into `main` with a merge commit. Nobody else merges into `main`.
 
 Two kinds of pull request are the exception. They target `main` directly, and the owner merges both:
