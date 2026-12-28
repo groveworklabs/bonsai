@@ -210,3 +210,15 @@ On "Impeccable's mocks come from image generation, which Bonsai doesn't have.":
 > How can we close this gap and at what cost is it closed?
 
 What this fixes: the size of the engine is a risk the owner accepts, and Bonsai is to be well-featured in its own right, not a copy of its influences. What it opens: whether Bonsai has a service and telemetry in its first public release, the names of the skills, and how mocks are produced.
+
+### The owner's choices on the service, mocks and names
+
+On 2026-12-27 the owner was shown what a catalog service and telemetry would cost, how the gap left by image generation could be closed, and three naming schemes, with a recommendation on each:
+
+1. Service and telemetry: after `v1.0.0` on the roadmap, with the catalog shipping in the plugin at `v1.0.0` and built so the service can be added without rework. The alternatives were opt-in telemetry in `v1.0.0`, or never.
+2. Mocks: measuring a build against a mock comes into `v1.0.0` as the last engine slice, with four sources for the mock: a file the user supplies, the harness's image tool, an image service called by the agent on the user's key, or a page the agent writes and the engine photographs. The alternative was later.
+3. Names: garden words for the five loops and for the five names Claude Code already owns, and the plain word for everything else. `product-design` becomes `seed`, `new-feature` `sprout`, `build` `grow`, `release` `bloom`, `maintain` `tend`, `plan` `plot`, `code-review` `inspect`, `verify` `prove`, `simplify` `prune` and `design` `style`. The alternatives were garden words throughout, or plain names typed with the `/bonsai:` prefix.
+
+The owner's answer, verbatim:
+
+> I'll take your three recommendations.
