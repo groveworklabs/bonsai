@@ -184,3 +184,29 @@ The owner's answer, verbatim:
 > 3. Build our own engine with Impeccable's design as a reference.
 
 What this fixes: the skill set is a layered catalog; Bonsai has an engine of its own, with Impeccable's design as a reference and not as a dependency; deploy-and-operate, scheduled autonomous runs and support for developer platforms such as GitHub and GitLab belong to the roadmap after `v1.0.0`.
+
+### The owner's reply at the second presentation of Gate 1
+
+Gate 1 was presented again on 2026-12-27 with the layered catalog and the engine. The owner did not approve it yet and commented on five lines. Their comments, verbatim, each under the line it was attached to:
+
+On "The engine is the largest part of the road. The parts of Impeccable that do these three jobs hold about 8 MB of Rust and 63 tuned rules, ported from scripts that already worked. Bonsai starts with nothing to port. The roadmap would build it in slices: guard, text rules, catalog, static engine, rendered engine.":
+
+> Accepted risk. We want this to be well-featured, not a facsimile of our influences.
+
+On "The catalog has to be made. Impeccable's is a hosted service that learns from all its users. Ours starts small, so the start of a new design will be Bonsai's weakest moment against it.":
+
+> Should we add a catalog to our roadmap? If we do, how much would we add in running costs for the plugin?
+
+On "No service and no telemetry. How many directions the catalog needs at v1.0.0 is left for the roadmap.":
+
+> Let's consider the cost of adding service and telemetry to our first public release.
+
+On "Working names. Five of them (code-review, simplify, verify, plan, design) are also names of commands Claude Code bundles; Bonsai's sit under its own prefix.":
+
+> We should make an intentional pass at our skill names. They need to be memorable so users can invoke them without constantly calling `/bonsai` to remember. But having some level of branding applied to the workflow names would help with collisions.
+
+On "Impeccable's mocks come from image generation, which Bonsai doesn't have.":
+
+> How can we close this gap and at what cost is it closed?
+
+What this fixes: the size of the engine is a risk the owner accepts, and Bonsai is to be well-featured in its own right, not a copy of its influences. What it opens: whether Bonsai has a service and telemetry in its first public release, the names of the skills, and how mocks are produced.
