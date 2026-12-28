@@ -4,16 +4,27 @@ Welcome to `Bonsai`! This document establishes the repository workflow, branch n
 
 ---
 
-## 1. Branch Protection (`main`)
+## 1. Branch Protection
 
-Where GitHub offers rulesets to this repository, the `main` branch is protected by an active GitHub Repository Ruleset (**Protect main**) and these settings; `SECURITY.md` lists any protection GitHub does not offer it:
+Where GitHub offers rulesets to this repository, two active GitHub Repository Rulesets protect its branches; `SECURITY.md` lists any protection GitHub does not offer it.
+
+**Protect main** covers `main`:
 
 - **Pull Requests required:** Direct pushes to `main` are blocked; every change lands via a PR.
-- **Merge commits on `main`:** An epic pull request lands on `main` as a merge commit, made by the owner. Task pull requests are squash-merged into their epic's branch, using the PR title as the commit subject.
+- **Merge commits:** An epic pull request lands on `main` as a merge commit, made by the owner.
 - **Force pushes & deletions blocked:** `main` cannot be force-pushed or deleted.
 - **Required status checks:** `PR Conventions` and `Secret scan` from the first session; the scaffold sub-issue adds the project's CI checks. CodeQL runs on every pull request and reports to the Security tab; it is not a required check until the scaffold sub-issue decides.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
 - **Auto-delete head branches:** Merged PR branches are deleted automatically on GitHub.
+
+**Protect epics** covers `epic/**`:
+
+- **Pull Requests required:** Direct pushes to an epic's branch are blocked. A task pull request is squash-merged, using the PR title as the commit subject; a merge commit is only for bringing `main` into an epic's branch.
+- **Force pushes blocked:** An epic's branch cannot be force-pushed. It can be deleted, so that GitHub deletes it once its epic has merged.
+- **Required status checks:** The checks `main` requires. A pull request need not be brought up to date with the epic's branch before it merges, so a merge does not re-run CI on every other open pull request; the next task pull request and the epic pull request test the combined state.
+- **Conversation resolution:** All PR review threads must be resolved prior to merge.
+
+To keep GitHub Actions time down, nothing runs on a push to an epic's branch, and the epic pull request is opened only when the epic's sub-issues are done.
 
 ---
 
@@ -37,7 +48,7 @@ For small maintenance or documentation changes that have no sub-issue, and only 
 <type>/<short-kebab-summary>
 ```
 
-Such a branch is cut from the open epic's branch, and its pull request closes no issue.
+Such a branch is cut from the branch of the epic in progress, and its pull request targets that branch and closes no issue.
 
 ### Allowed Prefixes (`<type>`)
 
@@ -53,9 +64,8 @@ Such a branch is cut from the open epic's branch, and its pull request closes no
 | `perf/` | Performance and throughput improvements |
 | `security/` | Security fixes and hardening |
 | `release/` | Release preparation branches |
-| `epic/` | The branch of one epic; only its pull request targets `main` |
 
-> Automated dependency bots (`dependabot/*`, `renovate/*`) are automatically exempted by CI.
+> Automated dependency bots (`dependabot/*`, `renovate/*`) are automatically exempted by CI. An epic's branch, `epic/v<version>`, is not a `<type>` and takes no issue number.
 
 **Examples:**
 
@@ -100,18 +110,26 @@ All pre-GA work is tracked under the single **`v1.0.0`** GitHub Milestone:
 
 - **`[v0.N.0]` Parent Issues (`epic`):** Track each vertical release phase and its exit criteria.
 - **Sub-Issues:** Linked natively under their parent phase issue.
-- **Linking PRs:** The pull request that completes a sub-issue uses `Closes #<number>` in its description, and the sub-issue is closed when that pull request merges, which updates its parent's progress; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`.
+- **Linking PRs:** The task pull request that completes a sub-issue uses `Closes #<number>` in its description; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`. GitHub acts on `Closes` only in a pull request that targets the default branch, so a sub-issue is closed by hand when its task pull request merges, which updates its parent's progress. The epic pull request targets `main`, and its `Closes #<number>` closes the epic.
 
-Each sub-issue is sized for one or two focused pull requests. Each sub-issue owns one branch, named `<type>/<issue-number>-<short-kebab-summary>`. No branch carries work for two issues. Each pull request addresses exactly one sub-issue. The pull request that completes it uses `Closes #<number>`; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`.
+Each sub-issue is sized for one or two focused task pull requests and owns one task branch. No branch carries work for two issues, and each task pull request addresses exactly one sub-issue.
 
 ### From a sub-issue to `main`
 
+The session that hands out a task is its parent. The session that does the task opens the pull request and stops there.
+
 1. When work on an epic starts, its branch `epic/v<version>` is cut from `main`.
-2. A sub-issue's task branch is cut from the epic's branch, and its pull request targets the epic's branch.
-3. A fresh subagent reviews the diff of the task pull request. Whoever handed out the task triages the findings: one labelled `Fix now` or `Major` is fixed in that pull request, and each of the others becomes an issue, under the epic it belongs to or in the backlog with no parent.
-4. With CI green, the task pull request is squash-merged into the epic's branch. GitHub closes an issue only from a merge into `main`, so the sub-issue is closed by hand at this point.
-5. When the epic's sub-issues are done, a fresh subagent reviews the settled diff of the epic pull request. A security advisory it finds is raised with the owner directly and triaged together, never written into a comment.
-6. The owner reviews the epic pull request and merges it into `main` with a merge commit. Nobody else merges into `main`.
+2. A task branch is cut from the epic's branch, and its pull request targets the epic's branch.
+3. A fresh subagent reviews the diff of the task pull request, and the parent triages each finding:
+   - `Fix now` or `Major`: fixed in that pull request.
+   - Any other label: filed as an issue, under the epic it belongs to, or in the backlog, which is an issue with no parent and no milestone.
+   - A finding the parent judges wrong: dropped, with the reason given.
+   - A security finding: never filed and never written into a comment. One in the task's own diff is fixed there; any other is raised with the owner directly.
+4. Once those fixes are in and CI is green on the last commit, the parent squash-merges the task pull request into the epic's branch and closes the sub-issue by hand.
+5. When `main` moves while the epic is open, the parent cuts a branch from the epic's branch, merges `main` into it, and merges its pull request with a merge commit. A squash would leave the epic's branch behind `main`, and `Protect main` would then refuse the epic.
+6. When the epic's sub-issues are done and no pull request is open against the epic's branch, the parent opens the epic pull request into `main`, with `Closes #<number>` for the epic.
+7. A fresh subagent reviews the settled diff. A finding is fixed through a task pull request into the epic's branch. A security advisory is raised with the owner directly and triaged together, never written into a comment.
+8. The owner reviews the epic pull request and merges it into `main` with a merge commit. Nobody else merges into `main`.
 
 Dependabot's pull requests are the exception: they target `main` directly, and the owner merges them.
 
@@ -122,9 +140,9 @@ Dependabot's pull requests are the exception: they target `main` directly, and t
 Before requesting review or merging a PR, verify:
 
 1. Branch name and PR title pass the `PR Conventions` check.
-2. PR links its one sub-issue with `Closes #N`, or `Refs #N` if a later PR will complete it.
+2. A task PR links its one sub-issue with `Closes #N`, or `Refs #N` if a later PR will complete it; an epic PR links its epic.
 3. Tests cover both happy paths and failure/edge cases, and pass.
-4. The PR targets its epic's branch, a fresh subagent has reviewed its diff, and every finding is fixed here or filed as an issue.
+4. A task PR targets its epic's branch. A fresh subagent has reviewed the diff, and its findings are triaged.
 
 5. **Bonsai invariants** (when the change touches a skill, a hook, the launcher or the engine):
    - A skill that deletes, discards, removes or rewrites lists what would be lost and waits for an answer first, and no skill pre-approves a destructive command (`AGENTS.md` invariant 1).

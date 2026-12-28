@@ -32,24 +32,29 @@ jobs:
           print(f"PR title valid: {title}")
           PY
 
-      - name: Validate head branch naming convention
+      - name: Validate head branch naming convention and base branch
         env:
           HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           python3 - <<'PY'
           import os, re, sys
 
           branch = os.environ["HEAD_REF"].strip()
-          allowed = re.compile(
-              r"^("
-              r"(feat|fix|docs|chore|refactor|test|ci|perf|security|release|epic)/[a-z0-9][a-z0-9._-]*"
-              r"|(dependabot|renovate)/.+"
-              r")$"
-          )
-          if not allowed.match(branch):
+          base = os.environ["BASE_REF"].strip()
+          task = re.compile(r"^(feat|fix|docs|chore|refactor|test|ci|perf|security|release)/[a-z0-9][a-z0-9._-]*$")
+          epic = re.compile(r"^epic/v[0-9]+\.[0-9]+\.[0-9]+$")
+          bot = re.compile(r"^(dependabot|renovate)/.+$")
+          if not (task.match(branch) or epic.match(branch) or bot.match(branch)):
               print(f"::error::Branch name does not match convention: '{branch}'")
-              print("Expected format: <type>/<issue-number>-<short-kebab-summary> or <type>/<short-kebab-summary>")
-              print("Allowed prefixes: feat/, fix/, docs/, chore/, refactor/, test/, ci/, perf/, security/, release/, epic/")
+              print("Expected format: <type>/<issue-number>-<short-kebab-summary>, <type>/<short-kebab-summary> or epic/v<version>")
+              print("Allowed prefixes: feat/, fix/, docs/, chore/, refactor/, test/, ci/, perf/, security/, release/")
+              sys.exit(1)
+          if base == "main" and not (epic.match(branch) or bot.match(branch)):
+              print(f"::error::Only an epic's branch targets main; '{branch}' targets its epic's branch")
+              sys.exit(1)
+          if epic.match(branch) and base != "main":
+              print(f"::error::An epic's branch targets main, not '{base}'")
               sys.exit(1)
           print(f"Branch name valid: {branch}")
           PY

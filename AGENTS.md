@@ -66,14 +66,18 @@ These are the rules of the chosen stack: Markdown skills, a POSIX shell launcher
 
 ## 4. Git, Branch and Pull Request Workflow
 
-Every change reaches `main` in two steps: a task pull request lands it on its epic's branch, and the epic's pull request lands the epic on `main`. `CONTRIBUTING.md` section 4 gives the steps.
+Every change of ours reaches `main` in two steps: a task pull request lands it on its epic's branch, and the epic's pull request lands the epic on `main`. `CONTRIBUTING.md` section 4 gives the steps in order. Dependabot's pull requests are the one exception: they target `main`, and the owner merges them.
 
-- Never push to `main` and never merge into it. The owner merges each epic pull request, with a merge commit, after their own review; the `Protect main` ruleset blocks a direct push.
+- Never push to `main` and never merge into it. The owner merges each epic pull request, with a merge commit, after their own review. No ruleset can enforce this while an agent works under the owner's account, so it rests on you.
 - All work toward `v1.0.0` sits in one milestone, with one epic per phase and the sub-issues under their epics.
 - Each epic owns one branch, `epic/v<version>`, cut from `main`. Each sub-issue owns one task branch, cut from its epic's branch and named `<type>/<issue-number>-<short-kebab-summary>`. No branch carries work for two issues.
-- Each task pull request targets its epic's branch and addresses exactly one sub-issue. The pull request that completes it uses `Closes #<number>`; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`.
-- A branch without an issue number is only for a small maintenance or documentation change that has no sub-issue. It is cut from the open epic's branch, and its pull request closes no issue.
-- A fresh subagent reviews the diff of every task pull request, and the agent that handed out the task triages what it finds: a finding labelled `Fix now` or `Major` is fixed in that pull request, and each of the others becomes an issue under its epic or in the backlog. A task pull request is squash-merged only when CI is green.
-- A fresh subagent reviews the settled diff of an epic pull request before the owner does. A security advisory it finds is raised with the owner directly and triaged together, never written into a comment.
-- Branch names are lowercase and use a prefix from `CONTRIBUTING.md`; pull request titles follow Conventional Commits with a type from `CONTRIBUTING.md`. The `PR Conventions` check enforces both.
+- Each task pull request targets its epic's branch and addresses exactly one sub-issue. The one that completes it uses `Closes #<number>`; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`. GitHub ignores `Closes` in a pull request that does not target `main`, so the sub-issue is closed by hand when that pull request merges.
+- A branch without an issue number is only for a small maintenance or documentation change that has no sub-issue. It is cut from the branch of the epic in progress, and its pull request targets that branch and closes no issue.
+- The session that hands out a task is its parent. The session that does the task opens the pull request and stops there; it does not merge.
+- A fresh subagent reviews the diff of every task pull request, and the parent triages each finding. One labelled `Fix now` or `Major` is fixed in that pull request. One the parent judges wrong is dropped, with the reason given. Each of the others becomes an issue, under the epic it belongs to or in the backlog.
+- A security finding is never filed as an issue or written into a comment. One in the task's own diff is fixed there; any other is raised with the owner directly.
+- The parent squash-merges a task pull request once those fixes are in and CI is green on its last commit, and not before.
+- When `main` moves while an epic is open, the parent brings it into the epic's branch through a pull request merged with a merge commit, never a squash.
+- When the epic's sub-issues are done, the parent opens the epic pull request, and a fresh subagent reviews the settled diff before the owner does. A security advisory it finds is raised with the owner directly and triaged together, never written into a comment.
+- Branch names are lowercase and use a prefix from `CONTRIBUTING.md`; pull request titles follow Conventional Commits with a type from `CONTRIBUTING.md`. The `PR Conventions` check enforces both, and that only an epic's branch targets `main`.
 - Never commit secrets or a real environment file. The secret scan and push protection catch mistakes; they do not replace care.
