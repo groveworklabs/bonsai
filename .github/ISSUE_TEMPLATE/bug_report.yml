@@ -1,0 +1,47 @@
+name: Bug Report
+description: >-
+  Report a bug in Bonsai
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Clear and concise description of what happened.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - "devops: CI, tooling and releases"
+        - "plugin: The plugin package, front door, launcher, hooks and standing rules"
+        - "skills: The loop, stage, technique and project skills and their conventions"
+        - "engine: The Rust engine: guard, detector, direction catalog and measurement"
+        - "design: The style skill, its commands and the catalog of directions"
+        - "live: The helper server, the in-page scripts and live mode"
+        - "docs: Guides and project documents"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Version or commit, and anything about your environment that may matter.

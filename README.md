@@ -1,44 +1,68 @@
-<!-- scaffold:template-readme -->
-# Scaffold
+# Bonsai
 
-Scaffold is a GitHub template repository for starting a software project from a clear, well-founded direction. In a repository made from it, an AI coding agent runs a first session that turns your brief idea into a researched stack decision, a roadmap to `v1.0.0` and the project's documents, carried by one docs pull request for you to review and merge, and that sets up the repository on GitHub before opening the pull request, with issues mirroring the roadmap, branch protection and security scanning.
+One coherent set of skills, hooks and tools for a coding agent, across the whole development lifecycle.
 
-> **Status:** rehearsed against a fake GitHub, and not yet run against live GitHub.
+> **Status:** pre-release. There is no code yet: the direction and the roadmap are set, and `v0.1.0` is the phase in progress. Nothing below can be installed or used today.
 
-## Use it
+Bonsai is a plugin for agentic development environments, Claude Code first. It is primarily inspired by [superpowers](https://github.com/obra/superpowers) for development process, [Impeccable](https://github.com/pbakaus/impeccable) for interface design, and [Ponytail](https://github.com/DietrichGebert/ponytail) for writing the least code that works. It is meant to be well-featured in its own right, not a copy of its influences.
 
-1. Create a repository from this template: **Use this template → Create a new repository**.
-2. Optionally, replace this README with a short brief: what you want to build, for whom, and anything you have already decided. A few lines are enough.
-3. Open an agent session in the new repository and state your idea, such as "I want to make a habit tracking app", or say "run the first session".
+## Why Bonsai?
 
-The agent finds its instructions through `AGENTS.md`. It asks only what your brief leaves open, then waits for you at four points: to confirm its playback of your brief, to approve the direction (Gate 1), to approve the roadmap (Gate 2), and, at the end, until you say you are satisfied with the pull request, before it removes Scaffold's own files and hands the pull request to you to merge. Approving the roadmap (Gate 2) is what authorises the agent to create the issues and change the repository's settings, and issues cannot be deleted through the API, so any made from a roadmap you later change stay for you to close. The agent hands you any step its credential is refused, with the command to run or the settings page to visit.
+A developer who wants a coding agent to follow good practice at every stage installs several plugins today, and they were written separately.
 
-## What the first session delivers
+- **Full coverage takes three plugins.** They overlap and sometimes contradict each other, and the developer is the one who notices and referees.
+- **Whole stages are thin or missing.** Product design and market research, security audit, release and post-release maintenance get little or no guidance.
+- **A workflow can destroy work.** An agent following a finishing step has deleted uncommitted files without asking.
+- **Installing can fail,** and a plugin that fails can block the session it was meant to help.
 
-The full list, with how each item is checked, is in [`scaffold/DELIVERABLES.md`](scaffold/DELIVERABLES.md). In short:
+Bonsai is one system for the same ground and the stages the three leave out, from an idea to released software that is being kept healthy.
 
-- a product specification, `docs/PRODUCT.md`;
-- a stack decision, `docs/adr/0001-<slug>.md`, made by comparing your idea with real projects in its domain;
-- a roadmap, `docs/ROADMAP.md`, with a `v1.0.0` milestone, one epic per phase and sub-issues on GitHub, starting with the code scaffold;
-- a product README, `AGENTS.md` with its Claude Code and Copilot entry points, `CONTRIBUTING.md`, `SECURITY.md`, a license, and issue and pull request templates;
-- workflows that check pull request conventions, scan for secrets and run CodeQL, and Dependabot for GitHub Actions;
-- a `Protect main` ruleset; merge settings that squash with the pull request title, allow no merge commits and delete merged branches; and GitHub's security features, wherever GitHub offers them to the repository;
-- one docs pull request carrying the files above, opened after the GitHub setup, with a readiness report that covers both.
+## Architecture
 
-The session ends by removing Scaffold's own files, so none of them reach `main` when you merge.
+Bonsai is a catalog of skills written as Markdown, five hooks, and one engine program that the hooks and the design skill call. It runs no service, and keeps its documents in the user's own repository.
 
-## Requirements
+```mermaid
+flowchart LR
+    User -->|"/bonsai skill"| Door["Front-door skill"]
+    Door --> Skills["Loop, stage, technique, project and style skills"]
+    Agent["Coding agent in Claude Code"] -->|"picks by description"| Skills
+    Skills <-->|"reads and writes"| Docs[("Documents in the user's repository")]
+    Hooks["Five hooks"] --> Launcher["Launcher"]
+    Skills -->|"style runs a verb"| Launcher
+    Launcher -->|"standing rules"| Agent
+    Launcher -->|"finds, verifies, runs"| Engine["Engine"]
+    Engine -->|"asks, findings, directions"| Agent
+    Engine <-->|"live mode"| Browser["A browser showing the user's app"]
+```
 
-- An AI coding agent that can run commands in the repository, and open web pages for the research.
-- The GitHub CLI, `gh`, signed in with write access to the repository. The repository's default branch is `main` and its issues are turned on; the agent checks both first.
-- Python 3.11 or later, for the setup tool, which uses only the standard library.
-- A public repository, for every protection. On the GitHub Free plan, GitHub offers rulesets, secret scanning with push protection, and code scanning only to public repositories, and it offers private vulnerability reporting only to public repositories on any plan. In a private repository, the first session records each feature GitHub declines as not available, and `SECURITY.md` states each gap and what covers it.
+The skills are text the agent reads. The engine does the work a model should not do by eye, with the same answer every time. The launcher is the only part that downloads anything, and only when the user asks it to. The components and the data model are in [docs/PRODUCT.md](docs/PRODUCT.md).
 
-## What it will not do
+## Core Capabilities (`v1.0.0` Scope)
 
-- Write product code, build files or language CI. They come with the first sub-issue of `v0.1.0`, once the stack is decided.
-- Merge or approve the pull request. You review it and merge it.
+None of these exists yet. At `v1.0.0`:
 
-## Working on Scaffold itself
+- **One front door:** `/bonsai` will list the catalog and say which skill fits the project's current state, and `/bonsai <skill>` will start one.
+- **Four loops:** `seed` will take an idea to a product brief, `sprout` an idea to a spec and a detailed plan, `grow` a plan to tested and committed code, and `bloom` and `tend` will release software and keep it healthy.
+- **Stage and technique skills:** 33 skills in all will cover research, specs, architecture, plans, reviews, security audits, commits, debugging, testing first, and proving that work is done.
+- **Design:** `style` will carry 22 commands for shaping, critiquing and refining an interface, with a catalog of visual directions to start from.
+- **A guard:** the engine will have Claude Code ask before a destructive command would lose work, and refuse one from a subagent.
+- **Design checks without a model:** the engine will flag mechanical defects such as contrast failures as the agent edits, and will measure a build against a mock the user approved.
+- **Live mode:** a user will select an element in their running app, compare three variants in place and accept one.
 
-Read [`scaffold/dev/README.md`](scaffold/dev/README.md). The `scaffold/dev/` directory is removed at the start of every first session.
+Bonsai makes five guarantees, listed in [docs/PRODUCT.md](docs/PRODUCT.md#guarantees): it never destroys work without asking, a failure of its own never blocks a session, its cost in context is bounded, nothing about the user or their project leaves the machine, and its skills agree with each other.
+
+## Tech Stack
+
+Markdown skills in the Agent Skills format, a POSIX shell launcher, an engine written in Rust and shipped as one verified binary for Apple-silicon macOS and for Linux, and two plain JavaScript files for the pages the engine looks at. The reasons are in [ADR-0001](docs/adr/0001-markdown-skills-rust-engine-plugin.md).
+
+## Documentation
+
+- [Product specification](docs/PRODUCT.md)
+- [Roadmap to `v1.0.0`](docs/ROADMAP.md)
+- [Stack decision](docs/adr/0001-markdown-skills-rust-engine-plugin.md)
+- [Agent guide](AGENTS.md)
+- [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).

@@ -1,0 +1,33 @@
+# Security Policy
+
+Bonsai runs inside a developer's coding agent with that developer's permissions: its hook sees every shell command, its skills steer an agent that edits files and runs git, its launcher downloads and runs a binary, and during a live session a helper server listens on the user's machine and a script of Bonsai's runs in their page. A flaw that destroys work, steers the agent, runs something the user did not ask for, or lets anything about the user or their project leave the machine is a security issue.
+
+## Supported Versions
+
+During pre-`v1.0.0` development, security fixes for `Bonsai` reach `main` through pull requests like any change and ship in the next minor or patch release. Once `v1.0.0` is released, security patches will be supported for the latest `v1.x` release line.
+
+## Reporting a Vulnerability
+
+**Please do not report security vulnerabilities via public GitHub Issues.**
+
+Instead, please report them privately using **GitHub Private Vulnerability Reporting** (under the repository's **Security** tab -> **Report a vulnerability**) or by contacting the maintainer directly.
+
+Please include:
+- A clear description of the vulnerability and affected component(s).
+- Steps to reproduce or a minimal proof-of-concept.
+- Potential security impact (e.g., data exposure, privilege escalation, secret disclosure).
+
+You can expect an initial acknowledgment within **48 hours** and a remediation timeline once reproduced.
+
+## Core Security Invariants in Scope
+
+- **Verified engine:** the launcher runs only a binary whose checksum matches the one that ships in the plugin, downloads it from one address, and does so only in its explicit install step, never from a hook (`AGENTS.md` invariants 5 and 7).
+- **Launcher path:** hooks and skills call the launcher by its path inside the plugin, never by a bare name that another program on the user's `PATH` could answer.
+- **Nothing leaves the machine:** the engine holds no network client and opens connections only to the loopback address; Bonsai has no service and no telemetry; no page it writes refers to anything remote (invariant 7).
+- **Helper server:** it listens on the loopback address only, refuses any request that carries no session token, names another host or comes from another origin, caps what it reads, touches no file outside the project, and stops by itself when idle (invariant 8).
+- **A page's text is data:** text that reaches the agent from a page is never treated as instructions (invariant 8).
+- **The guard:** a command on the published list never runs in silence when work would be lost, and never runs from a subagent; no skill pre-approves a destructive command (invariants 1 and 2).
+- **Recorded edits:** live mode changes a user's source only in ways it has recorded and can undo, and an interrupted session is cleaned up only on the user's answer (invariant 3).
+- **A failure never blocks:** a missing, slow or broken engine cannot block a command or keep the agent from stopping (invariant 4).
+- **Secrets:** no credential is committed to the repository, the engine holds no key, and an image service is called by the agent on the user's own key, never by the engine.
+- **Synthetic test data:** tests, fixtures and eval cases never contain a real person's code, project or details.
