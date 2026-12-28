@@ -38,6 +38,11 @@ fn unknown_verb_is_a_usage_error() {
 }
 
 #[test]
+fn argument_after_the_verb_is_a_usage_error() {
+    assert_usage_error(&["health", "extra"]);
+}
+
+#[test]
 fn no_verb_is_a_usage_error() {
     assert_usage_error(&[]);
 }
