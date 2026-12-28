@@ -1,0 +1,39 @@
+[advisories]
+yanked = "deny"
+
+[licenses]
+allow = ["Apache-2.0"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[bans]
+deny = [
+  # Network clients, and the TLS only a client would need (AGENTS.md invariant 7).
+  "attohttpc",
+  "awc",
+  "curl",
+  "h2",
+  "h3",
+  "hyper",
+  "isahc",
+  "minreq",
+  "native-tls",
+  "openssl",
+  "quinn",
+  "reqwest",
+  "rustls",
+  "surf",
+  "ureq",
+  # Asynchronous runtimes (AGENTS.md section 1).
+  "actix-rt",
+  "async-executor",
+  "async-std",
+  "compio",
+  "embassy-executor",
+  "glommio",
+  "monoio",
+  "smol",
+  "tokio",
+]
