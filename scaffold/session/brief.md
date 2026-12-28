@@ -168,3 +168,19 @@ On "Scope is the largest. Nine workflows must replace three mature plugins, and 
 > We shouldn't limit the number of skills we have. Instead, we should prioritize a rich experience informed by our peer plugins.
 
 What this changes in the confirmed playback: the owner is the primary audience, not only the first user; a compiled engine is acceptable where it is needed; the number of skills is not to be kept small; telemetry is not ruled out before it is understood.
+
+### The owner's three choices after the second research round
+
+On 2026-12-27 the owner was shown the lifecycle map with the peers on it, what makes Impeccable's design experience work, and three decisions, each with options. The decisions as put:
+
+1. Shape of the skill set: a layered catalog with no cap (loop skills, stage skills, technique skills and design commands), or stage workflows only, or porting the peers one for one.
+2. How far end to end reaches at `v1.0.0`: every stage except deploy-and-operate and scheduled autonomous runs.
+3. Design depth: integrate with Impeccable, or adopt Impeccable's engine inside Bonsai, or guidance only.
+
+The owner's answer, verbatim:
+
+> 1. Layered catalog.
+> 2. Recommended reach with deploy-and-operate and scheduled autonomous runs added to a future feature roadmap along with developer platform (GitHub, GitLab, etc.) support.
+> 3. Build our own engine with Impeccable's design as a reference.
+
+What this fixes: the skill set is a layered catalog; Bonsai has an engine of its own, with Impeccable's design as a reference and not as a dependency; deploy-and-operate, scheduled autonomous runs and support for developer platforms such as GitHub and GitLab belong to the roadmap after `v1.0.0`.
