@@ -66,12 +66,14 @@ These are the rules of the chosen stack: Markdown skills, a POSIX shell launcher
 
 ## 4. Git, Branch and Pull Request Workflow
 
-Every change reaches `main` through a pull request tied to one sub-issue.
+Every change reaches `main` in two steps: a task pull request lands it on its epic's branch, and the epic's pull request lands the epic on `main`. `CONTRIBUTING.md` section 4 gives the steps.
 
-- Never push to `main`; the `Protect main` ruleset enforces this.
+- Never push to `main` and never merge into it. The owner merges each epic pull request, with a merge commit, after their own review; the `Protect main` ruleset blocks a direct push.
 - All work toward `v1.0.0` sits in one milestone, with one epic per phase and the sub-issues under their epics.
-- Each sub-issue owns one branch, named `<type>/<issue-number>-<short-kebab-summary>`. No branch carries work for two issues.
-- Each pull request addresses exactly one sub-issue. The pull request that completes it uses `Closes #<number>`; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`.
-- A branch without an issue number is only for a small maintenance or documentation change that has no sub-issue, and its pull request closes no issue.
+- Each epic owns one branch, `epic/v<version>`, cut from `main`. Each sub-issue owns one task branch, cut from its epic's branch and named `<type>/<issue-number>-<short-kebab-summary>`. No branch carries work for two issues.
+- Each task pull request targets its epic's branch and addresses exactly one sub-issue. The pull request that completes it uses `Closes #<number>`; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`.
+- A branch without an issue number is only for a small maintenance or documentation change that has no sub-issue. It is cut from the open epic's branch, and its pull request closes no issue.
+- A fresh subagent reviews the diff of every task pull request, and the agent that handed out the task triages what it finds: a finding labelled `Fix now` or `Major` is fixed in that pull request, and each of the others becomes an issue under its epic or in the backlog. A task pull request is squash-merged only when CI is green.
+- A fresh subagent reviews the settled diff of an epic pull request before the owner does. A security advisory it finds is raised with the owner directly and triaged together, never written into a comment.
 - Branch names are lowercase and use a prefix from `CONTRIBUTING.md`; pull request titles follow Conventional Commits with a type from `CONTRIBUTING.md`. The `PR Conventions` check enforces both.
 - Never commit secrets or a real environment file. The secret scan and push protection catch mistakes; they do not replace care.

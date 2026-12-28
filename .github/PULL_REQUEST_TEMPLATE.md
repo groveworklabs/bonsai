@@ -18,6 +18,7 @@ Closes #
 <!-- Describe how you tested these changes (unit tests, integration tests, manual verification). -->
 - [ ] Added/updated automated tests
 - [ ] Verified locally
+- [ ] A fresh subagent reviewed the diff, and every finding is fixed here or filed as an issue
 
 ## Project Invariants (check all that apply)
 - [ ] A skill asks before it destroys, and none pre-approves a destructive command (invariant 1)

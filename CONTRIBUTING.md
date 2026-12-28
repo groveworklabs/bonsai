@@ -9,7 +9,7 @@ Welcome to `Bonsai`! This document establishes the repository workflow, branch n
 Where GitHub offers rulesets to this repository, the `main` branch is protected by an active GitHub Repository Ruleset (**Protect main**) and these settings; `SECURITY.md` lists any protection GitHub does not offer it:
 
 - **Pull Requests required:** Direct pushes to `main` are blocked; every change lands via a PR.
-- **Linear history enforced:** Merge commits are disabled; **Squash & Merge** is the default (using the PR title as the commit subject), with Rebase & Merge available when multi-commit history is intentional.
+- **Merge commits on `main`:** An epic pull request lands on `main` as a merge commit, made by the owner. Task pull requests are squash-merged into their epic's branch, using the PR title as the commit subject.
 - **Force pushes & deletions blocked:** `main` cannot be force-pushed or deleted.
 - **Required status checks:** `PR Conventions` and `Secret scan` from the first session; the scaffold sub-issue adds the project's CI checks. CodeQL runs on every pull request and reports to the Security tab; it is not a required check until the scaffold sub-issue decides.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
@@ -19,7 +19,13 @@ Where GitHub offers rulesets to this repository, the `main` branch is protected 
 
 ## 2. Branch Naming Convention
 
-All feature and maintenance branches must follow:
+Each epic has one branch, cut from `main`:
+
+```text
+epic/v<version>
+```
+
+Task branches are cut from their epic's branch and must follow:
 
 ```text
 <type>/<issue-number>-<short-kebab-summary>
@@ -31,7 +37,7 @@ For small maintenance or documentation changes that have no sub-issue, and only 
 <type>/<short-kebab-summary>
 ```
 
-A pull request from such a branch closes no issue.
+Such a branch is cut from the open epic's branch, and its pull request closes no issue.
 
 ### Allowed Prefixes (`<type>`)
 
@@ -47,11 +53,13 @@ A pull request from such a branch closes no issue.
 | `perf/` | Performance and throughput improvements |
 | `security/` | Security fixes and hardening |
 | `release/` | Release preparation branches |
+| `epic/` | The branch of one epic; only its pull request targets `main` |
 
 > Automated dependency bots (`dependabot/*`, `renovate/*`) are automatically exempted by CI.
 
 **Examples:**
 
+- `epic/v0.1.0`: the branch of the epic `[v0.1.0] Foundation`
 - `chore/4-scaffold-repository-and-ci`: the scaffold sub-issue
 - `feat/8-ask-before-destructive-git-command`: the sub-issue "Ask before a destructive git command"
 - `feat/17-grow-loop-skill`: the sub-issue "Write the `grow` loop skill"
@@ -82,6 +90,7 @@ Use `!` before `:` (e.g., `feat(api)!: ...`) for breaking changes.
 - `docs: add the product specification and the roadmap to v1.0.0`
 - `ci(devops): verify every binary the engine pin names`
 - `feat(skills)!: rename the plot skill`
+- `feat: land the v0.1.0 foundation`: an epic pull request
 
 ---
 
@@ -91,9 +100,20 @@ All pre-GA work is tracked under the single **`v1.0.0`** GitHub Milestone:
 
 - **`[v0.N.0]` Parent Issues (`epic`):** Track each vertical release phase and its exit criteria.
 - **Sub-Issues:** Linked natively under their parent phase issue.
-- **Linking PRs:** The pull request that completes a sub-issue uses `Closes #<number>` in its description, so merging it closes the sub-issue and updates its parent's progress; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`.
+- **Linking PRs:** The pull request that completes a sub-issue uses `Closes #<number>` in its description, and the sub-issue is closed when that pull request merges, which updates its parent's progress; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`.
 
 Each sub-issue is sized for one or two focused pull requests. Each sub-issue owns one branch, named `<type>/<issue-number>-<short-kebab-summary>`. No branch carries work for two issues. Each pull request addresses exactly one sub-issue. The pull request that completes it uses `Closes #<number>`; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`.
+
+### From a sub-issue to `main`
+
+1. When work on an epic starts, its branch `epic/v<version>` is cut from `main`.
+2. A sub-issue's task branch is cut from the epic's branch, and its pull request targets the epic's branch.
+3. A fresh subagent reviews the diff of the task pull request. Whoever handed out the task triages the findings: one labelled `Fix now` or `Major` is fixed in that pull request, and each of the others becomes an issue, under the epic it belongs to or in the backlog with no parent.
+4. With CI green, the task pull request is squash-merged into the epic's branch. GitHub closes an issue only from a merge into `main`, so the sub-issue is closed by hand at this point.
+5. When the epic's sub-issues are done, a fresh subagent reviews the settled diff of the epic pull request. A security advisory it finds is raised with the owner directly and triaged together, never written into a comment.
+6. The owner reviews the epic pull request and merges it into `main` with a merge commit. Nobody else merges into `main`.
+
+Dependabot's pull requests are the exception: they target `main` directly, and the owner merges them.
 
 ---
 
@@ -104,8 +124,9 @@ Before requesting review or merging a PR, verify:
 1. Branch name and PR title pass the `PR Conventions` check.
 2. PR links its one sub-issue with `Closes #N`, or `Refs #N` if a later PR will complete it.
 3. Tests cover both happy paths and failure/edge cases, and pass.
+4. The PR targets its epic's branch, a fresh subagent has reviewed its diff, and every finding is fixed here or filed as an issue.
 
-4. **Bonsai invariants** (when the change touches a skill, a hook, the launcher or the engine):
+5. **Bonsai invariants** (when the change touches a skill, a hook, the launcher or the engine):
    - A skill that deletes, discards, removes or rewrites lists what would be lost and waits for an answer first, and no skill pre-approves a destructive command (`AGENTS.md` invariant 1).
    - A change to the guard changes its published list and its tests together, and the guard asks when it cannot tell (invariant 2).
    - Every edit live mode makes to a user's source is in the session record, with the original kept inside the wrap (invariant 3).
