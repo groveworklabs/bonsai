@@ -12,6 +12,9 @@ esac
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bonsai test.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 unset BONSAI_ENGINE
+# Never the user's own cache.
+XDG_CACHE_HOME="$tmp/cache"
+export XDG_CACHE_HOME
 
 plugin="$tmp/plugin"
 mkdir "$plugin"
@@ -164,5 +167,174 @@ run "rules with quotes and backslashes" subagent-start "$(cat <<'EOF'
 {"hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":"Say \"yes\" to \\n and C:\\.\n"}}
 EOF
 )"
+
+# From here on, stand-ins for the tools that could download, and for the one that names the machine.
+unset BONSAI_ENGINE
+cp "$root/plugin/standing-rules.md" "$plugin/"
+stubs="$tmp/stubs"
+mkdir "$stubs"
+PATH="$stubs:$PATH"
+engine "$stubs/uname" <<EOF
+#!/bin/sh
+cat "$tmp/machine"
+EOF
+for tool in wget nc fetch; do
+  engine "$stubs/$tool" <<EOF
+#!/bin/sh
+echo "$tool \$*" >>"$tmp/requests"
+EOF
+done
+# Notes each address it is asked for and writes what $tmp/served holds, in two halves so that two downloads overlap.
+engine "$stubs/curl" <<EOF
+#!/bin/sh
+while [ \$# -gt 0 ]; do
+  case \$1 in
+    -o) out=\$2 && shift ;;
+    *://*) echo "\$1" >>"$tmp/requests" ;;
+  esac
+  shift
+done
+{
+  head -c 20 "$tmp/served"
+  [ ! -e "$tmp/slow" ] || sleep 1
+  tail -c +21 "$tmp/served"
+} >"\$out"
+[ ! -e "$tmp/offline" ]
+EOF
+
+# install <case> <expected exit code>
+install() {
+  : >"$tmp/requests"
+  "$shell" "$plugin/launcher" install >"$tmp/out" 2>"$tmp/err"
+  code=$?
+  [ "$code" -eq "$2" ] || fail "$1: install exited with $code: $(cat "$tmp/err")"
+  [ "$code" -eq 0 ] || [ -s "$tmp/err" ] || fail "$1: install did not say why it refused"
+}
+
+# no_request <case>
+no_request() {
+  [ ! -s "$tmp/requests" ] || fail "$1: asked the network for $(cat "$tmp/requests")"
+}
+
+# cache_is <case> <everything the cache folder holds>
+cache_is() {
+  found=$(cd "$XDG_CACHE_HOME" 2>/dev/null && find . -path './*' | sort | tr '\n' ' ')
+  [ "$found" = "$2" ] || fail "$1: the cache folder holds '$found'"
+}
+installed='./bonsai ./bonsai/7.8.9 ./bonsai/7.8.9/bonsai '
+
+cat >"$tmp/good" <<'EOF'
+#!/bin/sh
+echo "bonsai 7.8.9 fixture"
+EOF
+good_sum=8230280085300b309f9499d2a8982fe599a3abaf1724140e3abc89b40cd8a88b
+other_sum=0000000000000000000000000000000000000000000000000000000000000000
+cp "$tmp/good" "$tmp/served"
+echo 'Darwin arm64' >"$tmp/machine"
+
+# Checksums, but none for this version and this machine together.
+cat >"$plugin/engine-pin" <<EOF
+7.8.9
+7.8.8 bonsai-macos-aarch64 $good_sum
+7.8.9 bonsai-linux-x86_64 $good_sum
+EOF
+install "no checksum" 1
+no_request "no checksum"
+cache_is "no checksum" ''
+check "no checksum" "$rules_and_line"
+
+cat >"$plugin/engine-pin" <<EOF
+7.8.9
+7.8.9 bonsai-linux-aarch64 $good_sum
+7.8.9 bonsai-linux-x86_64 $good_sum
+7.8.9 bonsai-macos-aarch64 $good_sum
+7.8.8 bonsai-macos-aarch64 $other_sum
+EOF
+rules_and_install="$rules_and_line
+If the user agrees, install it with: \"$plugin/launcher\" install"
+
+for machine in 'Darwin x86_64' 'Linux riscv64'; do
+  echo "$machine" >"$tmp/machine"
+  install "$machine" 1
+  no_request "$machine"
+  check "$machine" "$rules_and_line"
+done
+
+while read -r system processor asset; do
+  echo "$system $processor" >"$tmp/machine"
+  check "$system $processor, not installed" "$rules_and_install"
+  install "$system $processor" 0
+  [ "$(cat "$tmp/requests")" = "https://github.com/groveworklabs/bonsai/releases/download/engine-v7.8.9/$asset" ] ||
+    fail "$system $processor: install asked for $(cat "$tmp/requests")"
+  cache_is "$system $processor" "$installed"
+  check "$system $processor, installed" "$rules"
+  rm -rf "$XDG_CACHE_HOME"
+done <<'EOF'
+Linux x86_64 bonsai-linux-x86_64
+Linux aarch64 bonsai-linux-aarch64
+Linux arm64 bonsai-linux-aarch64
+Darwin arm64 bonsai-macos-aarch64
+EOF
+
+echo 'echo other bytes, and more than twenty' >"$tmp/served"
+install "other bytes" 1
+cache_is "other bytes" ''
+: >"$tmp/served"
+install "empty download" 1
+cache_is "empty download" ''
+cp "$tmp/good" "$tmp/served"
+: >"$tmp/offline"
+install "failed download" 1
+cache_is "failed download" ''
+rm "$tmp/offline"
+
+# A PATH that holds what the launcher needs, and nothing to hash with.
+mkdir "$tmp/few"
+for tool in cat chmod cut dirname head mkdir mktemp mv rm rmdir sed sh sleep tail tr; do
+  ln -s "$(command -v "$tool")" "$tmp/few/$tool"
+done
+saved_path=$PATH
+saved_shell=$shell
+shell=$(command -v "$shell")
+PATH="$stubs:$tmp/few"
+install "nothing to hash with" 1
+PATH=$saved_path
+shell=$saved_shell
+no_request "nothing to hash with"
+cache_is "nothing to hash with" ''
+
+: >"$tmp/slow"
+"$shell" "$plugin/launcher" install >/dev/null 2>"$tmp/first" &
+first=$!
+sleep 0.5
+install "second of two installs at once" 0
+wait "$first" || fail "first of two installs at once: $(cat "$tmp/first")"
+rm "$tmp/slow"
+cache_is "two installs at once" "$installed"
+check "two installs at once" "$rules"
+
+# A failed install leaves the good engine where it is.
+: >"$tmp/served"
+install "bad download over a good engine" 1
+cache_is "bad download over a good engine" "$installed"
+check "bad download over a good engine" "$rules"
+
+# An engine altered after it was installed says the right version, and must not run.
+cp "$tmp/marking" "$XDG_CACHE_HOME/bonsai/7.8.9/bonsai"
+rm -f "$tmp/mark"
+check "altered engine" "$rules_and_install"
+[ ! -e "$tmp/mark" ] || fail "the altered engine was run"
+
+# Every command the launcher has, taken from its usage line: only `install` may reach the network.
+rm -r "$XDG_CACHE_HOME"
+: >"$tmp/requests"
+"$shell" "$plugin/launcher" 2>&1 | sed 's/^usage: launcher //' | tr '|' '\n' | tr -d ' ' >"$tmp/commands"
+[ "$(sort "$tmp/commands" | tr '\n' ' ')" = 'install session-start subagent-start ' ] ||
+  fail "the usage line names other commands: hold here what each may ask the network for"
+while read -r command; do
+  [ "$command" = install ] || "$shell" "$plugin/launcher" "$command" >/dev/null 2>&1 </dev/null
+done <"$tmp/commands"
+no_request "a command other than install"
+[ "$(grep -c '://' "$root/plugin/launcher")" -eq 1 ] || fail "the launcher holds more than one address"
 
 [ "$failures" -eq 0 ]
