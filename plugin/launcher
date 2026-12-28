@@ -6,6 +6,11 @@ dir=$(dirname "$0")
 
 # Succeeds when the engine reports the version in engine-pin within two seconds.
 engine_ready() {
+  # BONSAI_ENGINE counts only as an absolute path; empty is the same as unset.
+  case ${BONSAI_ENGINE:-/} in
+    /*) ;;
+    *) return 1 ;;
+  esac
   engine=${BONSAI_ENGINE:-$dir/bonsai}
   IFS= read -r version <"$dir/engine-pin"
   # Only the first line is read, so a child of the engine that keeps the pipe open cannot hold the hook.

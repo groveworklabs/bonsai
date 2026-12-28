@@ -94,6 +94,27 @@ BONSAI_ENGINE="$tmp/nowhere"
 export BONSAI_ENGINE
 check "BONSAI_ENGINE names no file" "$rules_and_line"
 
+# The right engine, which leaves a mark when it runs. Each relative form resolves from here, the bare name through PATH.
+# The right engine beside the launcher is still there, and must not stand in for a refused one.
+engine "$tmp/marking" <<EOF
+#!/bin/sh
+: >"$tmp/mark"
+echo "bonsai 7.8.9 macos-aarch64"
+EOF
+cd "$tmp" || exit 1
+saved_path=$PATH
+PATH="$tmp:$PATH"
+for BONSAI_ENGINE in ./marking plugin/../marking marking; do
+  check "relative BONSAI_ENGINE $BONSAI_ENGINE" "$rules_and_line"
+  [ ! -e "$tmp/mark" ] || fail "relative BONSAI_ENGINE $BONSAI_ENGINE was run"
+  rm -f "$tmp/mark"
+done
+PATH=$saved_path
+BONSAI_ENGINE="$tmp/marking"
+check "the same engine by its absolute path" "$rules"
+[ -e "$tmp/mark" ] || fail "the engine named by its absolute path was not run"
+cd "$root" || exit 1
+
 BONSAI_ENGINE="$tmp/engine"
 cp "$plugin/bonsai" "$BONSAI_ENGINE"
 rm "$plugin/bonsai"
