@@ -197,7 +197,7 @@ brew install cargo-nextest cargo-deny shellcheck biome markdownlint-cli2
 | `make dev` | Builds the engine and starts Claude Code with the plugin from the checkout |
 | `make fmt` | Formats the Rust and the JavaScript |
 | `make lint` | Runs CI's formatting, lint, plugin and dependency checks |
-| `make test` | Runs the tests and the doc tests |
+| `make test` | Runs the plugin's shell tests, the engine's tests and the doc tests |
 | `make build` | Builds the engine for release |
 
 `make dev` sets `BONSAI_ENGINE`, which `.env.example` documents.
