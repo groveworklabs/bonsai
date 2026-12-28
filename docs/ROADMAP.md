@@ -1,37 +1,37 @@
 # `Bonsai` — Roadmap to `v1.0.0`
 
-All work toward General Availability is tracked under the single **`v1.0.0` GitHub Milestone**, organized into **9 vertical phases** (`v0.1.0` → `v1.0.0`) using GitHub Parent Issues (`epic`) and native Sub-Issues.
+All work toward General Availability is tracked under the single [**`v1.0.0` GitHub Milestone**](https://github.com/groveworklabs/bonsai/milestone/1), organized into **9 vertical phases** (`v0.1.0` → `v1.0.0`) using GitHub Parent Issues (`epic`) and native Sub-Issues.
 
 Each phase ships runnable, tested, documented software rather than disconnected horizontal layers.
 
 ```mermaid
 flowchart LR
-    M1["v0.1.0\nFoundation"] --> M2["v0.2.0\nInner loop"]
-    M2 --> M3["v0.3.0\nFeature loop"]
-    M3 --> M4["v0.4.0\nProduct loop"]
-    M4 --> M5["v0.5.0\nRelease and upkeep"]
-    M5 --> M6["v0.6.0\nDesign foundations"]
-    M6 --> M7["v0.7.0\nRendered pages"]
-    M7 --> M8["v0.8.0\nLive mode"]
-    M8 --> M9["v1.0.0\nRelease"]
+    M1["v0.1.0 (#3)\nFoundation"] --> M2["v0.2.0 (#13)\nInner loop"]
+    M2 --> M3["v0.3.0 (#21)\nFeature loop"]
+    M3 --> M4["v0.4.0 (#29)\nProduct loop"]
+    M4 --> M5["v0.5.0 (#33)\nRelease and upkeep"]
+    M5 --> M6["v0.6.0 (#39)\nDesign foundations"]
+    M6 --> M7["v0.7.0 (#47)\nRendered pages"]
+    M7 --> M8["v0.8.0 (#53)\nLive mode"]
+    M8 --> M9["v1.0.0 (#59)\nRelease"]
 ```
 
 ---
 
-## Phase 1 — `v0.1.0`: Foundation
+## Phase 1 — `v0.1.0`: Foundation ([#3](https://github.com/groveworklabs/bonsai/issues/3))
 
 **Goal:** A user installs Bonsai from the repository, sees its catalog with `/bonsai`, and is asked before a destructive git command runs.
 
 ### Sub-Issues
-- Scaffold the repository, dev environment and CI
-- Ship the plugin with its front door
-- Load the standing rules at session start and in every subagent
-- Build, publish and install the engine binary
-- Ask before a destructive git command
-- Run a behaviour eval with the engine present
-- Prove a page can reach a helper server on the same machine
-- Prove a long poll and a saved picture reach the agent
-- Record what the spike proved and revisit ADR-0001
+- [#4](https://github.com/groveworklabs/bonsai/issues/4) — Scaffold the repository, dev environment and CI
+- [#5](https://github.com/groveworklabs/bonsai/issues/5) — Ship the plugin with its front door
+- [#6](https://github.com/groveworklabs/bonsai/issues/6) — Load the standing rules at session start and in every subagent
+- [#7](https://github.com/groveworklabs/bonsai/issues/7) — Build, publish and install the engine binary
+- [#8](https://github.com/groveworklabs/bonsai/issues/8) — Ask before a destructive git command
+- [#9](https://github.com/groveworklabs/bonsai/issues/9) — Run a behaviour eval with the engine present
+- [#10](https://github.com/groveworklabs/bonsai/issues/10) — Prove a page can reach a helper server on the same machine
+- [#11](https://github.com/groveworklabs/bonsai/issues/11) — Prove a long poll and a saved picture reach the agent
+- [#12](https://github.com/groveworklabs/bonsai/issues/12) — Record what the spike proved and revisit ADR-0001
 
 ### Exit Criteria
 - On a machine with only Claude Code, the documented plugin commands install Bonsai from the public repository, and `/bonsai` lists the catalog.
@@ -42,18 +42,18 @@ flowchart LR
 
 ---
 
-## Phase 2 — `v0.2.0`: Inner loop
+## Phase 2 — `v0.2.0`: Inner loop ([#13](https://github.com/groveworklabs/bonsai/issues/13))
 
 **Goal:** A developer hands Bonsai an approved plan and gets tested, committed code, and is asked before anything that would lose work.
 
 ### Sub-Issues
-- Write the conventions skill and the standing rules
-- Enforce the layers, hand-offs and size budgets with tests
-- Guard the full published list of destructive commands
-- Write the `grow` loop skill
-- Write the `test-first`, `prove` and `diagnose` skills
-- Write the `prune`, `prototype` and `worktree` skills
-- Write the `commit` skill
+- [#14](https://github.com/groveworklabs/bonsai/issues/14) — Write the conventions skill and the standing rules
+- [#15](https://github.com/groveworklabs/bonsai/issues/15) — Enforce the layers, hand-offs and size budgets with tests
+- [#16](https://github.com/groveworklabs/bonsai/issues/16) — Guard the full published list of destructive commands
+- [#17](https://github.com/groveworklabs/bonsai/issues/17) — Write the `grow` loop skill
+- [#18](https://github.com/groveworklabs/bonsai/issues/18) — Write the `test-first`, `prove` and `diagnose` skills
+- [#19](https://github.com/groveworklabs/bonsai/issues/19) — Write the `prune`, `prototype` and `worktree` skills
+- [#20](https://github.com/groveworklabs/bonsai/issues/20) — Write the `commit` skill
 
 ### Exit Criteria
 - In a test project, `/bonsai grow` carries a three-step plan to committed code on its own branch, and a new session resumes from the progress recorded in the plan.
@@ -63,18 +63,18 @@ flowchart LR
 
 ---
 
-## Phase 3 — `v0.3.0`: Feature loop
+## Phase 3 — `v0.3.0`: Feature loop ([#21](https://github.com/groveworklabs/bonsai/issues/21))
 
 **Goal:** A developer takes one idea to a finished branch: a spec, a detailed plan they approve, the build, a review and the integration.
 
 ### Sub-Issues
-- Write the `setup` and `handoff` skills
-- Write the `spec` and `architecture` skills
-- Write the `plot` and `doc-review` skills
-- Write the `sprout` loop skill
-- Write the `inspect` and `review-feedback` skills
-- Write the `finish` skill
-- Have `/bonsai` say which skill comes next
+- [#22](https://github.com/groveworklabs/bonsai/issues/22) — Write the `setup` and `handoff` skills
+- [#23](https://github.com/groveworklabs/bonsai/issues/23) — Write the `spec` and `architecture` skills
+- [#24](https://github.com/groveworklabs/bonsai/issues/24) — Write the `plot` and `doc-review` skills
+- [#25](https://github.com/groveworklabs/bonsai/issues/25) — Write the `sprout` loop skill
+- [#26](https://github.com/groveworklabs/bonsai/issues/26) — Write the `inspect` and `review-feedback` skills
+- [#27](https://github.com/groveworklabs/bonsai/issues/27) — Write the `finish` skill
+- [#28](https://github.com/groveworklabs/bonsai/issues/28) — Have `/bonsai` say which skill comes next
 
 ### Exit Criteria
 - In a test project, `/bonsai sprout` turns a one-paragraph idea into a spec and a detailed plan under `docs/bonsai/`, and builds nothing before the user approves the plan.
@@ -84,14 +84,14 @@ flowchart LR
 
 ---
 
-## Phase 4 — `v0.4.0`: Product loop
+## Phase 4 — `v0.4.0`: Product loop ([#29](https://github.com/groveworklabs/bonsai/issues/29))
 
 **Goal:** A developer starts from an idea in their head and ends with a product brief and a roadmap in their repository.
 
 ### Sub-Issues
-- Write the `ideate` and `research` skills
-- Write the `roadmap` skill
-- Write the `seed` loop skill
+- [#30](https://github.com/groveworklabs/bonsai/issues/30) — Write the `ideate` and `research` skills
+- [#31](https://github.com/groveworklabs/bonsai/issues/31) — Write the `roadmap` skill
+- [#32](https://github.com/groveworklabs/bonsai/issues/32) — Write the `seed` loop skill
 
 ### Exit Criteria
 - In an empty test project, `/bonsai seed` produces a product brief that names similar products with their strengths, weaknesses and gaps, each claim with a source.
@@ -99,16 +99,16 @@ flowchart LR
 
 ---
 
-## Phase 5 — `v0.5.0`: Release and upkeep
+## Phase 5 — `v0.5.0`: Release and upkeep ([#33](https://github.com/groveworklabs/bonsai/issues/33))
 
 **Goal:** A developer cuts a release with Bonsai and keeps the released software healthy with a regular upkeep pass.
 
 ### Sub-Issues
-- Write the `bloom` loop skill
-- Write the `security-audit` skill
-- Write the `audit` and `debt` skills
-- Write the `triage`, `dependencies` and `retro` skills
-- Write the `tend` loop skill
+- [#34](https://github.com/groveworklabs/bonsai/issues/34) — Write the `bloom` loop skill
+- [#35](https://github.com/groveworklabs/bonsai/issues/35) — Write the `security-audit` skill
+- [#36](https://github.com/groveworklabs/bonsai/issues/36) — Write the `audit` and `debt` skills
+- [#37](https://github.com/groveworklabs/bonsai/issues/37) — Write the `triage`, `dependencies` and `retro` skills
+- [#38](https://github.com/groveworklabs/bonsai/issues/38) — Write the `tend` loop skill
 
 ### Exit Criteria
 - In a test project with unreleased commits, `/bonsai bloom` proposes the version, writes the changelog and tags the release, and publishes nothing before the user says so.
@@ -117,18 +117,18 @@ flowchart LR
 
 ---
 
-## Phase 6 — `v0.6.0`: Design foundations
+## Phase 6 — `v0.6.0`: Design foundations ([#39](https://github.com/groveworklabs/bonsai/issues/39))
 
 **Goal:** A developer starts a design from a dealt hand of directions, shapes and refines it with `style`, and is told of mechanical defects as the agent edits.
 
 ### Sub-Issues
-- Write the `style` skill with `shape`, `document` and `extract`
-- Add the `critique` and `audit` style commands
-- Add the fifteen refinement style commands
-- Detect design defects in interface source
-- Run the detector after an interface edit and at stop
-- Deal visual directions and record the pick
-- Author the catalog's first twenty-four directions
+- [#40](https://github.com/groveworklabs/bonsai/issues/40) — Write the `style` skill with `shape`, `document` and `extract`
+- [#41](https://github.com/groveworklabs/bonsai/issues/41) — Add the `critique` and `audit` style commands
+- [#42](https://github.com/groveworklabs/bonsai/issues/42) — Add the fifteen refinement style commands
+- [#43](https://github.com/groveworklabs/bonsai/issues/43) — Detect design defects in interface source
+- [#44](https://github.com/groveworklabs/bonsai/issues/44) — Run the detector after an interface edit and at stop
+- [#45](https://github.com/groveworklabs/bonsai/issues/45) — Deal visual directions and record the pick
+- [#46](https://github.com/groveworklabs/bonsai/issues/46) — Author the catalog's first twenty-four directions
 
 ### Exit Criteria
 - In a test project with no design, `/bonsai style shape` deals a hand of directions, shows them on a page that refers to nothing remote, and records the pick on the user's machine.
@@ -138,16 +138,16 @@ flowchart LR
 
 ---
 
-## Phase 7 — `v0.7.0`: Rendered pages
+## Phase 7 — `v0.7.0`: Rendered pages ([#47](https://github.com/groveworklabs/bonsai/issues/47))
 
 **Goal:** A developer has a rendered page checked for design defects, and a build measured against a mock they approved.
 
 ### Sub-Issues
-- Check static HTML and CSS for design defects
-- Build the helper server
-- Collect a snapshot from a rendered page
-- Judge a rendered page from its snapshot
-- Measure a build against an approved mock
+- [#48](https://github.com/groveworklabs/bonsai/issues/48) — Check static HTML and CSS for design defects
+- [#49](https://github.com/groveworklabs/bonsai/issues/49) — Build the helper server
+- [#50](https://github.com/groveworklabs/bonsai/issues/50) — Collect a snapshot from a rendered page
+- [#51](https://github.com/groveworklabs/bonsai/issues/51) — Judge a rendered page from its snapshot
+- [#52](https://github.com/groveworklabs/bonsai/issues/52) — Measure a build against an approved mock
 
 ### Exit Criteria
 - On a fixture project, `/bonsai style audit` reports an overflow that exists only in the rendered page, from a snapshot the page handed over in a headless browser.
@@ -157,16 +157,16 @@ flowchart LR
 
 ---
 
-## Phase 8 — `v0.8.0`: Live mode
+## Phase 8 — `v0.8.0`: Live mode ([#53](https://github.com/groveworklabs/bonsai/issues/53))
 
 **Goal:** A developer selects an element in their running app, compares three variants in place and accepts one.
 
 ### Sub-Issues
-- Open a live session with an overlay and a long poll
-- Wrap, compare and accept variants in HTML
-- Wrap, compare and accept variants in JSX and TSX
-- Record live edits and recover an interrupted session
-- Add `style generate` for an element the user names
+- [#54](https://github.com/groveworklabs/bonsai/issues/54) — Open a live session with an overlay and a long poll
+- [#55](https://github.com/groveworklabs/bonsai/issues/55) — Wrap, compare and accept variants in HTML
+- [#56](https://github.com/groveworklabs/bonsai/issues/56) — Wrap, compare and accept variants in JSX and TSX
+- [#57](https://github.com/groveworklabs/bonsai/issues/57) — Record live edits and recover an interrupted session
+- [#58](https://github.com/groveworklabs/bonsai/issues/58) — Add `style generate` for an element the user names
 
 ### Exit Criteria
 - On an HTML fixture and on a React fixture, a live session wraps the selected element, shows three variants, and on accept leaves the source with the chosen variant and no marker or tag of Bonsai's.
@@ -176,16 +176,16 @@ flowchart LR
 
 ---
 
-## Phase 9 — `v1.0.0`: Release
+## Phase 9 — `v1.0.0`: Release ([#59](https://github.com/groveworklabs/bonsai/issues/59))
 
 **Goal:** The owner uninstalls superpowers, Impeccable and Ponytail and relies on Bonsai alone, and anyone can install it from the repository by following the README.
 
 ### Sub-Issues
-- Run the whole eval suite and publish Bonsai's measured cost
-- Review the five guarantees against their checks
-- Write the install, update and troubleshooting guide
-- Take a real project through every loop with Bonsai alone
-- Publish v1.0.0
+- [#60](https://github.com/groveworklabs/bonsai/issues/60) — Run the whole eval suite and publish Bonsai's measured cost
+- [#61](https://github.com/groveworklabs/bonsai/issues/61) — Review the five guarantees against their checks
+- [#62](https://github.com/groveworklabs/bonsai/issues/62) — Write the install, update and troubleshooting guide
+- [#63](https://github.com/groveworklabs/bonsai/issues/63) — Take a real project through every loop with Bonsai alone
+- [#64](https://github.com/groveworklabs/bonsai/issues/64) — Publish v1.0.0
 
 ### Exit Criteria
 - On a machine with only Claude Code, a fresh install by the published guide works without help, on an Apple-silicon Mac and on Linux.
