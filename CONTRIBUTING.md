@@ -11,7 +11,7 @@ Where GitHub offers rulesets to this repository, two active GitHub Repository Ru
 **Protect main** covers `main`:
 
 - **Pull Requests required:** Direct pushes to `main` are blocked; every change lands via a PR.
-- **Merge commits:** An epic pull request lands on `main` as a merge commit, made by the owner.
+- **Merge methods:** An epic pull request lands on `main` as a merge commit, and a branch that addresses a security advisory as a squash. The owner makes both.
 - **Force pushes & deletions blocked:** `main` cannot be force-pushed or deleted.
 - **Required status checks:** `PR Conventions` and `Secret scan` from the first session; the scaffold sub-issue adds the project's CI checks. CodeQL runs on every pull request and reports to the Security tab; it is not a required check until the scaffold sub-issue decides.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
@@ -62,7 +62,7 @@ Such a branch is cut from the branch of the epic in progress, and its pull reque
 | `test/` | Adding or improving tests / fixtures |
 | `ci/` | GitHub Actions and automation workflows |
 | `perf/` | Performance and throughput improvements |
-| `security/` | Security fixes and hardening |
+| `security/` | Security fixes and hardening; a branch that addresses a security advisory is cut from `main` and targets it |
 | `release/` | Release preparation branches |
 
 > Automated dependency bots (`dependabot/*`, `renovate/*`) are automatically exempted by CI. An epic's branch, `epic/v<version>`, is not a `<type>` and takes no issue number.
@@ -131,7 +131,10 @@ The session that hands out a task is its parent. The session that does the task 
 7. A fresh subagent reviews the settled diff. A finding is fixed through a task pull request into the epic's branch. A security advisory is raised with the owner directly and triaged together, never written into a comment.
 8. The owner reviews the epic pull request and merges it into `main` with a merge commit. Nobody else merges into `main`.
 
-Dependabot's pull requests are the exception: they target `main` directly, and the owner merges them.
+Two kinds of pull request are the exception. They target `main` directly, and the owner merges both:
+
+- **A security advisory.** The branch that addresses it uses the `security/` prefix and is cut from `main`. Its pull request is reviewed and triaged like a task pull request, and the owner squash-merges it. Step 5 then brings the fix into the open epic's branch.
+- **Dependabot.** Its pull requests arrive against `main` on their own.
 
 ---
 
