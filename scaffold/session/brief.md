@@ -244,3 +244,15 @@ On "Rendered-page checks and mock measurement need Chrome on your machine.":
 > Most ADEs, including Claude Code, have a built-in browser, don't they?
 
 What this fixes: the engine is written and maintained by Bonsai, with Impeccable as an influence; the reading of developer-platform support is the owner's intention. What it opens: whether live mode is in `v1.0.0`, and whether rendered-page work should go through the harness's own browser instead of a Chrome on the user's machine.
+
+### The owner's choices on live mode and the browser
+
+On 2026-12-27 the owner was given an account of what live mode is and what it is made of, and of which browsers the harnesses give an agent, and was then asked two questions with options.
+
+Asked: "How much of live mode (pick an element in the browser, compare variants, accept one) should Bonsai have at v1.0.0?" Options offered: "Variants command (Recommended)", a `style variants` command in skill text only, with full live mode after `v1.0.0`; "Full live mode at v1.0.0", described as "The overlay, a local helper server, the long poll and the source wrapping are all in v1.0.0. It is the largest remaining slice, adds a local server and in-page JavaScript to the engine, and has to be made reliable in each harness's way of running a background command."; "Later, nothing at v1.0.0".
+
+The owner chose: "Full live mode at v1.0.0".
+
+Asked: "How should Bonsai see a rendered page, for the design checks and for measuring a build against a mock?" Options offered: "Agent's browser (Recommended)", described as "The agent collects a snapshot and a screenshot with whatever browser its harness has (the desktop Browser pane, or your Chrome through the extension), and the engine only judges them. Smaller engine, no Chrome requirement of ours, carries to Codex and Antigravity. An engine-driven browser is added later only if the first phase shows the agent's tools cannot do it."; "Engine drives Chrome"; "Both at v1.0.0".
+
+The owner chose: "Agent's browser (Recommended)".
