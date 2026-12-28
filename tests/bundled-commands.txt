@@ -1,6 +1,7 @@
 # The commands and skills Claude Code bundles, with their aliases, one name on each line.
 # Taken by hand from https://code.claude.com/docs/en/commands, read on 2026-12-28 with Claude Code 2.1.336.
 # The page also covers later versions, and those names are included. The commands it says were removed by 2.1.336 are not.
+# The page is not complete: marketplace, name, plugins and workflow-launch-exec are missing from it, and Claude Code 2.1.336 has them.
 access
 add-dir
 advisor
@@ -75,11 +76,13 @@ list-agents
 login
 logout
 loop
+marketplace
 mcp
 memory
 mobile
 model
 motion
+name
 new
 notifications
 output-style
@@ -89,6 +92,7 @@ permissions
 plan
 plugin
 plugin-authoring
+plugins
 powerup
 privacy-settings
 proactive
@@ -152,4 +156,5 @@ voice
 web-setup
 whiteboard
 workflow-authoring
+workflow-launch-exec
 workflows
