@@ -10,7 +10,7 @@ metadata:
 
 # Bonsai
 
-This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists the skills, and does no other work itself.
+This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists the skills, and does no other work itself. A leading `/` or `bonsai:` on the first word is not part of the skill's name.
 
 **When the first word is a skill in the table below,** load that skill, under its full name `bonsai:<skill>`. Give it everything after the first word as its argument, word for word, and follow it. When the word is `bonsai`, list the skills instead.
 
