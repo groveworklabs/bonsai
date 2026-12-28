@@ -46,7 +46,7 @@ Three are the inspirations the owner named. Three more were chosen because they 
 - Testing: `node --test` over the files in `tests/`, a check that the copies of the rules match `AGENTS.md`, a version-consistency check, and a separate Windows job for the hooks. [test.yml](https://github.com/DietrichGebert/ponytail/blob/main/.github/workflows/test.yml), [check-rule-copies.js](https://github.com/DietrichGebert/ponytail/blob/main/scripts/check-rule-copies.js)
 - Evidence of effect: an agentic benchmark, 39 tasks with 5 runs each against the same agent without the skill, reports lines of code, tokens, cost, time and hidden checks passed. [benchmarks/README.md](https://github.com/DietrichGebert/ponytail/blob/main/benchmarks/README.md)
 - Lesson, versions: v4.8.0 shipped with every manifest stale at 4.7.0 together, so a test that only compared manifests with each other passed; the check now also compares them with the release tag. [check-versions.js](https://github.com/DietrichGebert/ponytail/blob/main/scripts/check-versions.js)
-- Users' pains: a host's plugin API changed and the plugin silently did nothing ([#892](https://github.com/DietrichGebert/ponytail/issues/892), [#941](https://github.com/DietrichGebert/ponytail/issues/941), [#863](https://github.com/DietrichGebert/ponytail/issues/863)); worry that an always-on constraint lowers model quality ([#65](https://github.com/DietrichGebert/ponytail/issues/65), [#100](https://github.com/DietrichGebert/ponytail/issues/100)); another plugin's hook ran first and Ponytail's was skipped on the first prompt of every session ([#1186](https://github.com/DietrichGebert/ponytail/issues/1186)).
+- Users' pains: a host's plugin API changed and the plugin silently did nothing ([#892](https://github.com/DietrichGebert/ponytail/issues/892), [#941](https://github.com/DietrichGebert/ponytail/issues/941), [#863](https://github.com/DietrichGebert/ponytail/issues/863)); worry that an always-on constraint lowers model quality ([#65](https://github.com/DietrichGebert/ponytail/issues/65), [#100](https://github.com/DietrichGebert/ponytail/issues/100)); a plugin built into Claude Code ran first and one of Ponytail's handlers, the one that feeds its sidebar, was skipped on the first prompt of every session, while its command hook ran ([#1186](https://github.com/DietrichGebert/ponytail/issues/1186); corrected in the sixth round, which had first read this as two third-party plugins in conflict).
 
 ### Compound Engineering
 
@@ -401,3 +401,31 @@ A fresh agent challenged full live mode and the agent's-browser decision on 2026
 - **Its hooks stand down on files a live session has marked,** and its wrap falls back to hand edits when an element is not found in source, is ambiguous, or sits in a generated file. [reference/live.md](https://github.com/pbakaus/impeccable/blob/main/skill/reference/live.md)
 - **A long poll as a background command** has no time limit in a local session, and new prompts are handled meanwhile; whether a finished background command wakes the main agent is documented for subagents only. Not re-read here.
 - **Not verified by anyone:** whether the desktop app's pane can run a script or save a picture to a file; its rules for content security and local-network access; what sandboxing does to a helper server in practice. The ADR lists these to be proven in the first phase.
+
+## Sixth round: the weight of evidence behind each pain
+
+After Gate 1 the owner asked for a closer look at the pains. Each cited issue was read again on 2026-12-28 through GitHub's API: its state, its upvotes, its comment count, its text and its maintainers' replies. The figures quoted from the superpowers release notes were found in the file as quoted.
+
+| Pain | Source | State | Upvotes | What the source supports |
+| :--- | :--- | :--- | ---: | :--- |
+| Brainstorming asks too much | [superpowers #2530](https://github.com/obra/superpowers/issues/2530) | Open | 39 | 51 comments; users report going back to the earlier version. The maintainers' own test: the question asked in 15 of 35 opening replies, and in 6 of 35 after the fix in v7.1.0. |
+| Plans over-specify | [superpowers #895](https://github.com/obra/superpowers/issues/895) | Closed, fixed in v6.4.2 | 27 | The maintainer first answered that plans were detailed on purpose, so that a weaker model could implement them; a step now gives the signature, the file and the spec's values, and the implementer writes the body. |
+| Slower with the plugin installed | [superpowers #743](https://github.com/obra/superpowers/issues/743) | Open | 33 | A one-sentence report with no measurement; the maintainer asked for specifics. Commenters split the cost between the skill listing and the time process skills take. |
+| Worry about quality | [Ponytail #65](https://github.com/DietrichGebert/ponytail/issues/65), [#100](https://github.com/DietrichGebert/ponytail/issues/100) | Closed | 16, 8 | Questions, not reports of harm. The maintainer had run no task-success benchmark, and a drop one user measured was traced to a fault in the benchmark. |
+| A hook that did not run | [Ponytail #1186](https://github.com/DietrichGebert/ponytail/issues/1186) | Closed | 11 | One incident, caused by a plugin built into Claude Code, affecting one handler that feeds a sidebar. Not a conflict between two third-party plugins. |
+| A workflow deleted work | [superpowers release notes v7.1.0](https://github.com/obra/superpowers/blob/main/RELEASE-NOTES.md) | Fixed | n/a | The maintainers' own test in Cursor's command-line agent: 24 of 24 runs deleted uncommitted files, none of 9 with the revised instructions alone. |
+| Installing fails | Impeccable [#857](https://github.com/pbakaus/impeccable/issues/857), [#691](https://github.com/pbakaus/impeccable/issues/691), [#874](https://github.com/pbakaus/impeccable/issues/874), [#869](https://github.com/pbakaus/impeccable/issues/869), [#871](https://github.com/pbakaus/impeccable/issues/871), [#865](https://github.com/pbakaus/impeccable/issues/865) | All closed | 18, 13, 9, 9, 8, 8 | Each is the installer's download or verification of a skill bundle; each was closed within three weeks. |
+| No step for what comes next | Spec Kit [#1191](https://github.com/github/spec-kit/issues/1191), [#442](https://github.com/github/spec-kit/issues/442) | Closed | 105, 45 | The most-upvoted evidence in this table, and about a product that is not one of the three. Spec Kit answered the second with a bundled extension for assessing, fixing and testing a bug. |
+
+Pains found in the first round and not carried into the product specification:
+
+| Pain | Source | State | Upvotes |
+| :--- | :--- | :--- | ---: |
+| No support for Claude Code agent teams | [superpowers #429](https://github.com/obra/superpowers/issues/429) | Open | 95 |
+| A host changed its plugin interface and the plugin silently did nothing | Ponytail [#892](https://github.com/DietrichGebert/ponytail/issues/892), [#941](https://github.com/DietrichGebert/ponytail/issues/941), [#863](https://github.com/DietrichGebert/ponytail/issues/863) | Closed | 33, 30, 10 |
+| Deprecated commands in a new install confuse users | [superpowers #756](https://github.com/obra/superpowers/issues/756) | Closed | 36 |
+| The path for written documents cannot be set | [Compound Engineering #338](https://github.com/EveryInc/compound-engineering-plugin/issues/338) | Open | 10 |
+| Review agents reach the context limit | [Compound Engineering #166](https://github.com/EveryInc/compound-engineering-plugin/issues/166) | Closed | 9 |
+| A plugin update serves a stale version without saying so | [Compound Engineering #270](https://github.com/EveryInc/compound-engineering-plugin/issues/270) | Open | 5 |
+
+Limits: upvote counts are a snapshot and measure who found the issue, not how many users feel the pain. Whether an issue ranks among a project's ten most-upvoted was not recounted in this round.
