@@ -88,7 +88,7 @@ The owner chose (2026-12-27): "Only me".
 
 ## Playback
 
-Presented to the owner on 2026-12-27. Whether it is confirmed is shown only by a `## Confirmation` heading below it.
+Presented to the owner on 2026-12-27 and changed once from their reply: installing from the public repository at `v1.0.0` is now the owner's decision, not an assumption, and marketplace listings are wanted after `v1.0.0`. This is the playback as confirmed.
 
 ### 1. Product statement
 
@@ -104,7 +104,7 @@ It is for developers who build software with a coding agent. It should exist bec
 The owner can uninstall superpowers, Impeccable and Ponytail, take a real project from idea to post-release maintenance in Claude Code with Bonsai alone, and miss nothing they relied on.
 
 - Assumption: "nothing they relied on" is judged by the owner on their own work, and means the capabilities they use, not a feature-for-feature copy of the three. `docs/PRODUCT.md` turns it into a concrete list for the owner to approve at Gate 1.
-- Assumption: someone else can install Bonsai from the public repository by following its README.
+- Decided by the owner: at `v1.0.0`, users install Bonsai from the public repository.
 
 ### 3. Constraints
 
@@ -117,7 +117,7 @@ Fixed, each from the owner's words:
 
 Open, for the research stage to test:
 
-- Other harnesses. They are wanted after `v1.0.0`, so the content should stay portable where that costs little. Which harnesses, and when, is open.
+- Other harnesses. They are wanted after `v1.0.0`, so the content should stay portable where that costs little. Which harnesses, and when, is open; the owner named Codex and Antigravity as examples.
 - The `/bonsai <workflow> [argument]` command shape and the four named workflows. The owner called them "initial suggested workflows", so they are proposals and may change.
 - How much is adapted from the three inspirations and how much is written fresh.
 - The languages, runtimes and structure of the hooks and tools, and how the plugin is tested and released. No stack is chosen yet.
@@ -126,11 +126,23 @@ Open, for the research stage to test:
 
 Open source under Apache-2.0, in the public repository `groveworklabs/bonsai`. The owner is the only reviewer, so pull requests need zero approvals.
 
-- Assumption: Bonsai is free and is installed as a Claude Code plugin from the GitHub repository. Whether it is also listed in a plugin marketplace is open.
+- At `v1.0.0`, users install Bonsai from the public repository. Listing it in the plugin marketplaces for Claude Code, Codex, Antigravity and others is wanted eventually, after `v1.0.0`.
+- Assumption: Bonsai is free.
 - Note: any text adapted from superpowers or Ponytail (MIT) or from Impeccable (Apache-2.0) keeps its original notices.
 
 ### 5. Non-goals
 
 - Harnesses other than Claude Code at `v1.0.0`. This follows from "Claude Code first".
+- Marketplace listings at `v1.0.0`. The owner wants them eventually.
 - Assumption: a standalone application, a hosted service, or an agent harness of its own.
 - Assumption: running alongside superpowers, Impeccable or Ponytail, or copying them feature for feature. Bonsai replaces them.
+
+## Confirmation
+
+The owner's reply to the playback, verbatim (2026-12-27). They quoted one line of it, "someone else can install Bonsai from the public repository by following its README.", and commented on it:
+
+> Eventually, we will want to see about listing on the plugin marketplaces for Claude Code, Codex, Antigravity, etc. For `v1.0.0`, however, we can have users install from the public repository.
+
+Then:
+
+> Otherwise, this all matches my expectations for Bonsai.
