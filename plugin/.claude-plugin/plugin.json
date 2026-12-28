@@ -8,5 +8,8 @@
   },
   "homepage": "https://github.com/groveworklabs/bonsai#readme",
   "repository": "https://github.com/groveworklabs/bonsai",
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "engines": {
+    "claude-code": ">=2.1.139"
+  }
 }

@@ -10,6 +10,7 @@ engine_ready() {
   IFS= read -r version <"$dir/engine-pin"
   # Only the first line is read, so a child of the engine that keeps the pipe open cannot hold the hook.
   # The last echo gives `read` a line when the engine printed none.
+  # The timer's `sleep` outlives a quick engine by up to two seconds, and holds nothing the hook waits for.
   health=$(
     {
       "$engine" health &
@@ -48,6 +49,7 @@ case $1 in
     ;;
   *)
     echo "usage: launcher session-start | subagent-start" >&2
-    exit 2
+    # Not 2, which tells Claude Code to block what the hook runs before.
+    exit 1
     ;;
 esac
