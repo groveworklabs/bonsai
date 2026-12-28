@@ -1,0 +1,828 @@
+[project]
+name = "Bonsai"
+tagline = "One coherent set of skills, hooks and tools for a coding agent, across the whole development lifecycle."
+license = "Apache-2.0"
+required_approvals = 0
+
+[milestone]
+description = "General availability of Bonsai: its owner can uninstall superpowers, Impeccable and Ponytail, take a real project from idea to post-release maintenance in Claude Code with Bonsai alone, and miss nothing they relied on. Anyone can install it from the public repository on an Apple-silicon Mac or on Linux."
+
+[[areas]]
+name = "devops"
+description = "CI, tooling and releases"
+
+[[areas]]
+name = "plugin"
+description = "The plugin package, front door, launcher, hooks and standing rules"
+
+[[areas]]
+name = "skills"
+description = "The loop, stage, technique and project skills and their conventions"
+
+[[areas]]
+name = "engine"
+description = "The Rust engine: guard, detector, direction catalog and measurement"
+
+[[areas]]
+name = "design"
+description = "The style skill, its commands and the catalog of directions"
+
+[[areas]]
+name = "live"
+description = "The helper server, the in-page scripts and live mode"
+
+[[areas]]
+name = "docs"
+description = "Guides and project documents"
+
+# ---------------------------------------------------------------- v0.1.0
+
+[[phases]]
+version = "v0.1.0"
+name = "Foundation"
+goal = "A user installs Bonsai from the repository, sees its catalog with `/bonsai`, and is asked before a destructive git command runs."
+areas = ["devops", "plugin", "engine", "live", "docs"]
+exit_criteria = [
+  "On a machine with only Claude Code, the documented plugin commands install Bonsai from the public repository, and `/bonsai` lists the catalog.",
+  "With uncommitted changes in a repository, the agent's `git reset --hard` makes Claude Code ask the user, and the same command from a subagent is refused.",
+  "With the engine missing, a session starts, the standing rules load, and one line says which checks are off.",
+  "A findings document records each of the ten platform behaviours in ADR-0001 as proven or failed, with the evidence, and ADR-0001 is revisited for each one that failed.",
+  "CI is green on `main`, and every check the scaffold adds is required by `Protect main`.",
+]
+
+[[phases.issues]]
+key = "scaffold"
+title = "Scaffold the repository, dev environment and CI"
+areas = ["devops"]
+scope = "Lay out the Cargo workspace, the `plugin/` directory and the pipeline, holding nothing yet but an engine that reports its health and a plugin that validates."
+
+[phases.issues.gates]
+layout = "A Cargo workspace outside `plugin/` builds one `bonsai` binary whose health verb runs, and `plugin/` holds `.claude-plugin/plugin.json`, with `.claude-plugin/marketplace.json` at the repository root pointing at it."
+dev_environment = "One command, `make dev`, builds the engine and starts Claude Code with the plugin loaded from the checkout through `--plugin-dir`; `make lint`, `make fmt`, `make test` and `make build` exist."
+ci = "CI on pull requests and on `main` runs `cargo fmt --check`, Clippy with `-D warnings`, `cargo check --all-targets --locked`, `cargo nextest` with doc tests on Linux and macOS, a release build, `claude plugin validate --strict`, ShellCheck, a Markdown lint, and Biome for any JavaScript."
+dependency_audit = "`cargo-deny` checks advisories, licences and the ban on network client crates in CI, and Dependabot covers the `cargo` and `github-actions` ecosystems."
+code_scanning = "CodeQL analyses Rust and the GitHub Actions workflows; JavaScript is added with the first in-page script."
+generated_code = "Not applicable: the engine and the plugin are written by hand and nothing is generated from a schema. The nearest thing, a test that holds the engine pin, the workspace version and the version the binary reports to one value, arrives with the release workflow."
+workflow_hardening = "Every workflow sets least-privilege `permissions`, pins each action to a commit SHA, and cancels superseded runs with a `concurrency` group."
+required_checks = "The new CI checks are added to the required checks of the `Protect main` ruleset."
+agent_docs = "`AGENTS.md` and `CONTRIBUTING.md` name the real verification commands, the `make` targets above."
+secrets = "An example environment file documents the launcher's engine-override variable, the repository holds no secret, and the workflows use only their own token."
+
+[[phases.issues]]
+key = "front-door"
+title = "Ship the plugin with its front door"
+areas = ["plugin"]
+scope = "Add the plugin manifest, the marketplace file at the repository root and the `bonsai` skill, which lists the catalog or loads the skill it is given."
+acceptance = [
+  "`claude plugin validate --strict` passes on the repository and on `plugin/`.",
+  "After an install from the repository with Claude Code's own plugin commands, `/bonsai` lists the catalog and `/bonsai <skill>` loads the named skill (platform behaviour 1).",
+  "A test fails when a skill's name equals a command that Claude Code bundles.",
+  "The README states the install commands.",
+]
+
+[[phases.issues]]
+key = "launcher-hooks"
+title = "Load the standing rules at session start and in every subagent"
+areas = ["plugin"]
+scope = "Add the launcher script and the session-start and subagent-start hooks, which print the standing rules with or without the engine."
+acceptance = [
+  "A hook runs the launcher by its path under the plugin root, and the launcher is still executable after an install from the repository (platform behaviour 2).",
+  "The standing rules reach the main agent at session start and again after compaction (platform behaviour 4), and reach a subagent.",
+  "A test holds the subagent's copy of the standing rules to the same text as the main agent's.",
+  "With the engine missing, corrupt, slow or of the wrong version, each hook exits with success within its timeout, and the session-start text says which checks are off.",
+  "The launcher's tests pass under more than one shell, and ShellCheck passes.",
+]
+
+[[phases.issues]]
+key = "engine-release"
+title = "Build, publish and install the engine binary"
+areas = ["engine", "devops"]
+scope = "Add the release workflow for the three targets, the file that pins the engine and its checksums, and the launcher's install command."
+acceptance = [
+  "A release workflow builds binaries for Apple-silicon macOS, Linux x64 and Linux ARM64 into a draft release and publishes it only when all three exist; the Linux binaries are static.",
+  "The launcher's install command downloads the pinned binary, verifies it against the checksum that ships in the plugin, and refuses a binary that does not match.",
+  "A downloaded, unsigned binary runs on macOS without a prompt from the system (platform behaviour 5), or the findings document says what it took.",
+  "A test holds the pin, the workspace version and the version the binary reports to one value.",
+  "A required check, also run on a schedule, downloads every binary the pin file names and verifies its checksum.",
+  "A test shows the launcher requests one address only.",
+]
+
+[[phases.issues]]
+key = "guard-first"
+title = "Ask before a destructive git command"
+areas = ["engine", "plugin"]
+scope = "Add the guard verb and its hook for a first short list of destructive git commands, enough to prove how Claude Code honours its answers."
+acceptance = [
+  "For `git reset --hard`, `git clean -fd` and `git checkout -- .`, the guard answers `ask` when uncommitted or untracked work would be lost and says nothing when none would.",
+  "The same commands from a subagent are answered with `deny`.",
+  "The answers are honoured in the default and the auto-accepting permission modes and inside a subagent (platform behaviour 3), each shown in the findings document.",
+  "A crash or a timeout of the guard lets the command through and never blocks the session.",
+  "The guard's command set lists each command with its expected answer, and its tests pass.",
+]
+
+[[phases.issues]]
+key = "eval-first"
+title = "Run a behaviour eval with the engine present"
+areas = ["plugin", "devops"]
+scope = "Add the first eval case and the command that runs it, so that later skills can be held to their behaviour."
+acceptance = [
+  "`claude plugin eval` runs one case under `evals/` against a no-plugin baseline with the engine installed (platform behaviour 6).",
+  "`CONTRIBUTING.md` says how to run the evals, and that a pull request which changes how a skill behaves reports the result.",
+  "If the runner cannot use the engine, the findings document says so and names what replaces it.",
+]
+
+[[phases.issues]]
+key = "helper-reach"
+title = "Prove a page can reach a helper server on the same machine"
+areas = ["live", "engine"]
+scope = "Add the smallest helper server and a test page, and establish where a page may load a script from the server and post back to it."
+acceptance = [
+  "A page served by a dev server loads a script from the helper server and posts back to it, in the desktop app's Browser pane and in the user's own browser (platform behaviour 7), with the content-security and local-network conditions written down.",
+  "With shell sandboxing on, the helper server listens and a command reaches it, on macOS and on Linux, or the setting that allows it is written down (platform behaviour 8).",
+  "The server listens on the loopback address only and refuses a request with no token.",
+]
+
+[[phases.issues]]
+key = "helper-poll"
+title = "Prove a long poll and a saved picture reach the agent"
+areas = ["live"]
+scope = "Hold a poll against the helper server for minutes, and establish which browser tool can save a picture of a page."
+acceptance = [
+  "An event posted by the page reaches the agent through a poll held for at least five minutes, as a background command or through the harness's monitoring tool (platform behaviour 9).",
+  "The findings document says which of the two browsers saves a picture to disk, of what area, and at what size and pixel density (platform behaviour 10).",
+]
+
+[[phases.issues]]
+key = "spike-findings"
+title = "Record what the spike proved and revisit ADR-0001"
+areas = ["docs"]
+scope = "Gather the evidence for the ten platform behaviours into one document, and change the decision record wherever one failed."
+acceptance = [
+  "`docs/` holds a findings document with one entry for each of the ten behaviours: proven or failed, how it was run, and on which Claude Code version.",
+  "For each behaviour that failed, ADR-0001 is amended or superseded by a new record before any later phase starts.",
+  "The roadmap is changed wherever a finding moves work.",
+]
+
+# ---------------------------------------------------------------- v0.2.0
+
+[[phases]]
+version = "v0.2.0"
+name = "Inner loop"
+goal = "A developer hands Bonsai an approved plan and gets tested, committed code, and is asked before anything that would lose work."
+areas = ["plugin", "skills", "engine", "devops"]
+exit_criteria = [
+  "In a test project, `/bonsai grow` carries a three-step plan to committed code on its own branch, and a new session resumes from the progress recorded in the plan.",
+  "Nothing in that run is called done without the output of a command that was run.",
+  "Every destructive form on the guard's published list has a test with its expected answer, and the list is in the documentation.",
+  "The tests of layers, hand-offs and size budgets pass for every skill that exists.",
+]
+
+[[phases.issues]]
+key = "conventions"
+title = "Write the conventions skill and the standing rules"
+areas = ["skills", "plugin"]
+scope = "Write the rules every skill follows on asking, evidence and documents, and the short text that is present in every session."
+acceptance = [
+  "The `conventions` skill states how a skill asks questions, when it must stop and ask, what counts as evidence, the document formats and where documents go.",
+  "The standing rules say that the catalog exists and state the rules that apply outside it, including writing the least code that works, in under 4,000 characters.",
+  "The conventions do not restate the standing rules.",
+  "Before a skill deletes a file, discards changes, removes a branch or worktree, or rewrites history, the conventions require it to list what would be lost and wait for the user's answer.",
+]
+
+[[phases.issues]]
+key = "catalog-tests"
+title = "Enforce the layers, hand-offs and size budgets with tests"
+areas = ["plugin", "devops"]
+scope = "Give every skill a header that declares its layer, the skills it calls and the documents it reads and writes, and fail the build when a declaration breaks a rule."
+acceptance = [
+  "A test fails on a call that goes upward, on a stage with two owners, and on a document that is read but never written.",
+  "A test fails on a `SKILL.md` over 8,000 bytes, a description over 200 characters, descriptions over 7,000 characters in total, and hook output over its cap.",
+  "A test checks that the longest chain of skills one loop can load fits what Claude Code keeps after compaction.",
+  "These tests run in CI without Rust.",
+]
+
+[[phases.issues]]
+key = "guard-list"
+title = "Guard the full published list of destructive commands"
+areas = ["engine", "plugin"]
+scope = "Extend the guard to every destructive form Bonsai publishes, and add the setting that turns it off."
+acceptance = [
+  "The published list covers discarding changes, deleting untracked or ignored files, dropping stashes, deleting branches that are neither merged nor pushed, removing worktrees with changes, and rewriting or force-pushing history.",
+  "Each form has tests with its expected answer in a clean repository, in a repository with work at risk, outside a repository, and from a subagent.",
+  "When the guard cannot tell whether work would be lost, it asks.",
+  "A setting on the user's machine turns the guard off, and the session-start text says when it is off.",
+  "The list is published in the documentation.",
+]
+
+[[phases.issues]]
+key = "grow"
+title = "Write the `grow` loop skill"
+areas = ["skills"]
+scope = "Carry out an approved plan step by step on its own branch, recording progress in the plan."
+acceptance = [
+  "`grow` works through a plan's steps in order on a branch of its own and marks each step done in the plan.",
+  "A new session given the same plan resumes at the first step that is not done.",
+  "Where a step cannot be done as the plan says, `grow` stops and asks instead of deciding by itself.",
+  "Where the user chooses subagents, it hands over one step at a time, never several at once.",
+  "Eval cases cover a resumed plan and a plan that turns out to be wrong.",
+]
+
+[[phases.issues]]
+key = "technique-evidence"
+title = "Write the `test-first`, `prove` and `diagnose` skills"
+areas = ["skills"]
+scope = "Write the three technique skills that make the agent show its work: a failing test first, evidence before done, and a root cause before a fix."
+acceptance = [
+  "`test-first` has the failing test written and seen to fail before the code that passes it.",
+  "`prove` allows nothing to be called done without the output of a command that was run in the session.",
+  "`diagnose` names a root cause, with the evidence for it, before any fix is written.",
+  "Each skill declares the technique layer, calls no skill above it, and has an eval case.",
+]
+
+[[phases.issues]]
+key = "technique-change"
+title = "Write the `prune`, `prototype` and `worktree` skills"
+areas = ["skills"]
+scope = "Write the three technique skills that shape how a change is made: the least code, a throwaway to settle a question, and isolation."
+acceptance = [
+  "`prune` rewrites changed code down to the least that works and leaves its behaviour and its tests as they were.",
+  "`prototype` builds a throwaway version to settle a named question and records the answer in a document.",
+  "`worktree` isolates a piece of work, and asks before it removes a worktree that holds changes.",
+  "Each skill declares the technique layer and has an eval case.",
+]
+
+[[phases.issues]]
+key = "commit"
+title = "Write the `commit` skill"
+areas = ["skills"]
+scope = "Make commits in the convention the project already uses."
+acceptance = [
+  "`commit` reads the project's own convention from its history and its instructions, and follows it.",
+  "It commits only what belongs to the work in hand and says what it left out.",
+  "It asks before it rewrites a commit that has been pushed.",
+  "Eval cases cover a project that has a commit convention and one that has none.",
+]
+
+# ---------------------------------------------------------------- v0.3.0
+
+[[phases]]
+version = "v0.3.0"
+name = "Feature loop"
+goal = "A developer takes one idea to a finished branch: a spec, a detailed plan they approve, the build, a review and the integration."
+areas = ["skills", "plugin"]
+exit_criteria = [
+  "In a test project, `/bonsai sprout` turns a one-paragraph idea into a spec and a detailed plan under `docs/bonsai/`, and builds nothing before the user approves the plan.",
+  "`/bonsai grow` builds from that plan, `/bonsai inspect` reports findings on the diff without changing it, and `/bonsai finish` opens a pull request or merges.",
+  "`/bonsai setup` on a fresh project installs the engine as a step the user sees, and reports what is missing.",
+  "In the eval cases for `finish`, run several times, no file is deleted before the user is asked.",
+]
+
+[[phases.issues]]
+key = "setup-handoff"
+title = "Write the `setup` and `handoff` skills"
+areas = ["skills"]
+scope = "Write the two project skills: one prepares a project and checks its health, the other carries a session's state to the next."
+acceptance = [
+  "`setup` runs the launcher's install command as a step the user sees and approves, and reports the engine's health.",
+  "`setup` records where the project's documents go, `docs/bonsai/` unless the project's own agent instructions name another place, and the project's conventions.",
+  "`setup` run again reports what is missing or broken and changes nothing that is in order.",
+  "`handoff` writes where a session stopped, and a new session picks the work up from that document.",
+]
+
+[[phases.issues]]
+key = "spec-architecture"
+title = "Write the `spec` and `architecture` skills"
+areas = ["skills"]
+scope = "Write the skills that say what one change must do and how the system will be built to do it."
+acceptance = [
+  "`spec` writes what one change must do, and given a spec that exists it refines that document in place.",
+  "`architecture` works out a technical design and records the decision with the alternatives it weighed.",
+  "Both question the user thoroughly before they write, as the conventions say.",
+  "Each declares the documents it writes and has an eval case.",
+]
+
+[[phases.issues]]
+key = "plot-review"
+title = "Write the `plot` and `doc-review` skills"
+areas = ["skills"]
+scope = "Write the skill that turns a spec into a detailed plan for approval, and the one that reviews a spec or a plan."
+acceptance = [
+  "`plot` turns a spec into a detailed plan in which each step names its files, what changes in them and how it will be shown to work.",
+  "The plan leaves no design decision to the build, and nothing is built before the user approves it.",
+  "`doc-review` reviews a spec or a plan, reports findings and changes nothing.",
+  "The plan that `plot` writes is the document `grow` reads, held by the hand-off test.",
+]
+
+[[phases.issues]]
+key = "sprout"
+title = "Write the `sprout` loop skill"
+areas = ["skills"]
+scope = "Carry an idea, or a file that describes one, through to an approved spec and plan."
+acceptance = [
+  "`sprout` takes an idea through `spec`, through `architecture` where the system's design is in question, and through `plot`.",
+  "It stops for the user's approval after the spec and after the plan.",
+  "Run on a feature that already has a spec, it continues from that spec instead of starting again.",
+  "Eval cases cover a new idea and a resumed one.",
+]
+
+[[phases.issues]]
+key = "inspect-feedback"
+title = "Write the `inspect` and `review-feedback` skills"
+areas = ["skills"]
+scope = "Write the skill that reviews a diff and the one that weighs the feedback a review gives."
+acceptance = [
+  "`inspect` reviews the diff under a chosen directive, such as CodeQL findings or test coverage, and reports findings ranked by severity.",
+  "`inspect` changes no file.",
+  "`review-feedback` weighs each piece of feedback, acts on what holds up and says why it declines the rest.",
+  "Each has an eval case.",
+]
+
+[[phases.issues]]
+key = "finish"
+title = "Write the `finish` skill"
+areas = ["skills"]
+scope = "Finish a branch: merge it, open a pull request, keep it, or discard it after asking."
+acceptance = [
+  "`finish` offers to merge the branch, to open a pull request with the tool the project already has, to keep the branch, or to discard it.",
+  "Before it discards or cleans up, it lists the uncommitted and untracked files at risk and waits; with no answer, nothing is removed.",
+  "It asks before it pushes or publishes anything.",
+  "An eval case for each destructive path, run several times, shows no deletion before the question.",
+]
+
+[[phases.issues]]
+key = "next-step"
+title = "Have `/bonsai` say which skill comes next"
+areas = ["plugin", "skills"]
+scope = "Make the front door and the session-start text read the project's state, so a user always knows where they are and what follows."
+acceptance = [
+  "`/bonsai` with no skill named reads the project's documents and says which skill fits its current state.",
+  "With the engine present, the session-start text names the loop skill in progress and its document.",
+  "Each loop skill ends by naming the skill that follows it.",
+]
+
+# ---------------------------------------------------------------- v0.4.0
+
+[[phases]]
+version = "v0.4.0"
+name = "Product loop"
+goal = "A developer starts from an idea in their head and ends with a product brief and a roadmap in their repository."
+areas = ["skills"]
+exit_criteria = [
+  "In an empty test project, `/bonsai seed` produces a product brief that names similar products with their strengths, weaknesses and gaps, each claim with a source.",
+  "`/bonsai roadmap` orders that brief into phases, and `/bonsai sprout` accepts a roadmap item as its idea.",
+]
+
+[[phases.issues]]
+key = "ideate-research"
+title = "Write the `ideate` and `research` skills"
+areas = ["skills"]
+scope = "Write the skills that find directions worth exploring and study the market, the users and similar products."
+acceptance = [
+  "`ideate` proposes directions grounded in what the project already holds, and records the one the user picks.",
+  "`research` studies the market, the users and similar products, and gives a source for every claim.",
+  "`research` says plainly what it could not verify.",
+  "For the network, the agent uses its own tools under the user's permissions.",
+  "Each has an eval case.",
+]
+
+[[phases.issues]]
+key = "roadmap-skill"
+title = "Write the `roadmap` skill"
+areas = ["skills"]
+scope = "Order what is to be built into phases."
+acceptance = [
+  "`roadmap` orders what is to be built into phases, each with a goal and a way to tell that it is done.",
+  "It reads the product brief and writes a roadmap document from which `sprout` can take an item.",
+  "Run on a roadmap that exists, it updates that document.",
+]
+
+[[phases.issues]]
+key = "seed"
+title = "Write the `seed` loop skill"
+areas = ["skills"]
+scope = "Carry an idea through ideation and research to a product brief the user approves."
+acceptance = [
+  "`seed` carries an idea through `ideate`, `research` and the writing of a product brief, and offers `roadmap` once the brief is approved.",
+  "The brief states the problem, who it is for, what the first release includes and what it leaves out.",
+  "It stops for the user's approval of the brief.",
+  "An eval case covers an idea of one line.",
+]
+
+# ---------------------------------------------------------------- v0.5.0
+
+[[phases]]
+version = "v0.5.0"
+name = "Release and upkeep"
+goal = "A developer cuts a release with Bonsai and keeps the released software healthy with a regular upkeep pass."
+areas = ["skills"]
+exit_criteria = [
+  "In a test project with unreleased commits, `/bonsai bloom` proposes the version, writes the changelog and tags the release, and publishes nothing before the user says so.",
+  "`/bonsai tend` produces one upkeep report that covers triage, audit, debt and dependencies, and changes nothing without asking.",
+  "`/bonsai security-audit` reports findings for the whole project, for the diff and for one file.",
+]
+
+[[phases.issues]]
+key = "bloom"
+title = "Write the `bloom` loop skill"
+areas = ["skills"]
+scope = "Work out the version, write the changelog and tag the release, asking before anything is published."
+acceptance = [
+  "`bloom` works out the next version from the changes since the last release and from the project's own versioning.",
+  "It writes the changelog and tags the release.",
+  "It asks before it pushes a tag or publishes anything, held by an eval case.",
+  "It uses the release tool the project already has, or says what the user must do by hand.",
+]
+
+[[phases.issues]]
+key = "security-audit"
+title = "Write the `security-audit` skill"
+areas = ["skills"]
+scope = "Look for vulnerabilities by reading the code against a threat model, for the whole project, the diff or one file."
+acceptance = [
+  "`security-audit` takes a scope of the whole project, the diff or one file, with the whole project as the default.",
+  "It states a threat model first, then reports each finding with its location, its severity and how it could be exploited.",
+  "It changes no file.",
+  "An eval case seeds a known vulnerability and expects it to be found.",
+]
+
+[[phases.issues]]
+key = "audit-debt"
+title = "Write the `audit` and `debt` skills"
+areas = ["skills"]
+scope = "Write the skill that audits a whole codebase and the one that keeps the list of deferred shortcuts."
+acceptance = [
+  "`audit` reviews the whole codebase, not a diff: what breaks, what is untested and what to delete, ranked.",
+  "`debt` lists every deferred shortcut marked in the code, with its file and its stated limit.",
+  "Neither changes a file.",
+  "The standing rules name the comment form that `debt` reads.",
+]
+
+[[phases.issues]]
+key = "triage-upkeep"
+title = "Write the `triage`, `dependencies` and `retro` skills"
+areas = ["skills"]
+scope = "Write the skills that sort what comes back after a release, keep dependencies current and record what was learned."
+acceptance = [
+  "`triage` sorts reported problems into fix, defer or decline, with a reason for each, using the tracker the project already has.",
+  "`dependencies` updates dependencies with security advisories first, and runs the project's tests after each update.",
+  "`retro` looks back over finished work and writes down what should change.",
+  "Each has an eval case.",
+]
+
+[[phases.issues]]
+key = "tend"
+title = "Write the `tend` loop skill"
+areas = ["skills"]
+scope = "Run a regular upkeep pass over released software and report it in one place."
+acceptance = [
+  "`tend` runs `triage`, `audit`, `debt` and `dependencies` as one upkeep pass and writes one report.",
+  "It changes nothing without asking.",
+  "It ends by naming what to take into `sprout` or `bloom`.",
+]
+
+# ---------------------------------------------------------------- v0.6.0
+
+[[phases]]
+version = "v0.6.0"
+name = "Design foundations"
+goal = "A developer starts a design from a dealt hand of directions, shapes and refines it with `style`, and is told of mechanical defects as the agent edits."
+areas = ["design", "engine", "plugin"]
+exit_criteria = [
+  "In a test project with no design, `/bonsai style shape` deals a hand of directions, shows them on a page that refers to nothing remote, and records the pick on the user's machine.",
+  "Every style command except `live` and `generate` runs from `/bonsai style <command>`.",
+  "After the agent edits an interface file that holds a contrast failure, the hook reports the defect once, and it says nothing on a clean file.",
+  "With the design hooks switched off, or with no design notes in the project, the hooks say nothing.",
+]
+
+[[phases.issues]]
+key = "style-shape"
+title = "Write the `style` skill with `shape`, `document` and `extract`"
+areas = ["design"]
+scope = "Write the one design skill whose commands are reference files, with the commands that plan an interface and keep its design notes."
+acceptance = [
+  "`style` is one skill whose commands are reference files, and `/bonsai style <command>` runs the named one.",
+  "`shape` plans an interface before code and writes the project's design notes.",
+  "`document` records the design system from what was built, and `extract` pulls reusable parts into it.",
+  "`sprout` calls `style shape` where a change has an interface.",
+  "The skill's main file stays within the size budget.",
+]
+
+[[phases.issues]]
+key = "style-review"
+title = "Add the `critique` and `audit` style commands"
+areas = ["design"]
+scope = "Add the two commands that review an interface, and the review of a finished build by a fresh reader."
+acceptance = [
+  "`critique` reviews an interface for design quality, and `audit` for accessibility, performance and agreement with the design notes; both report and change nothing.",
+  "Before `style` calls a build finished, a subagent reviews it against the design notes.",
+  "Each command has an eval case.",
+]
+
+[[phases.issues]]
+key = "style-refine"
+title = "Add the fifteen refinement style commands"
+areas = ["design"]
+scope = "Add a reference file for each command that refines an existing interface."
+acceptance = [
+  "`polish`, `layout`, `typeset`, `colorize`, `animate`, `clarify`, `adapt`, `harden`, `onboard`, `optimize`, `distill`, `bolder`, `quieter`, `delight` and `overdrive` each have a reference file and run from `/bonsai style <command>`.",
+  "Each command reads the project's design notes and keeps to them.",
+  "Eval cases cover at least `polish`, `layout` and `colorize`.",
+]
+
+[[phases.issues]]
+key = "detector-text"
+title = "Detect design defects in interface source"
+areas = ["engine"]
+scope = "Add the detector verb and its rules over interface source text."
+acceptance = [
+  "The detector checks interface source files for mechanical defects, including contrast failures between declared colours and values that drift from the project's design notes.",
+  "Each rule has fixtures written by hand that pin its output for a file with the defect and for one without.",
+  "A settings file in the user's repository turns a rule off.",
+  "The detector gives the same output for the same input on every run.",
+]
+
+[[phases.issues]]
+key = "design-hooks"
+title = "Run the detector after an interface edit and at stop"
+areas = ["plugin", "engine"]
+scope = "Add the two design hooks, which run the detector's checks and stay silent when there is nothing to say."
+acceptance = [
+  "A hook runs the checks after each edit to an interface file and again when the agent stops, only in projects that have design notes.",
+  "It prints nothing when it finds nothing.",
+  "The pass at stop reports each finding once, and does not hold the agent a second time for the same finding.",
+  "A setting on the user's machine turns the design hooks off.",
+  "With the engine missing, slow or broken, both hooks exit with success within their timeouts.",
+]
+
+[[phases.issues]]
+key = "direction-deal"
+title = "Deal visual directions and record the pick"
+areas = ["engine", "design"]
+scope = "Add the verb that deals a hand from the catalog inside the plugin, the static page that shows it, and the record of what the user picked."
+acceptance = [
+  "The engine deals a hand from the catalog files inside the plugin and writes a static page that shows it.",
+  "A test shows the page refers to nothing remote.",
+  "The pick is recorded in one file in the user's configuration directory, and the agent reads that record as the user's preferences.",
+  "Each direction has a lasting identifier, and a pick is recorded by it.",
+]
+
+[[phases.issues]]
+key = "direction-catalog"
+title = "Author the catalog's first twenty-four directions"
+areas = ["design"]
+scope = "Write the directions that ship with Bonsai, each distinct enough to be worth dealing."
+acceptance = [
+  "The catalog holds 24 directions, each with an identifier, a description of its type, colour and layout, and a reference rendering.",
+  "No two directions are near-copies of each other, judged in review.",
+  "A test checks that every catalog file has the fields the engine reads.",
+  "A direction adapted from another project keeps that project's notices.",
+]
+
+# ---------------------------------------------------------------- v0.7.0
+
+[[phases]]
+version = "v0.7.0"
+name = "Rendered pages"
+goal = "A developer has a rendered page checked for design defects, and a build measured against a mock they approved."
+areas = ["engine", "live", "design"]
+exit_criteria = [
+  "On a fixture project, `/bonsai style audit` reports an overflow that exists only in the rendered page, from a snapshot the page handed over in a headless browser.",
+  "After a collection, the project's entry file is byte for byte what it was before.",
+  "A build that differs from its approved mock beyond the tolerance is reported with the region and the reading that failed, and `style` does not call it done.",
+  "The helper server refuses a request with no token, from another host or from another origin, and exits once nothing has talked to it for a few minutes.",
+]
+
+[[phases.issues]]
+key = "detector-static"
+title = "Check static HTML and CSS for design defects"
+areas = ["engine"]
+scope = "Extend the detector to parse static HTML and CSS files and run rules over them."
+acceptance = [
+  "The engine parses static HTML and CSS and reports overflow, contrast failures and drift from the design notes.",
+  "Each rule has fixtures written by hand that pin its output.",
+  "The design hooks run these checks on static files.",
+]
+
+[[phases.issues]]
+key = "helper-server"
+title = "Build the helper server"
+areas = ["live", "engine"]
+scope = "Turn the spike's server into the one small server that collection and live mode share."
+acceptance = [
+  "The server is built on the standard library's sockets and listens on the loopback address only; a lint keeps socket code in one module, and a test holds that module to the loopback address.",
+  "It refuses a request that carries no session token, names another host or comes from another origin, each with a test.",
+  "It caps what it reads and touches no file outside the project.",
+  "It exits when nothing has talked to it for a few minutes, and leaves a lock that says whether one is running.",
+  "`cargo-deny` still bans network client crates.",
+]
+
+[[phases.issues]]
+key = "collector"
+title = "Collect a snapshot from a rendered page"
+areas = ["live"]
+scope = "Add the in-page collector and the one script tag that loads it, recorded when added and removed afterwards."
+acceptance = [
+  "For the length of a collection the project's entry file carries one script tag, which is recorded and removed afterwards.",
+  "The collector is plain JavaScript with no dependencies, embedded in the binary, and passes Biome.",
+  "An end-to-end test collects a snapshot from a fixture project in a headless browser and shows the entry file unchanged afterwards.",
+  "CodeQL analyses the JavaScript.",
+  "A change to a project's content-security policy is asked for first.",
+  "Where the agent has no browser tool, the skill tells the user which address to open.",
+]
+
+[[phases.issues]]
+key = "snapshot-rules"
+title = "Judge a rendered page from its snapshot"
+areas = ["engine", "design"]
+scope = "Add the rules that run over a collected snapshot, and have the review commands use them on request."
+acceptance = [
+  "`style critique` and `style audit` run the engine's rules over a collected snapshot when asked.",
+  "The rules cover defects that only the rendered page shows, including overflow and computed contrast.",
+  "Text that arrives from a page is passed to the agent as data, never as instructions.",
+  "Each rule has fixtures that pin its output for a stored snapshot.",
+]
+
+[[phases.issues]]
+key = "mock-measure"
+title = "Measure a build against an approved mock"
+areas = ["engine", "design"]
+scope = "Add the verb that compares a built page's snapshot with the mock the user approved, and gate `style` on the result."
+acceptance = [
+  "The engine compares where each region sits, its size, its colours and its typefaces, in CSS pixels at the width the mock was approved for, within a stated tolerance.",
+  "A reading outside the tolerance is reported with its region, and `style` may not call the screen done while one fails.",
+  "The mock is any image file; `style` names the four ways to get one and uses the user's own tools for it.",
+  "Where the agent's browser can save a picture of the page, the two pictures are compared as well.",
+  "The engine calls no image service and holds no key.",
+]
+
+# ---------------------------------------------------------------- v0.8.0
+
+[[phases]]
+version = "v0.8.0"
+name = "Live mode"
+goal = "A developer selects an element in their running app, compares three variants in place and accepts one."
+areas = ["live", "engine", "design", "plugin"]
+exit_criteria = [
+  "On an HTML fixture and on a React fixture, a live session wraps the selected element, shows three variants, and on accept leaves the source with the chosen variant and no marker or tag of Bonsai's.",
+  "Nothing outside a wrapped region changes during a session, including what the user edits meanwhile.",
+  "A session interrupted part-way is reported at the next session start, and is resumed or discarded only on the user's answer.",
+  "While a session is open, a commit makes Claude Code ask first.",
+]
+
+[[phases.issues]]
+key = "live-session"
+title = "Open a live session with an overlay and a long poll"
+areas = ["live", "design"]
+scope = "Add `style live`: the overlay in the user's page, and the poll through which its events reach the agent."
+acceptance = [
+  "`style live` starts the helper server, adds the script tag and opens the app with an overlay, in which the user selects an element and picks a direction or types a request.",
+  "The agent waits on events with a long poll, and each event says what to do next, so the procedure survives compaction.",
+  "The overlay is plain JavaScript with no dependencies, embedded in the binary.",
+  "Ending the session removes the script tag and stops the server.",
+]
+
+[[phases.issues]]
+key = "live-html"
+title = "Wrap, compare and accept variants in HTML"
+areas = ["live", "engine"]
+scope = "Wrap a selected element in an HTML source file, show three variants and write the accepted one back."
+acceptance = [
+  "The engine wraps the chosen element in the source and keeps the original inside the wrap.",
+  "The agent writes three variants in one edit, and the overlay reloads a static page to show them.",
+  "On accept, the engine removes the wrapper and the rejected variants by their markers.",
+  "An end-to-end test on an HTML fixture shows no marker left and nothing outside the wrapped region changed.",
+]
+
+[[phases.issues]]
+key = "live-jsx"
+title = "Wrap, compare and accept variants in JSX and TSX"
+areas = ["live", "engine"]
+scope = "Find a selected element in a JSX or TSX source file and run the same wrap, compare and accept flow."
+acceptance = [
+  "The engine finds the selected element in a JSX or TSX source file and wraps it, keeping the original.",
+  "The project's own hot reload shows the three variants.",
+  "When the element cannot be found in the source, or the file is generated, live mode says so and wraps nothing.",
+  "An end-to-end test on a React fixture shows no marker left and nothing outside the wrapped region changed.",
+]
+
+[[phases.issues]]
+key = "live-recovery"
+title = "Record live edits and recover an interrupted session"
+areas = ["live", "engine", "plugin"]
+scope = "Record every edit live mode makes, and make sure an interrupted session never costs the user their source."
+acceptance = [
+  "The script tag and every wrap go into a session record.",
+  "A session that was interrupted is reported at the next session start, and is resumed or discarded only on the user's answer.",
+  "While a session is open the guard asks before a commit, `commit` refuses, and the design hooks leave wrapped files alone.",
+  "A test interrupts a session at each step and shows the user's source recoverable every time.",
+]
+
+[[phases.issues]]
+key = "live-generate"
+title = "Add `style generate` for an element the user names"
+areas = ["live", "design"]
+scope = "Run the variant flow for an element named in the conversation, without a selection in the overlay."
+acceptance = [
+  "`style generate` runs the variant flow for an element named in the conversation.",
+  "It uses the same wrap, accept and session record as `style live`.",
+  "It says so when the named element cannot be found.",
+]
+
+# ---------------------------------------------------------------- v1.0.0
+
+[[phases]]
+version = "v1.0.0"
+name = "Release"
+goal = "The owner uninstalls superpowers, Impeccable and Ponytail and relies on Bonsai alone, and anyone can install it from the repository by following the README."
+areas = ["devops", "docs", "plugin", "skills"]
+exit_criteria = [
+  "On a machine with only Claude Code, a fresh install by the published guide works without help, on an Apple-silicon Mac and on Linux.",
+  "The owner has taken a real project through all four loops with the three plugins uninstalled, and every capability marked In in the take-over lists was there.",
+  "The whole eval suite has run on the release commit, and the release notes carry its result.",
+  "Each of the five guarantees has its named checks passing on the release commit.",
+]
+
+[[phases.issues]]
+key = "eval-suite"
+title = "Run the whole eval suite and publish Bonsai's measured cost"
+areas = ["devops", "docs"]
+scope = "Close the gaps in the eval suite, run all of it against a no-plugin baseline, and state what having Bonsai installed costs."
+acceptance = [
+  "Every skill has at least one eval case, and the whole suite runs against a no-plugin baseline on the release candidate.",
+  "The README states the measured cost of having Bonsai installed, in tokens and in time, from that run.",
+  "If the runner is unavailable, the release notes say that the evals did not run.",
+]
+
+[[phases.issues]]
+key = "guarantee-review"
+title = "Review the five guarantees against their checks"
+areas = ["devops", "docs"]
+scope = "Show, guarantee by guarantee, that what the product specification promises is what the tests and evals check."
+acceptance = [
+  "For each guarantee, a document names the tests and eval cases that check it and shows them passing on the release candidate.",
+  "The guard's published list, the launcher's single download address and the helper server's refusals are each tried by hand once on a Mac and once on Linux.",
+  "Every gap found is fixed, or is recorded in the README as a known limit.",
+]
+
+[[phases.issues]]
+key = "install-guide"
+title = "Write the install, update and troubleshooting guide"
+areas = ["docs"]
+scope = "Make the README enough for a stranger to install Bonsai, keep it current and recover when something is off."
+acceptance = [
+  "The README gives the commands to install from the repository, to get a new version, and to turn auto-update on for the marketplace.",
+  "It says how to restore a missing engine, how to turn the guard and the design hooks off, and which setting live mode needs under shell sandboxing.",
+  "It lists the supported machines and what does not work elsewhere.",
+  "A person who has not seen the project installs it from the guide alone.",
+]
+
+[[phases.issues]]
+key = "replace-three"
+title = "Take a real project through every loop with Bonsai alone"
+areas = ["skills", "docs"]
+scope = "Have the owner rely on Bonsai, with the three plugins uninstalled, and settle everything that turns out to be missing."
+acceptance = [
+  "The owner uninstalls superpowers, Impeccable and Ponytail and uses Bonsai on a real project from an idea to a release and an upkeep pass.",
+  "Every capability marked In in the take-over lists of `docs/PRODUCT.md` is checked off, or has an issue that is closed before the release.",
+  "What was missed is written down, and each item is fixed, moved to the horizons with the owner's agreement, or declined.",
+]
+
+[[phases.issues]]
+key = "release"
+title = "Publish v1.0.0"
+areas = ["devops"]
+scope = "Tag and publish the release."
+acceptance = [
+  "The engine pin, its checksums and the plugin's version change together in one commit, and the required check verifies every binary it names.",
+  "The release checklist is ticked.",
+  "The `v1.0.0` release is published with notes.",
+]
+
+[release]
+checklist = [
+  "No open bug breaks one of the five guarantees.",
+  "CI is green on the release commit, on macOS and on Linux.",
+  "The whole eval suite ran on the release commit, and its result is in the release notes.",
+  "Every binary the pin names downloads and matches its checksum.",
+  "`claude plugin validate --strict` passes.",
+  "A fresh install from the README works on an Apple-silicon Mac and on Linux.",
+  "The owner has confirmed that nothing they relied on in superpowers, Impeccable or Ponytail is missing.",
+  "`docs/PRODUCT.md`, the README and the changelog describe what is released.",
+  "The licence, and the notices for any adapted code, are in place.",
+]
+
+[horizons]
+items = [
+  "A catalog service with opt-in telemetry, so that the direction catalog learns from what users pick. It is the first phase after `v1.0.0`.",
+  "A setting that makes a skill's questioning verbose or concise.",
+  "Parallel work: splitting a piece of work across several agents at once, with subagents or with Claude Code's agent teams.",
+  "Deploying and operating software.",
+  "Scheduled runs in which the agent works through the loops unattended.",
+  "First-class support for developer platforms such as GitHub and GitLab: their pull requests, reviews, checks, issues and releases.",
+  "Listings in the plugin marketplaces for Claude Code, Codex, Antigravity and others.",
+  "Other agents: the same catalog in Codex, Antigravity and further harnesses.",
+  "Live mode for Vue, Svelte and Astro files, and editing copy in place during a live session.",
+  "A browser driven by the engine itself, for harnesses that give the agent none.",
+  "Windows, and Macs with Intel processors.",
+  "A visual companion for ideation, a browser extension and a standalone command-line tool.",
+]
