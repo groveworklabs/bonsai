@@ -1,0 +1,3 @@
+# `print` in engine/src/main.rs is the only code that writes to standard output.
+disallowed-macros = ["std::print", "std::println"]
+disallowed-methods = ["std::io::stdout"]

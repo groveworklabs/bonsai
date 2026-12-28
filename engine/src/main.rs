@@ -19,8 +19,9 @@ fn main() -> ExitCode {
 /// else in the engine writes to standard output.
 ///
 /// A failed write exits 1, never 2: from a hook, 2 blocks the command or keeps the agent going.
+#[expect(clippy::disallowed_methods)]
 fn print(output: &str) -> ExitCode {
-    // A `File`, because `Stdout` reports some failed writes as done and retries others at exit.
+    // A `File`, because `Stdout` reports a write to a bad descriptor as done.
     let written = std::io::stdout()
         .as_fd()
         .try_clone_to_owned()
