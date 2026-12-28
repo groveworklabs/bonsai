@@ -1,0 +1,14 @@
+{
+  "name": "bonsai",
+  "description": "The Bonsai plugin, from its own repository.",
+  "owner": {
+    "name": "Grovework Labs",
+    "url": "https://github.com/groveworklabs"
+  },
+  "plugins": [
+    {
+      "name": "bonsai",
+      "source": "./plugin"
+    }
+  ]
+}
