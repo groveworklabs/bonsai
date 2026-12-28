@@ -1,11 +1,32 @@
 use std::fs::File;
 use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
+
+// A child spawned on another thread briefly inherits a pipe's reader, which keeps the pipe open.
+static SPAWN: Mutex<()> = Mutex::new(());
+
+/// Runs the engine with the standard output and error that `streams` makes while the lock is held.
+fn run(args: &[&str], streams: impl FnOnce() -> (Stdio, Stdio)) -> Output {
+    let guard = SPAWN.lock().unwrap();
+    let (stdout, stderr) = streams();
+    let child = Command::new(env!("CARGO_BIN_EXE_bonsai"))
+        .args(args)
+        .stdout(stdout)
+        .stderr(stderr)
+        .spawn()
+        .expect("the built binary runs");
+    drop(guard);
+    child.wait_with_output().unwrap()
+}
 
 fn bonsai(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_bonsai"))
-        .args(args)
-        .output()
-        .expect("the built binary runs")
+    run(args, || (Stdio::piped(), Stdio::piped()))
+}
+
+/// A pipe whose reader is closed before the engine starts, so every write to it fails.
+fn closed_pipe() -> Stdio {
+    let (_, writer) = std::io::pipe().unwrap();
+    writer.into()
 }
 
 fn assert_usage_error(args: &[&str]) {
@@ -17,13 +38,8 @@ fn assert_usage_error(args: &[&str]) {
     assert_eq!(stderr.lines().count(), 1);
 }
 
-fn assert_failed_write(stdout: impl Into<Stdio>) {
-    let output = Command::new(env!("CARGO_BIN_EXE_bonsai"))
-        .arg("health")
-        .stdout(stdout)
-        .stderr(Stdio::piped())
-        .output()
-        .expect("the built binary runs");
+fn assert_failed_write(stdout: impl FnOnce() -> Stdio) {
+    let output = run(&["health"], || (stdout(), Stdio::piped()));
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(!stderr.contains("panicked"), "{stderr}");
     assert_eq!(output.status.code(), Some(1), "{stderr}");
@@ -67,13 +83,16 @@ fn no_verb_is_a_usage_error() {
 
 #[test]
 fn closed_pipe_is_a_quiet_failure() {
-    let (reader, writer) = std::io::pipe().unwrap();
-    // Closed before the engine starts, so its first write always fails.
-    drop(reader);
-    assert_failed_write(writer);
+    assert_failed_write(closed_pipe);
 }
 
 #[test]
 fn read_only_standard_output_is_a_quiet_failure() {
-    assert_failed_write(File::open("/dev/null").unwrap());
+    assert_failed_write(|| File::open("/dev/null").unwrap().into());
+}
+
+#[test]
+fn closed_standard_error_does_not_change_the_exit_code() {
+    let output = run(&["health"], || (closed_pipe(), closed_pipe()));
+    assert_eq!(output.status.code(), Some(1));
 }
