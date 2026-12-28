@@ -1,6 +1,6 @@
 # Domain-peer research
 
-Stage 2 notes for Bonsai, written 2026-12-27 and 2026-12-28 from the confirmed playback in `scaffold/session/brief.md`.
+Stage 2 notes for Bonsai, written 2026-12-27 from the confirmed playback in `scaffold/session/brief.md`.
 
 Bonsai's core requirement, from the playback: one coherent set of skills, hooks and tools that guides a coding agent through the whole development lifecycle, installed as a plugin, Claude Code first. A peer is a project that people install into a coding agent to get that guidance, not a project that happens to be written in a particular language.
 
@@ -309,3 +309,15 @@ Impeccable is the only one of the six peers with a compiled engine, so it is the
 - **Release check:** every platform's binary exists and matches the committed checksum before a plugin version that names it is published. [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md)
 
 Not opened in this round: Impeccable's rule sources themselves, so the number of rules and how each is written is not known; the size of its binaries; and its bundle-signing document.
+
+### Added by the second challenge pass, and checked
+
+A fresh agent challenged the engine decision on 2026-12-27. These facts are its, each re-read here before use.
+
+- **Size of Impeccable's engine by part,** as megabytes of Rust source in each crate: the rule logic (`core`) 3.9, the command-line router 2.4, context and the catalog roll 1.6, live mode 1.5, the rendered-page engine (`browser`) 1.3, the static HTML engine 1.3, accounts 1.2, the detector 0.8, the hook 0.6, mock measurement (`comp`, `comp-verbs`) 0.8. Live mode is the fourth-largest part, not the largest, which an earlier note here implied. [Repository tree](https://github.com/pbakaus/impeccable/tree/main/crates)
+- **63 rules** in its registry. [antipatterns.json](https://github.com/pbakaus/impeccable/blob/main/crates/live/assets/antipatterns.json)
+- **Its HTML, CSS and image work uses third-party crates:** `html5ever`, `scraper`, `selectors` and `cssparser` in the static engine; `tungstenite`, `png` and `image` in the rendered-page engine. The five shared dependencies noted above are only the workspace-wide ones. [crates/html/Cargo.toml](https://github.com/pbakaus/impeccable/blob/main/crates/html/Cargo.toml), [crates/browser/Cargo.toml](https://github.com/pbakaus/impeccable/blob/main/crates/browser/Cargo.toml)
+- **The Rust engine first landed on 2026-09-04,** as "one binary replaces every script and the JS detector", and about 2,570 commits have touched `crates/` since. [Commit history of crates/](https://github.com/pbakaus/impeccable/commits/main/crates)
+- **Its binaries are 25 to 31 MB each** in release `engine-v0.1.57`. [Releases](https://github.com/pbakaus/impeccable/releases)
+- **Platform facts it added:** a plugin's `bin/` directories "come after the user's own `PATH` entries"; exit code 2 from a `Stop` hook "prevents Claude from stopping"; a command hook's default timeout is 600 seconds; the manifest's `engines` field states the Claude Code versions a plugin works on; eval runs get a temporary home and "don't stop to ask for permission". [Plugin components](https://code.claude.com/docs/en/plugins/components.md), [Hooks](https://code.claude.com/docs/en/hooks.md), [Plugin manifest reference](https://code.claude.com/docs/en/plugins-reference.md), [Plugin evals](https://code.claude.com/docs/en/plugin-evals.md)
+- **Not verified by anyone:** whether a downloaded, unsigned binary runs on macOS without a system prompt; whether a hook's `ask` still prompts in the most permissive mode; whether Chrome starts from the agent's sandboxed shell. The ADR lists these to be proven in the first phase.
