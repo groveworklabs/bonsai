@@ -159,3 +159,103 @@ The emerging stack is Markdown skills, JSON manifests and small hook scripts, so
 - Uncertain as a result: how much of Impeccable's value sits in its engine and not in its skill text. That decides how much design capability Bonsai can offer with skills and scripts alone, and the ADR records it as an open risk.
 - The challenge pass on ADR-0001, run by a fresh agent on 2026-12-27, opened further Claude Code pages (subagents, plugin evals, commands, plugin loading, the marketplace and command-line references) and re-read the three inspirations' skills and hooks. Its corrections are folded in above: the attribution of Impeccable's install failures, the hook timeouts, and the added platform facts.
 - Nothing about the platform was run in a live session. The behaviour of hooks, of the bare `/bonsai` command and of `claude plugin eval` is taken from the documentation.
+
+## Second round, after the owner's reply at Gate 1
+
+The owner did not approve Gate 1. They asked for a bird's-eye view of what end to end means for Bonsai, with the peers mapped onto it, and for an account of what makes Impeccable's design experience work, including its telemetry. Their words are in `scaffold/session/brief.md`. These notes were added on 2026-12-27 from sources opened then.
+
+### What end to end means for Bonsai
+
+End to end runs from an idea in someone's head to released software that is being kept healthy, with what was learned feeding the next idea. For a developer working with a coding agent it is four nested loops and a set of concerns that cut across them. This map is a synthesis, not a peer's claim; the peer facts are in the table under it.
+
+- **Product loop**, per product or quarter: (1) ideate, (2) research the market and users, (3) define the product, (4) prioritise into a roadmap.
+- **Feature loop**, per change: (5) specify, (6) design the experience, (7) design the system, (8) plan, then the inner loop, then (13) review and (14) integrate through commits, a pull request, CI and review feedback.
+- **Inner loop**, per task: (9) implement, (10) run and verify, (11) debug, (12) simplify.
+- **Release and upkeep loop**, per release and ongoing: (15) release, (16) deploy and operate, (17) triage what comes back, (18) maintain dependencies, security and debt, (19) learn from it.
+- **Across all of them:** (20) project setup and standing context, (21) orchestration of subagents, parallel work, worktrees and session hand-offs, (22) specialist quality passes such as security, performance and accessibility, (23) help, health checks and skill authoring.
+
+### The peers on that map
+
+Skill and command names as each peer ships them. Sources: [superpowers skills](https://github.com/obra/superpowers/tree/main/skills), [Impeccable command metadata](https://github.com/pbakaus/impeccable/blob/main/skill/scripts/command-metadata.json), [Ponytail skills](https://github.com/DietrichGebert/ponytail/tree/main/skills), [Compound Engineering guides catalog](https://github.com/EveryInc/compound-engineering-plugin/blob/main/docs/guides/README.md), [BMAD README](https://github.com/bmad-code-org/BMAD-METHOD/blob/main/README.md) and [its method skills](https://github.com/bmad-code-org/BMAD-METHOD/tree/main/skills/method), [Spec Kit README](https://github.com/github/spec-kit/blob/main/README.md), [Claude Code commands](https://code.claude.com/docs/en/commands.md).
+
+| Stage | superpowers | Impeccable | Ponytail | Compound Engineering | BMAD | Spec Kit | Claude Code bundled |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 Ideate | brainstorming | | | ce-ideate | analyst | assess-intake | |
+| 2 Research | | | | ce-pov, ce-bakeoff | analyst | assess-research | |
+| 3 Define product | | init | | ce-strategy | pm | constitution, assess-define, assess-shape, assess-decide | |
+| 4 Roadmap | | | | ce-strategy | po | | |
+| 5 Specify | brainstorming | | | ce-brainstorm, ce-doc-review | pm | specify, clarify, checklist | |
+| 6 Design the experience | | shape and 20 refinement commands, live, generate | | ce-prototype, ce-polish | ux-designer | | /design, /motion |
+| 7 Design the system | | | | ce-plan, ce-bakeoff | architect | plan | /plan |
+| 8 Plan | writing-plans | | | ce-plan | po | tasks, analyze | /plan |
+| 9 Implement | executing-plans, subagent-driven-development, test-driven-development | | ponytail | ce-work | dev, bmad-build, bmad-build-auto | implement | /batch |
+| 10 Run and verify | verification-before-completion | audit, the detector hook | | ce-test-browser, ce-dogfood | bmad-walkthrough | converge | /verify, /run |
+| 11 Debug | systematic-debugging | | | ce-debug | | bug-assess, bug-fix, bug-test | |
+| 12 Simplify | | distill | ponytail-review | ce-simplify-code | | | /simplify |
+| 13 Review | requesting-code-review, receiving-code-review | critique, audit | ponytail-review | ce-code-review | bmad-code-review | analyze | /code-review, /security-review |
+| 14 Integrate | finishing-a-development-branch, using-git-worktrees | | ponytail-task-to-pr | ce-commit, ce-commit-push-pr, ce-babysit-pr, ce-resolve-pr-feedback | | | /ship, /steward |
+| 15 Release | | | | | | | |
+| 16 Deploy and operate | | | | ce-product-pulse | | | |
+| 17 Triage | | | | ce-sweep, ce-riffrec-feedback-analysis | | bug-assess | |
+| 18 Maintain | | harden, optimize | ponytail-audit, ponytail-debt | ce-optimize | | | |
+| 19 Learn | | document, extract | | ce-compound, ce-retro | bmad-retrospective | | |
+| 20 Setup and context | using-superpowers | init, document, doctor | the always-on ruleset | ce-setup | bmad, bmad-project-context | the `specify` tool, constitution | /doctor |
+| 21 Orchestration | dispatching-parallel-agents, subagent-driven-development, using-git-worktrees | five subagents | the subagent hook | lfg, afg, ce-worktree, ce-handoff | bmad, bmad-loop | workflows | /batch, /loop |
+| 22 Specialist passes | | accessibility and performance inside audit, clarify for interface copy | | ce-noslop for prose | a test-architecture module | checklist | /security-review |
+| 23 Help and authoring | writing-skills, diagnosing-superpowers | hooks, doctor | ponytail-help, ponytail-gain | ce-help, ce-retune, wtf, ce-explain | toolsmith, bmad-eval | extensions, presets | /eval-builder |
+
+What the map shows:
+
+- **The peers pile up in the middle.** Specify, plan, implement, review and integrate each have a skill in four or more of the seven columns. This is where the three inspirations overlap and where one set of conventions pays most.
+- **Release is empty in every column.** No peer has a skill for versioning, a changelog, a tag and a release. The owner named release and post-release maintenance as thin, and the map confirms it for all six peers, not only the three inspirations.
+- **Security audit exists only as Claude Code's `/security-review`,** which covers the branch's diff. No peer audits a whole project or one file.
+- **The upkeep loop is covered by fragments.** Ponytail has an audit and a debt ledger, Compound Engineering has feedback sweeps and a usage report, and nothing ties triage, dependency updates and debt together.
+- **The richest peers have 24 to 36 skills.** Impeccable has 24 commands and Compound Engineering 36 skills. Superpowers has 15 and gets its reach from skills the agent picks up by itself. None of them limits the count; they limit the size of each.
+- **Two kinds of skill recur.** Loop-level skills that carry a change through several stages (`ce-work`, `lfg`, `bmad-build`, Spec Kit's chain), and technique skills that apply inside any stage (`test-driven-development`, `systematic-debugging`, `verification-before-completion`, `ce-simplify-code`).
+
+### What makes Impeccable's design experience work
+
+Read from Impeccable's own repository. Its engine documentation, which the first round had not opened, was read this time.
+
+- **Telemetry is one narrow thing: the record of which visual directions were shown and which was picked.** "When a new design starts, the skill fetches a set of visual directions from the impeccable.style catalog. With telemetry on, it also records anonymously which directions were shown and which one you picked, which is how the catalog learns what works." It sends the ids of the templates shown and picked, the design card picked, the kind of page and a random key, and never code, files or project names. [README](https://github.com/pbakaus/impeccable/blob/main/README.md), [usage_question.rs](https://github.com/pbakaus/impeccable/blob/main/crates/context/src/usage_question.rs), [telemetry.rs](https://github.com/pbakaus/impeccable/blob/main/crates/context/src/telemetry.rs)
+- **The question about telemetry is also the gate to the catalog.** "Your agent asks you once, the first time a new design reaches for the catalog, and nothing is fetched or sent until you answer". The README adds that opting out "costs nothing: new designs still get catalog directions". So what changes when a person answers is that catalog directions start arriving; the benefit comes from the catalog, and telemetry is how the catalog is ranked for everyone. [README](https://github.com/pbakaus/impeccable/blob/main/README.md), [telemetry.rs](https://github.com/pbakaus/impeccable/blob/main/crates/context/src/telemetry.rs)
+- **Separately from telemetry, an account adds a taste profile:** "the person's own standing design preferences, read from their Impeccable account", given to the agent as data. A signed-in user can also sync DESIGN.md. [taste.rs](https://github.com/pbakaus/impeccable/blob/main/crates/context/src/taste.rs), [docs/RUNTIME-ENV.md](https://github.com/pbakaus/impeccable/blob/main/docs/RUNTIME-ENV.md)
+- **The experience rests on six mechanisms, and the skill text is only one of them.**
+  1. *Standing design context.* PRODUCT.md "owns product truth", DESIGN.md "owns durable visual decisions", and a surface brief holds the strategy for one screen. [new-work.md](https://github.com/pbakaus/impeccable/blob/main/skill/reference/new-work.md)
+  2. *A hosted catalog of visual "worlds" and a picker.* A new design is dealt a hand of directions from the catalog, shown on a decision page served locally, and the pick is recorded. [new-work.md](https://github.com/pbakaus/impeccable/blob/main/skill/reference/new-work.md), [concept_seed.rs](https://github.com/pbakaus/impeccable/blob/main/crates/context/src/concept_seed.rs), [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md)
+  3. *A detector that needs no model.* A rule engine with a text engine, a static HTML engine with its own parser and cascade, and a URL engine that drives Chrome. A hook runs it on every direct edit to an interface file, where "per-edit scans flag immediate mechanical defects (broken images, overflow, contrast failures, gradient text, glow shadows, design-system drift)". [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md), [reference/hooks.md](https://github.com/pbakaus/impeccable/blob/main/skill/reference/hooks.md)
+  4. *Comp-led building.* An approved mock is "a measured contract", checked by engine verbs that compare the built page with it and match fonts. [new-work.md](https://github.com/pbakaus/impeccable/blob/main/skill/reference/new-work.md), [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md)
+  5. *Live mode.* A local server and in-page script let the user select an element in the browser and generate variants. [command metadata](https://github.com/pbakaus/impeccable/blob/main/skill/scripts/command-metadata.json), [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md)
+  6. *A finish review by subagents* against the direction, the comp and a quality bar. [new-work.md](https://github.com/pbakaus/impeccable/blob/main/skill/reference/new-work.md), [plugin/agents](https://github.com/pbakaus/impeccable/tree/main/plugin/agents)
+- **The engine is open and built to be reused.** "Everything is in this repo, Apache-2.0, and builds offline from source." A rule pack "is how a crate that depends on this workspace adds rules of its own without forking it", and "a downstream workspace can depend on the `impeccable` and `impeccable-common` packages from this repository at the same Git tag and build its own binary". The launcher beside the skill "finds or downloads one static binary per platform". [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md)
+- **The catalog is not in the repository.** It is served by impeccable.style, and the engine fetches from that service. Its content and its ranking are what cannot be copied.
+
+What a similar experience would take in Bonsai, mechanism by mechanism:
+
+| Mechanism | What Bonsai would need | Kind of work |
+| :--- | :--- | :--- |
+| Standing design context | Design documents in the user's repository, named in the session-start text | Skills only |
+| Catalog and picker | A catalog of directions with reference images, a way to show a hand and take a pick, and a local record of picks. A catalog that learns from many users needs a service and users, which Bonsai does not have | Content to curate, plus a small tool |
+| Detector on every edit | Impeccable's engine, pinned and fetched, or built from its source with Bonsai's own rule pack; a hook on interface edits and one at stop; a file of ignores | A compiled engine and its delivery |
+| Comp-led building | The same engine's verbs | Comes with the engine |
+| Live mode | The engine's local server and browser script | Comes with the engine; the largest part to carry |
+| Finish review | Subagent prompts | Skills only |
+| Taste across projects | A local preferences file read at the start of design work | Skills and one file |
+
+### Where hooks and tools earn a place
+
+The owner's rule: minimal, but present where they earn a place. What the peers' hooks and tools have in common is that each does something an instruction cannot guarantee.
+
+- A **hook** earns its place when something must happen at a moment the agent does not choose, whether or not it remembers: at session start, when a subagent starts, on every edit, before a destructive command, when the agent stops.
+- A **tool** earns its place when the answer must be the same every time or would cost a model more to produce than a program: scanning files for defects, measuring a page against a mock, collecting marked shortcuts, working out what changed.
+
+| Candidate | Peer that has it | Earns a place when |
+| :--- | :--- | :--- |
+| Session-start text | superpowers, Impeccable, Ponytail | Always: without it the skills are inert |
+| Subagent-start text | Ponytail | Always: subagents see nothing else |
+| Ask before destructive git commands | none; superpowers does it by instruction | Always: it is the backstop for the no-deletion guarantee |
+| Detector on interface edits, and a pass at stop | Impeccable | If the engine is adopted |
+| Tracking a mode the user switched | Ponytail | Only if Bonsai has levels |
+| Scope resolver, document index, debt collector | Ponytail's debt ledger; otherwise new | Always: small and deterministic |
+| The detector itself | Impeccable | If the engine is adopted |
+| Version and changelog helper | none | With the release workflow |
