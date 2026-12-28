@@ -288,3 +288,11 @@ On "A plugin update serves a stale version without saying so. It has only 5 upvo
 > Does this resolve if/when we get approved for the ADE's plugin marketplace?
 
 What this fixes: the pain about process guidance is dropped, with thorough questioning and detailed plans at `v1.0.0` and a verbose or concise setting on the later roadmap; parallel work is after `v1.0.0`. The author's readings, not the owner's words: "parallelized work" covers the `parallel-agents` skill as well as agent teams; the uncommented quote on pain 5 is agreement; the pain about a skipped hook, which the owner did not mention, is dropped because its evidence did not hold; the pain about a missing next step, which they did not mention, stays as written.
+
+### The owner's approval at Gate 2
+
+On 2026-12-28 the owner was shown the roadmap of nine phases, what `apply` would create and change, an answer to their question about marketplaces, and how each of their positions had been applied. The presentation named as the author's own readings: that "parallelized work" covers the `parallel-agents` skill as well as agent teams, with "Say so if you meant teams only"; that `grow` stops and asks when a plan turns out wrong; that the uncommented quote on always-on instructions was agreement; that the skipped-hook pain was dropped and the pain about a missing next step left as written; that the catalog ships 24 directions; the order of the phases; and `make` as the task runner. The owner replied:
+
+> Approved.
+
+What this fixes: the roadmap is approved and `apply` is authorised. The readings above were in front of the owner when they approved and they changed none, so the product specification no longer lists them as open.

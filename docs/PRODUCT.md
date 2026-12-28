@@ -6,7 +6,7 @@ It is primarily inspired by three plugins: [superpowers](https://github.com/obra
 
 ## The Problem
 
-The first two pains are the owner's. The rest are drawn from what the users of comparable plugins report, each attributed to its source. The owner reviewed them after Gate 1.
+The first two pains are the owner's. The rest are drawn from what the users of comparable plugins report, each attributed to its source, and the owner reviewed them.
 
 - **Full coverage takes three plugins that were written separately.** They overlap and sometimes contradict each other, and the developer is the one who notices and referees. (The owner.)
 - **Whole stages are thin or missing.** Product design and market research, security audit, release and post-release maintenance get little or no guidance from the three. (The owner.) Across six comparable projects, none has a skill for cutting a release, and none audits the security of a whole project.
@@ -286,10 +286,3 @@ A reader could assume each of these is in scope; none is.
 - Using Impeccable's engine as a dependency. Bonsai's engine is its own; Impeccable's design is a reference, and any code adapted from it keeps its notices.
 - Working together with superpowers, Impeccable or Ponytail in one session, or copying them feature for feature. Bonsai replaces them.
 - Paid tiers or a catalog of third-party extensions.
-
-## Open After Gate 1
-
-The owner approved the direction on 2026-12-28, and then took positions on the pains, on plans, on parallel work and on marketplaces. This section is removed when what remains is settled.
-
-- **How many directions the catalog holds at `v1.0.0`.** The roadmap proposes a number.
-- **Three readings of the owner's positions are this document's, not their words.** "Parallelized work" is read as covering the `parallel-agents` skill as well as agent teams. The pain about a hook that did not run was dropped because its evidence did not hold. The pain about always-on instructions was reworded as felt and not measured.
