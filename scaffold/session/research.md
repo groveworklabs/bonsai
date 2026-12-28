@@ -259,3 +259,53 @@ The owner's rule: minimal, but present where they earn a place. What the peers' 
 | Scope resolver, document index, debt collector | Ponytail's debt ledger; otherwise new | Always: small and deterministic |
 | The detector itself | Impeccable | If the engine is adopted |
 | Version and changelog helper | none | With the release workflow |
+
+## Third round, after the owner's three choices
+
+On 2026-12-27 the owner chose a layered catalog of skills with no cap, the recommended reach for `v1.0.0` with deploy-and-operate, scheduled autonomous runs and developer-platform support on the later roadmap, and an engine of Bonsai's own with Impeccable's design as a reference. Their words are in `scaffold/session/brief.md`.
+
+This supersedes two positions taken in the first synthesis: that "tools" should mean scripts and not an engine, and that nothing should be downloaded when the plugin is installed or run. Both were this research's reading of the peers. The owner has decided otherwise for the engine, and the reasons the first synthesis gave now become the engine's risks to manage, not reasons against it.
+
+### How the one peer with an engine builds and ships it
+
+Impeccable is the only one of the six peers with a compiled engine, so it is the evidence for this part of the stack.
+
+- **One static binary per platform, started by a shell launcher.** "Every command the skill text runs is `{{scripts_path}}/impeccable <verb>`. The launcher … finds or downloads one static binary per platform and execs it. … There is no Node at runtime." [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md)
+- **It was a set of Node scripts first.** The behaviour tests are "frozen JS behavior: they were recorded from the Node scripts … before those left the tree with the launcher swap", and they are "the behavior contract the engine binary is held to". [tests/oracle/README.md](https://github.com/pbakaus/impeccable/blob/main/tests/oracle/README.md)
+- **Rust, with few dependencies.** A Cargo workspace on the stable toolchain with the `wasm32-unknown-unknown` target; the shared dependencies are `serde`, `serde_json`, `thiserror`, `regex` and `once_cell`; the release profile uses full link-time optimisation and strips the binary. [Cargo.toml](https://github.com/pbakaus/impeccable/blob/main/Cargo.toml), [rust-toolchain.toml](https://github.com/pbakaus/impeccable/blob/main/rust-toolchain.toml)
+- **The same rule logic compiles to WebAssembly** for checks that run inside a page, in the browser extension and in live mode. [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md)
+- **Five release targets:** macOS on Apple silicon and on Intel, Linux on x64 and on ARM64 built against musl, and Windows on x64, which goes through a code-signing job of its own. [release-engine.yml](https://github.com/pbakaus/impeccable/blob/main/.github/workflows/release-engine.yml)
+- **Downloads are verified against checksums committed beside the launcher,** "never against anything published beside the binary". The launcher tries, in order, an explicit override, a binary beside it, one in the user's home, a version-pinned cache, and then the download. [skill/scripts/impeccable](https://github.com/pbakaus/impeccable/blob/main/skill/scripts/impeccable)
+- **The launcher's hot path is kept cheap,** because "hooks run this launcher on every edit and turn end, and every process it starts before the engine costs real time on a busy Windows machine". [skill/scripts/impeccable](https://github.com/pbakaus/impeccable/blob/main/skill/scripts/impeccable)
+- **Releases are ordered and gated.** The engine is released first, its checksums are recorded and committed, and the skill and command-line releases are gated on that engine release existing. [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md)
+- **Tests:** `cargo nextest` and doc tests on Linux and Windows, `cargo check --all-targets`, a check that `Cargo.lock` matches the manifests, and the oracle replayed against a release build. On macOS only type-checking and a few tests run, and "a green macOS job does not mean the full suite passed there". [ci.yml](https://github.com/pbakaus/impeccable/blob/main/.github/workflows/ci.yml), [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md)
+- **Its local servers are hand-built** on a small HTTP core of its own, after a third-party server crate "could leave part of a browser's connection burst unanswered". [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md)
+- **It can be reused instead of rebuilt.** A downstream workspace can depend on its crates "at the same Git tag" and add a rule pack. The owner chose an engine of Bonsai's own; this path is recorded as the alternative. [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md)
+
+### What the platform offers an engine
+
+- A plugin's `bin/` directory: "Files here are on the Bash tool's `PATH` while the plugin is enabled, so Claude runs them as bare commands." Claude.ai and Cowork do not install a plugin that has this directory. [Plugin manifest reference](https://code.claude.com/docs/en/plugins-reference.md)
+- A `PreToolUse` hook receives the tool's input, for a shell command as `tool_input.command`, and may answer `ask`. [Hooks](https://code.claude.com/docs/en/hooks.md)
+- Hook commands receive `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA` and `CLAUDE_PROJECT_DIR`; commands the agent runs through its shell tool do not. [Plugin manifest reference](https://code.claude.com/docs/en/plugins-reference.md)
+- A plugin root with a `package.json` and a lockfile gets a package install when the plugin is installed, which is another way to deliver a per-platform binary and needs a package manager on the user's machine. [Plugin loading](https://code.claude.com/docs/en/plugins/loading.md)
+
+### What this implies for Bonsai's engine
+
+1. **Rust is the choice the evidence supports.** The owner's reference is a Rust workspace under the licence Bonsai uses, so its design can be followed closely and its code adapted with notices where that helps. It gives one static binary with no runtime, which matters because Claude Code guarantees none, and Impeccable itself moved from Node scripts to this.
+2. **One engine should hold every deterministic tool,** not only design checks. With a binary present, the hooks can read their input properly, so the guard against destructive commands can look at the actual command and at whether work would be lost. The small shell scripts the first synthesis proposed become engine verbs, and shell shrinks to a launcher.
+3. **Delivery is the risk to design for.** Impeccable's most-upvoted issues are failed downloads, and its answers are the ones to copy: checksums committed in the plugin, releases ordered so that an asset exists before anything points at it, and a launcher that never downloads on a hot path.
+4. **A missing engine must degrade, not block.** Skills still load without it, so a workflow can carry on as guidance and say what it skipped.
+5. **The catalog cannot be copied.** Impeccable's is hosted. Bonsai's would ship as files in the plugin and be curated release by release, with picks recorded on the user's machine.
+
+### Quality gates the engine adds (named, not installed)
+
+- **Formatter:** `rustfmt`, as `cargo fmt --check`. [rustfmt](https://github.com/rust-lang/rustfmt)
+- **Linter:** Clippy with warnings as errors. [Clippy](https://doc.rust-lang.org/clippy/)
+- **Type checking and build:** `cargo check --all-targets --locked`, which also fails when `Cargo.lock` is stale, as Impeccable checks. [Impeccable ci.yml](https://github.com/pbakaus/impeccable/blob/main/.github/workflows/ci.yml)
+- **Tests:** `cargo nextest` with doc tests, as Impeccable runs. [Impeccable ci.yml](https://github.com/pbakaus/impeccable/blob/main/.github/workflows/ci.yml), [nextest](https://nexte.st/)
+- **Behaviour goldens:** every verb's output pinned for a set of cases, as Impeccable's oracle does. [tests/oracle/README.md](https://github.com/pbakaus/impeccable/blob/main/tests/oracle/README.md)
+- **Dependency audit:** `cargo-deny`, for advisories and licences. [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
+- **Static analysis:** CodeQL, which has built-in queries for Rust. [CodeQL Rust queries](https://docs.github.com/en/code-security/reference/code-scanning/codeql/codeql-queries/rust-built-in-queries)
+- **Release check:** every platform's binary exists and matches the committed checksum before a plugin version that names it is published. [docs/ENGINE.md](https://github.com/pbakaus/impeccable/blob/main/docs/ENGINE.md)
+
+Not opened in this round: Impeccable's rule sources themselves, so the number of rules and how each is written is not known; the size of its binaries; and its bundle-signing document.
