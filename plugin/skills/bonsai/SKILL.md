@@ -1,0 +1,24 @@
+---
+name: bonsai
+description: Lists Bonsai's skills, or loads the one that is named. Use when the user types /bonsai, names a Bonsai skill to start, or asks which Bonsai skills there are.
+metadata:
+  layer: front-door
+  calls: any
+  reads: none
+  writes: none
+---
+
+# Bonsai
+
+This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists the skills, and does no other work itself.
+
+**When the first word is a skill in the table below,** load that skill, under its full name `bonsai:<skill>`. Give it everything after the first word as its argument, word for word, and follow it. When the word is `bonsai`, list the skills instead.
+
+**When nothing was given,** list the skills: show each layer in the order of the table, with its skills and their one line each, and say that `/bonsai <skill> [argument]` starts one. Then stop.
+
+**When the first word is not in the table,** say that Bonsai has no skill of that name, and list the skills in the same way. Do not pick another skill in its place.
+
+| Layer | Skill | What it does |
+| :--- | :--- | :--- |
+| front-door | `bonsai` | Lists the skills, or loads the one you name. |
+| conventions | `conventions` | States how a Bonsai skill's header declares its layer, its calls and its documents. |
