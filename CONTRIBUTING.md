@@ -186,7 +186,7 @@ A change that breaks any of these waits for the next major version and is marked
 
 ## 7. Development Setup
 
-Building needs [rustup](https://rustup.rs/), which fetches the Rust version `rust-toolchain.toml` pins, and `make dev` needs Claude Code. The checks also need these tools:
+Building needs [rustup](https://rustup.rs/), which fetches the Rust version `rust-toolchain.toml` pins, and `make dev` and `make lint` need Claude Code. The checks also need these tools:
 
 ```sh
 brew install cargo-nextest cargo-deny shellcheck biome markdownlint-cli2
