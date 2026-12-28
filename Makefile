@@ -1,4 +1,4 @@
-.PHONY: dev build test lint lint-engine lint-plugin lint-markdown lint-dependencies fmt
+.PHONY: dev build test test-plugin lint lint-engine lint-plugin lint-markdown lint-dependencies fmt
 
 # Build the engine and start Claude Code with the plugin from this checkout.
 dev:
@@ -8,9 +8,16 @@ dev:
 build:
 	cargo build --release --locked
 
-test:
+test: test-plugin
 	cargo nextest run --locked
 	cargo test --doc --locked
+
+# Every test script runs under each of these shells that is installed.
+test-plugin:
+	set -e; for shell in sh dash bash zsh; do \
+	  command -v "$$shell" >/dev/null || continue; \
+	  for test in tests/*.sh; do echo "$$shell $$test"; "$$shell" "$$test"; done; \
+	done
 
 lint: lint-engine lint-plugin lint-markdown lint-dependencies
 
