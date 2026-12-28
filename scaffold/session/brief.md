@@ -146,3 +146,25 @@ The owner's reply to the playback, verbatim (2026-12-27). They quoted one line o
 Then:
 
 > Otherwise, this all matches my expectations for Bonsai.
+
+## After the playback: the owner's reply at Gate 1
+
+Gate 1 was presented on 2026-12-27. The owner did not approve it and asked for changes, by commenting on four lines of the presentation. Their comments, verbatim, each under the line it was attached to:
+
+On "Nine workflows for v1.0.0. Your four, plus build, diagnose, ui-design, release and maintain as working names.":
+
+> Let's explore our options for the skills included with `v1.0.0`. I think we should start from a bird's eye view, understanding what E2E means in our context. We can then map peers onto the common software development workflows/loops
+
+On "Bonsai sends nothing anywhere: no telemetry, one free edition.":
+
+> One risk I see is replicating Impeccable's optimal, intended experience without a similar telemetry-rich approach. My personal experience of using Impeccable was significantly improved after enabling telemetry. It would be worth understanding what they use it for and what we'd need to implement for a similarly polished experience. It seems like the proposed product drops a lot of what makes Impeccable's approach to frontend design successful. What do we need to implement for a similar experience? I will be the primary audience for this plugin, so I'm fine with including a compiled engine like Impeccable provides, if necessary.
+
+On "Hooks and tools are deliberately few: three hooks and a handful of scripts. You asked for "skills, hooks, and tools" and may have meant more.":
+
+> Hooks and tools should be minimal but cover places where they earn a place.
+
+On "Scope is the largest. Nine workflows must replace three mature plugins, and ui-design alone takes over about twenty Impeccable commands as guidance.":
+
+> We shouldn't limit the number of skills we have. Instead, we should prioritize a rich experience informed by our peer plugins.
+
+What this changes in the confirmed playback: the owner is the primary audience, not only the first user; a compiled engine is acceptable where it is needed; the number of skills is not to be kept small; telemetry is not ruled out before it is understood.
