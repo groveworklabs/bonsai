@@ -429,3 +429,14 @@ Pains found in the first round and not carried into the product specification:
 | A plugin update serves a stale version without saying so | [Compound Engineering #270](https://github.com/EveryInc/compound-engineering-plugin/issues/270) | Open | 5 |
 
 Limits: upvote counts are a snapshot and measure who found the issue, not how many users feel the pain. Whether an issue ranks among a project's ten most-upvoted was not recounted in this round.
+
+### How a plugin's users get a new version, read for the owner's question on marketplaces
+
+Read on 2026-12-28 from Claude Code's documentation. Nothing here was run.
+
+- **A marketplace of one's own, which is Bonsai's route at `v1.0.0`: auto-update is off by default.** A user gets a release when they ask for it or after they turn auto-update on for that marketplace. `claude plugin update <plugin>@<marketplace>` "refreshes the marketplace and installs the new copy when your plugin's version has changed", which is the step the Compound Engineering report says was missing. [Publish and distribute a plugin](https://code.claude.com/docs/en/plugins/publish.md)
+- **A version set in the manifest holds every user on their copy until the string changes,** however many commits are pushed. [Plugin loading](https://code.claude.com/docs/en/plugins/loading.md)
+- **Anthropic's directory: its users get updates automatically,** "after the version you push is published"; each version is reviewed first. Submitting needs a paid claude.ai plan. [Publish and distribute a plugin](https://code.claude.com/docs/en/plugins/publish.md)
+- **The directory refuses a plugin that includes a hook or a local MCP server unless the submitting organisation is Verified.** Bonsai has five hooks. Same page.
+- **The official marketplace, `claude-plugins-official`, has auto-update on by default and takes no submissions through the directory portal.** The community marketplace has auto-update off by default. [Discover and install plugins](https://code.claude.com/docs/en/discover-plugins.md)
+- Not read: how Codex's and Antigravity's marketplaces update a plugin.

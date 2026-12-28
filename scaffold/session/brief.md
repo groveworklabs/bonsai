@@ -264,3 +264,27 @@ On 2026-12-28, at the fifth presentation of Gate 1, the owner replied:
 > I approve this direction. I'd like to take a closer look at the pains we've identified and decide a position on some of them.
 
 What this fixes: the direction in the product specification and ADR-0001 is approved, and the approval is recorded as Gate 1. What it opens: the owner's position on the pains in the problem section, which they will decide after a closer look.
+
+### The owner's positions on the pains
+
+On 2026-12-28 the owner was shown the evidence behind each pain, five recommended positions, and two pains the product specification had left out. They replied by quoting five passages, with a comment on four.
+
+On "Pain 4, questions: state, don't ask. When the request or the project makes the goal clear, a skill says what it understood and carries on unless corrected. It asks only where the answer changes what it writes, and an eval counts opening replies that ask what the prompt already answered.":
+
+> I actually don't agree with this criticism. For v1, let's drop this pain and add a roadmap item to create a setting that makes this process verbose/concise.
+
+On "Pain 4, plans: plot writes for a capable implementer. A step gives the file, the signature and the check, never the body. The cost is that a cheaper model does worse as implementer, which is why superpowers' maintainer first defended detailed plans.":
+
+> I agree with the maintainer here. I'm not worried about detailed plans limiting implementer's choice. I'd rather approve a detailed plan that a thin one that gets interpreter and decided in-flight.
+
+On "Pain 5: keep it, reworded as felt and not measured. Guarantee 3 bounds Bonsai's size and promises nothing about speed or quality. The evals already run against a no-plugin baseline, so the README can state Bonsai's measured cost.": quoted with no comment.
+
+On "No support for Claude Code agent teams. This has 95 upvotes and is open on superpowers. parallel-agents covers subagents only, so the question is whether teams are in v1.0.0 or later.":
+
+> Parallelized work should be a roadmap feature, not included in `v1.0.0`
+
+On "A plugin update serves a stale version without saying so. It has only 5 upvotes, on Compound Engineering, but it is exactly Bonsai's install route. I'd answer it with one README line.":
+
+> Does this resolve if/when we get approved for the ADE's plugin marketplace?
+
+What this fixes: the pain about process guidance is dropped, with thorough questioning and detailed plans at `v1.0.0` and a verbose or concise setting on the later roadmap; parallel work is after `v1.0.0`. The author's readings, not the owner's words: "parallelized work" covers the `parallel-agents` skill as well as agent teams; the uncommented quote on pain 5 is agreement; the pain about a skipped hook, which the owner did not mention, is dropped because its evidence did not hold; the pain about a missing next step, which they did not mention, stays as written.

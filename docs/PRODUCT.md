@@ -6,16 +6,16 @@ It is primarily inspired by three plugins: [superpowers](https://github.com/obra
 
 ## The Problem
 
-The first two pains are the owner's. The rest are drawn from what the users of comparable plugins report, each attributed to its source. The owner approved the direction at Gate 1 and is deciding a position on these pains one by one.
+The first two pains are the owner's. The rest are drawn from what the users of comparable plugins report, each attributed to its source. The owner reviewed them after Gate 1.
 
 - **Full coverage takes three plugins that were written separately.** They overlap and sometimes contradict each other, and the developer is the one who notices and referees. (The owner.)
 - **Whole stages are thin or missing.** Product design and market research, security audit, release and post-release maintenance get little or no guidance from the three. (The owner.) Across six comparable projects, none has a skill for cutting a release, and none audits the security of a whole project.
-- **A plugin cannot count on its hooks running.** On the first prompt of every session a plugin built into Claude Code ran first and passed the event on, and one of Ponytail's handlers, the one that feeds its sidebar, never ran. Its command hook was not affected. ([Ponytail #1186](https://github.com/DietrichGebert/ponytail/issues/1186))
-- **Process guidance asks too much.** Users call a brainstorming skill's questions "rather annoying", and its maintainers measured it asking why the user wanted a change in 15 of 35 opening replies. Plans over-specify the implementation and leave the agent no judgment. ([superpowers #2530](https://github.com/obra/superpowers/issues/2530), [release notes v7.1.0](https://github.com/obra/superpowers/blob/main/RELEASE-NOTES.md), [#895](https://github.com/obra/superpowers/issues/895))
-- **Always-on instructions cost speed, and users worry they cost quality.** ([superpowers #743](https://github.com/obra/superpowers/issues/743), [Ponytail #65](https://github.com/DietrichGebert/ponytail/issues/65))
+- **Always-on instructions are felt as a cost.** Users report slower responses with a plugin installed, and ask whether a standing constraint lowers the model's quality. Neither is measured: the report of slowness gives no figures, and the one drop a user measured was traced to a fault in the benchmark. ([superpowers #743](https://github.com/obra/superpowers/issues/743), [Ponytail #65](https://github.com/DietrichGebert/ponytail/issues/65))
 - **An agent following a workflow deleted work.** When finishing a branch in Cursor's command-line agent, it removed uncommitted notes and a scratch script in 24 of 24 test runs, and in none of 9 once the skill was changed to ask. ([superpowers release notes v7.1.0](https://github.com/obra/superpowers/blob/main/RELEASE-NOTES.md))
 - **Installing fails.** Six of Impeccable's ten most-upvoted issues are installs that broke while its installer downloaded or verified a bundle, for example [#857](https://github.com/pbakaus/impeccable/issues/857) and [#691](https://github.com/pbakaus/impeccable/issues/691).
 - **A workflow has no step for what comes next.** Users of a spec-driven toolkit could not easily refine an existing spec, and asked for a debugging step after implementation. ([Spec Kit #1191](https://github.com/github/spec-kit/issues/1191), [#442](https://github.com/github/spec-kit/issues/442))
+
+Two complaints that users of comparable plugins make are not treated as problems here, by the owner's decision: that a process skill asks too many questions, and that a plan specifies too much. Bonsai's skills question thoroughly, and `plot` writes a detailed plan for the user to approve, because a detailed plan that was approved is better than a thin one that is interpreted and decided during the build. A setting that makes the questioning verbose or concise comes after `v1.0.0`.
 
 ## Target Users
 
@@ -59,7 +59,7 @@ The layers are a rule, not only a grouping: a loop skill calls stage skills, a s
 | :--- | :--- | :--- |
 | `seed` | Product | Works out what is being built, and researches similar products for their strengths, weaknesses and gaps. Writes a product brief. The brief called it `product-design`. |
 | `sprout` | Feature | Turns an idea, or a file that describes one, into a spec, a design where there is an interface, and a plan. The brief called it `new-feature`. |
-| `grow` | Inner | Carries out a plan step by step on its own branch, recording progress in the plan so a new session can resume. |
+| `grow` | Inner | Carries out a plan step by step on its own branch, recording progress in the plan so a new session can resume. Where the plan turns out to be wrong, it stops and asks instead of deciding by itself. |
 | `bloom` | Release and upkeep | Works out the version, writes the changelog and tags the release. Asks before it publishes anything. |
 | `tend` | Release and upkeep | A regular upkeep pass over released software: triage, audit, debt and dependency updates. |
 
@@ -72,7 +72,7 @@ The layers are a rule, not only a grouping: a loop skill calls stage skills, a s
 | `roadmap` | Prioritise | Orders what is to be built into phases. |
 | `spec` | Specify | Writes what one change must do, or refines a spec that exists. |
 | `architecture` | Design the system | Works out a technical design and records the decision. |
-| `plot` | Plan | Breaks a spec into steps, each with how it will be shown to work. |
+| `plot` | Plan | Breaks a spec into a detailed plan for the user to approve: each step names its files, what changes in them and how it will be shown to work, so that the decisions are made in the plan and not during the build. |
 | `doc-review` | Review | Reviews a spec or a plan and reports findings. |
 | `inspect` | Review | Reviews the diff and reports findings, under a chosen directive such as CodeQL findings or test coverage. It changes nothing. The brief called it `code-review`. |
 | `security-audit` | Review | Looks for vulnerabilities by reading the code against a threat model, for the whole project, the diff or one file. Named in the brief. |
@@ -95,7 +95,6 @@ The layers are a rule, not only a grouping: a loop skill calls stage skills, a s
 | `prune` | Rewrites changed code down to the least that works. It changes code; the review and audit skills only report. |
 | `prototype` | Builds a throwaway version to settle a question, then records the answer. |
 | `worktree` | Isolates a piece of work from the rest of the checkout. |
-| `parallel-agents` | Splits independent work across subagents. |
 
 **Project skills** look after the project's relationship with Bonsai.
 
@@ -106,7 +105,7 @@ The layers are a rule, not only a grouping: a loop skill calls stage skills, a s
 
 **Style commands** are one skill, `style`, with a command for each kind of interface work, as Impeccable has them: `shape` to plan an interface before code; `critique` and `audit` to review one; `polish`, `layout`, `typeset`, `colorize`, `animate`, `clarify`, `adapt`, `harden`, `onboard`, `optimize`, `distill`, `bolder`, `quieter`, `delight` and `overdrive` to refine one; `document` and `extract` to keep the design notes; `live` and `generate` to compare variants in the running app. They are backed by the engine below.
 
-With the front door and the shared conventions, that is 34 skills and 22 style commands.
+With the front door and the shared conventions, that is 33 skills and 22 style commands.
 
 Three things hold across the whole catalog and are what make it one system:
 
@@ -143,7 +142,7 @@ From superpowers:
 | verification-before-completion | In: `prove` |
 | systematic-debugging | In: `diagnose` |
 | using-git-worktrees | In: `worktree` |
-| dispatching-parallel-agents | In: `parallel-agents` |
+| dispatching-parallel-agents | Later, with the rest of parallel work |
 | requesting-code-review | In: `inspect` |
 | receiving-code-review | In: `review-feedback` |
 | finishing-a-development-branch | In: `finish` |
@@ -192,7 +191,9 @@ These are on the roadmap after `v1.0.0`:
 - Deploying and operating software.
 - Scheduled runs in which the agent works through the loops unattended.
 - Support for developer platforms such as GitHub and GitLab: their pull requests, reviews, checks, issues and releases as first-class parts of the skills. Until then a skill that needs a platform, such as `finish`, `triage`, `review-feedback` or `bloom`, uses whatever tool the project already has, or what the user gives it.
-- Listings in the plugin marketplaces for Claude Code, Codex, Antigravity and others.
+- Parallel work: splitting a piece of work across several agents at once, with subagents or with Claude Code's agent teams. At `v1.0.0` a skill hands work to one subagent at a time, for a review by a fresh reader or for one step of a plan.
+- A setting that makes a skill's questioning verbose or concise.
+- Listings in the plugin marketplaces for Claude Code, Codex, Antigravity and others. In Anthropic's directory a listed plugin updates by itself once each new version has been reviewed, but the directory refuses a plugin with hooks unless the organisation that submits it is verified. Until then, a user of Bonsai's own marketplace gets a new version by asking for it or by turning auto-update on.
 - Other agents: the same catalog in Codex, Antigravity and further harnesses.
 - Editing copy in place during a live session.
 - A browser driven by the engine itself, for harnesses that give the agent none.
@@ -275,6 +276,7 @@ Constraints that enforce the guarantees:
 A reader could assume each of these is in scope; none is.
 
 - Deploying and operating software, scheduled unattended runs, and first-class support for developer platforms. These are on the later roadmap.
+- Splitting work across several agents at once, and a setting for how much a skill asks. Both are on the later roadmap.
 - Agents other than Claude Code, and listings in plugin marketplaces.
 - Windows, and Macs with Intel processors. The engine is built for Apple-silicon Macs and for Linux.
 - A service of any kind: no hosted catalog, account, sign-in, sync or telemetry. At `v1.0.0` the direction catalog does not learn from other users; the opt-in service that changes this is the first phase after it.
@@ -287,7 +289,7 @@ A reader could assume each of these is in scope; none is.
 
 ## Open After Gate 1
 
-The owner approved the direction on 2026-12-28, and with it the points this document had stated without their words: the take-over lists, the engine running the guard and the hooks, live mode's scope, the script tag, the guard being on by default, the supported machines, and where documents go. Two points stay open, and this section is removed when both are settled.
+The owner approved the direction on 2026-12-28, and then took positions on the pains, on plans, on parallel work and on marketplaces. This section is removed when what remains is settled.
 
-- **The pains attributed to peers.** The owner is deciding a position on each.
 - **How many directions the catalog holds at `v1.0.0`.** The roadmap proposes a number.
+- **Three readings of the owner's positions are this document's, not their words.** "Parallelized work" is read as covering the `parallel-agents` skill as well as agent teams. The pain about a hook that did not run was dropped because its evidence did not hold. The pain about always-on instructions was reworded as felt and not measured.
