@@ -20,4 +20,14 @@ Closes #
 - [ ] Verified locally
 
 ## Project Invariants (check all that apply)
-<!-- scaffold:write documents.md#pr-template-invariants -->
+- [ ] A skill asks before it destroys, and none pre-approves a destructive command (invariant 1)
+- [ ] The guard's published list and its tests changed together (invariant 2)
+- [ ] Live mode edits only what it records (invariant 3)
+- [ ] Every hook exits with success when the engine is missing, slow or broken (invariant 4)
+- [ ] The engine pin, its checksums and the version moved in one commit (invariant 5)
+- [ ] Skills, descriptions and hook output are within their size budgets (invariant 6)
+- [ ] Nothing new reaches the network or refers to anything remote (invariant 7)
+- [ ] The helper server still refuses what it must, and a page's text stays data (invariant 8)
+- [ ] No skill restates a convention, and every skill declares its layer and documents (invariant 9)
+- [ ] No secrets or real personal data in code, fixtures, eval cases or logs
+- [ ] N/A (docs or chore only)

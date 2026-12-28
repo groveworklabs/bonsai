@@ -50,7 +50,14 @@ A pull request from such a branch closes no issue.
 
 > Automated dependency bots (`dependabot/*`, `renovate/*`) are automatically exempted by CI.
 
-<!-- scaffold:write documents.md#contributing-branch-examples -->
+**Examples:**
+
+- `chore/4-scaffold-repository-and-ci`: the scaffold sub-issue
+- `feat/8-ask-before-destructive-git-command`: the sub-issue "Ask before a destructive git command"
+- `feat/17-grow-loop-skill`: the sub-issue "Write the `grow` loop skill"
+- `fix/16-ask-when-guard-cannot-tell`: a bug fix under the sub-issue "Guard the full published list of destructive commands"
+- `docs/clarify-install-commands`: a documentation change with no sub-issue; its pull request closes no issue
+- `release/64-publish-v1.0.0`: the release sub-issue "Publish v1.0.0"
 
 ---
 
@@ -67,7 +74,14 @@ Use `!` before `:` (e.g., `feat(api)!: ...`) for breaking changes.
 
 > **Enforced automatically:** The `PR Conventions` GitHub Actions workflow validates both the branch name and PR title on every pull request.
 
-<!-- scaffold:write documents.md#contributing-title-examples -->
+**Examples:**
+
+- `feat(engine): ask before a destructive git command`
+- `feat(skills): write the grow loop skill`
+- `fix(plugin): exit with success when the engine is missing`
+- `docs: add the product specification and the roadmap to v1.0.0`
+- `ci(devops): verify every binary the engine pin names`
+- `feat(skills)!: rename the plot skill`
 
 ---
 
@@ -91,7 +105,16 @@ Before requesting review or merging a PR, verify:
 2. PR links its one sub-issue with `Closes #N`, or `Refs #N` if a later PR will complete it.
 3. Tests cover both happy paths and failure/edge cases, and pass.
 
-<!-- scaffold:write documents.md#contributing-invariants -->
+4. **Bonsai invariants** (when the change touches a skill, a hook, the launcher or the engine):
+   - A skill that deletes, discards, removes or rewrites lists what would be lost and waits for an answer first, and no skill pre-approves a destructive command (`AGENTS.md` invariant 1).
+   - A change to the guard changes its published list and its tests together, and the guard asks when it cannot tell (invariant 2).
+   - Every edit live mode makes to a user's source is in the session record, with the original kept inside the wrap (invariant 3).
+   - Every hook has a timeout and exits with success when the engine is missing, slow or broken (invariant 4).
+   - The engine pin, its checksums and the plugin's version change in one commit, and no published binary is replaced (invariant 5).
+   - Every `SKILL.md`, description, standing rule and hook output is within its size budget, and no budget was raised (invariant 6).
+   - No network client crate enters the engine, the launcher requests one address only, and no page Bonsai writes refers to anything remote (invariant 7).
+   - The helper server refuses a request with no token, from another host or from another origin, and passes a page's text to the agent as data (invariant 8).
+   - No skill restates a convention or a standing rule, and every skill declares its layer, its calls and its documents (invariant 9).
 
 ---
 
@@ -103,4 +126,13 @@ Before requesting review or merging a PR, verify:
 - `v1.0.0-rc.1`: Feature-complete release candidate for final testing and sign-off.
 - `v1.0.0`: General Availability release with the backwards-compatibility guarantees below.
 
-<!-- scaffold:write documents.md#contributing-compatibility -->
+From `v1.0.0`, within each major version:
+
+- **Skill and command names:** `/bonsai <skill>`, the name of every skill and the name of every `style` command keep their names and their meaning.
+- **Documents:** every release reads the documents an earlier release wrote into a user's repository, and the default place for them stays `docs/bonsai/`.
+- **Settings:** the settings in a user's repository and on their machine keep their names and their meaning.
+- **Directions and picks:** a direction keeps its identifier, and every release reads the record of picks an earlier release wrote.
+- **The guard's list:** a destructive form is never taken off the published list. Adding one is not a breaking change.
+- **Installation:** the install and update commands in the README keep working for the latest release.
+
+A change that breaks any of these waits for the next major version and is marked with `!` in its pull request title.
