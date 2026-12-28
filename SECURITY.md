@@ -22,6 +22,7 @@ You can expect an initial acknowledgment within **48 hours** and a remediation t
 ## Core Security Invariants in Scope
 
 - **Verified engine:** the launcher runs only a binary whose checksum matches the one that ships in the plugin, downloads it from one address, and does so only in its explicit install step, never from a hook (`AGENTS.md` invariants 5 and 7).
+- **Engine override:** `BONSAI_ENGINE` names a binary the user has chosen themselves; the launcher runs it unverified, and only when it is an absolute path.
 - **Launcher path:** hooks and skills call the launcher by its path inside the plugin, never by a bare name that another program on the user's `PATH` could answer.
 - **Nothing leaves the machine:** the engine holds no network client and opens connections only to the loopback address; Bonsai has no service and no telemetry; no page it writes refers to anything remote (invariant 7).
 - **Helper server:** it listens on the loopback address only, refuses any request that carries no session token, names another host or comes from another origin, caps what it reads, touches no file outside the project, and stops by itself when idle (invariant 8).

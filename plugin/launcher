@@ -1,0 +1,60 @@
+#!/bin/sh
+# Prints the standing rules for a hook, and says when the engine cannot be run.
+# A hook never fails a session, so both hooks exit with success whatever happened.
+
+dir=$(dirname "$0")
+
+# Succeeds when the engine reports the version in engine-pin within two seconds.
+engine_ready() {
+  # BONSAI_ENGINE counts only as an absolute path; empty is the same as unset.
+  case ${BONSAI_ENGINE:-/} in
+    /*) ;;
+    *) return 1 ;;
+  esac
+  engine=${BONSAI_ENGINE:-$dir/bonsai}
+  IFS= read -r version <"$dir/engine-pin"
+  # Only the first line is read, so a child of the engine that keeps the pipe open cannot hold the hook.
+  # The last echo gives `read` a line when the engine printed none.
+  # The timer's `sleep` outlives a quick engine by up to two seconds, and holds nothing the hook waits for.
+  health=$(
+    {
+      "$engine" health &
+      pid=$!
+      {
+        sleep 2
+        kill -9 "$pid"
+      } &
+      timer=$!
+      wait "$pid"
+      kill "$timer"
+      echo
+    } </dev/null 2>/dev/null | {
+      IFS= read -r line
+      printf '%s' "$line"
+    }
+  )
+  case $health in
+    "bonsai $version "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+case $1 in
+  session-start)
+    cat "$dir/standing-rules.md"
+    engine_ready || printf '\n%s\n' "Bonsai's engine is not installed or is out of date, so its checks are off."
+    exit 0
+    ;;
+  subagent-start)
+    # Claude Code adds plain output to the context at session start, but for a subagent it takes only this JSON.
+    printf '{"hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":"'
+    sed -e 's/[\\"]/\\&/g' -e 's/$/\\n/' "$dir/standing-rules.md" | tr -d '\n'
+    printf '"}}\n'
+    exit 0
+    ;;
+  *)
+    echo "usage: launcher session-start | subagent-start" >&2
+    # Not 2, which tells Claude Code to block what the hook runs before.
+    exit 1
+    ;;
+esac

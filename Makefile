@@ -12,12 +12,14 @@ test: test-plugin
 	cargo nextest run --locked
 	cargo test --doc --locked
 
-# Every test script runs under each of these shells that is installed.
+# Every test script runs under each of these shells that is installed, and at least two must be.
 test-plugin:
-	set -e; for shell in sh dash bash zsh; do \
+	set -e; ran=0; for shell in sh dash bash zsh; do \
 	  command -v "$$shell" >/dev/null || continue; \
 	  for test in tests/*.sh; do echo "$$shell $$test"; "$$shell" "$$test"; done; \
-	done
+	  ran=$$((ran + 1)); \
+	done; \
+	[ "$$ran" -ge 2 ] || { echo "test-plugin needs two of sh, dash, bash and zsh" >&2; exit 1; }
 
 lint: lint-engine lint-plugin lint-markdown lint-dependencies
 
