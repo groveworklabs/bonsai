@@ -222,3 +222,25 @@ On 2026-12-27 the owner was shown what a catalog service and telemetry would cos
 The owner's answer, verbatim:
 
 > I'll take your three recommendations.
+
+### The owner's reply at the third presentation of Gate 1
+
+Gate 1 was presented a third time on 2026-12-27, with ten points listed as the author's assumptions. The owner commented on four of them and did not yet approve. Their comments, verbatim, each under the line it was attached to:
+
+On ""Our own engine" means written new, not built on Impeccable's crates.":
+
+> That's correct. Impeccable's approach is an influence on us, but we should make and maintain our own engine.
+
+On "Live mode is later.":
+
+> I need more context to make a decision on this.
+
+On ""Developer platform support later" means first-class support. At v1.0.0, finish, triage, review-feedback and bloom use whatever tool the project already has.":
+
+> This matches my intentions for the plugin.
+
+On "Rendered-page checks and mock measurement need Chrome on your machine.":
+
+> Most ADEs, including Claude Code, have a built-in browser, don't they?
+
+What this fixes: the engine is written and maintained by Bonsai, with Impeccable as an influence; the reading of developer-platform support is the owner's intention. What it opens: whether live mode is in `v1.0.0`, and whether rendered-page work should go through the harness's own browser instead of a Chrome on the user's machine.
