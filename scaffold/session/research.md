@@ -185,7 +185,7 @@ Skill and command names as each peer ships them. Sources: [superpowers skills](h
 | 3 Define product | | init | | ce-strategy | pm | constitution, assess-define, assess-shape, assess-decide | |
 | 4 Roadmap | | | | ce-strategy | po | | |
 | 5 Specify | brainstorming | | | ce-brainstorm, ce-doc-review | pm | specify, clarify, checklist | |
-| 6 Design the experience | | shape and 20 refinement commands, live, generate | | ce-prototype, ce-polish | ux-designer | | /design, /motion |
+| 6 Design the experience | | shape and 17 refinement commands, live, generate | | ce-prototype, ce-polish | ux-designer | | /design, /motion |
 | 7 Design the system | | | | ce-plan, ce-bakeoff | architect | plan | /plan |
 | 8 Plan | writing-plans | | | ce-plan | po | tasks, analyze | /plan |
 | 9 Implement | executing-plans, subagent-driven-development, test-driven-development | | ponytail | ce-work | dev, bmad-build, bmad-build-auto | implement | /batch |
