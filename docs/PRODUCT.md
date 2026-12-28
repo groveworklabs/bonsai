@@ -104,9 +104,9 @@ The layers are a rule, not only a grouping: a loop skill calls stage skills, a s
 | `setup` | Prepares a project and checks its health: installs the engine, records where documents go and the project's conventions, and reports what is missing or broken. |
 | `handoff` | Writes where a session stopped, or picks one up, for work that is not a plan. A plan carries its own progress. |
 
-**Style commands** are one skill, `style`, with a command for each kind of interface work, as Impeccable has them: `shape` to plan an interface before code; `critique` and `audit` to review one; `polish`, `layout`, `typeset`, `colorize`, `animate`, `clarify`, `adapt`, `harden`, `onboard`, `optimize`, `distill`, `bolder`, `quieter`, `delight` and `overdrive` to refine one; `document` and `extract` to keep the design notes. They are backed by the engine below.
+**Style commands** are one skill, `style`, with a command for each kind of interface work, as Impeccable has them: `shape` to plan an interface before code; `critique` and `audit` to review one; `polish`, `layout`, `typeset`, `colorize`, `animate`, `clarify`, `adapt`, `harden`, `onboard`, `optimize`, `distill`, `bolder`, `quieter`, `delight` and `overdrive` to refine one; `document` and `extract` to keep the design notes; `live` and `generate` to compare variants in the running app. They are backed by the engine below.
 
-With the front door and the shared conventions, that is 34 skills and 20 style commands.
+With the front door and the shared conventions, that is 34 skills and 22 style commands.
 
 Three things hold across the whole catalog and are what make it one system:
 
@@ -116,14 +116,17 @@ Three things hold across the whole catalog and are what make it one system:
 
 ### The engine in `v1.0.0`
 
-Bonsai has an engine of its own: one program that does the work a model should not do by eye, with the same answer every time. Impeccable's engine is the reference for its design. At `v1.0.0` it does four things:
+Bonsai has an engine of its own: one program that does the work a model should not do by eye, with the same answer every time. Impeccable's engine is the reference for its design. At `v1.0.0` it does five things:
 
 1. **Guards destructive commands.** Before the agent runs a shell command, the engine reads it. For a published list of destructive forms, it has Claude Code ask the user when work would be lost, and refuses outright when the command comes from a subagent.
-2. **Detects design defects without a model.** It checks interface source files and static HTML and CSS for mechanical defects such as overflow, contrast failures and drift from the project's design system. A hook runs those checks on each edit to an interface file and again when the agent stops, in projects that have design notes. On request, `style critique` and `style audit` also check a rendered page through a Chrome on the user's machine.
+2. **Detects design defects without a model.** It checks interface source files and static HTML and CSS for mechanical defects such as overflow, contrast failures and drift from the project's design system. A hook runs those checks on each edit to an interface file and again when the agent stops, in projects that have design notes. On request, `style critique` and `style audit` also check the rendered page: the agent collects a snapshot of it with whatever browser its harness has, and the engine judges the snapshot.
 3. **Deals visual directions.** When a new design starts, it deals a hand of directions from a catalog that ships with Bonsai, writes a page showing them for the user to choose from, and records the pick on the user's machine. The agent reads that record as the user's standing preferences.
-4. **Measures a build against an approved mock.** Models reliably believe their recreation of a picture succeeded when it did not, so the engine measures the built page against the mock: where things sit, how large they are, their colours and their typefaces. The mock can come from four places: a file the user supplies, the harness's own image tool where it has one, an image service the agent calls on the user's key, or a page the agent writes and the engine photographs.
+4. **Measures a build against an approved mock.** Models reliably believe their recreation of a picture succeeded when it did not, so the engine measures the built page against the mock: where things sit, how large they are, their colours and their typefaces. The mock can come from four places: a file the user supplies, the harness's own image tool where it has one, an image service the agent calls on the user's key, or a page the agent writes and photographs. The picture of the built page comes from the agent's browser too.
+5. **Runs live mode.** `style live` opens the user's running app with an overlay. The user selects an element and picks a direction or types a request; the agent writes three variants, which the app's own hot reload swaps in place; the one the user accepts is written back to the source and the others are removed. `style generate` does the same for an element the user names. A small helper server on the user's own machine carries messages between the page and the agent, and exists only while a live session runs.
 
 The engine is fetched once, by `setup`, as a step the user sees. Everything else in the catalog works without it, and the session-start text says so when it is missing.
+
+Bonsai has no browser of its own. Wherever it needs to see a page, the agent looks with the browser its harness provides: the Browser pane in Claude Code's desktop app, or the user's own browser through Claude's extension.
 
 ### What is taken over from the three, and what is not
 
@@ -159,9 +162,11 @@ From Impeccable:
 | Building against an approved mock, and measuring the result | In: `style` and the engine. Impeccable's own image-generation command is not taken over; the agent makes the mock with whatever image tool the user has |
 | Finish review by a subagent | In: `style` |
 | A taste profile that follows the user across projects | In: the record of picks on the user's machine, read by the agent as preferences |
-| live, generate: choosing variants in the browser | Later |
+| live, generate: choosing variants in the browser | In: `style` and the engine |
+| Editing copy in place during a live session | Later |
 | The browser extension and the standalone command-line tool | Later |
-| Subagents: asset producer, documenter, manual-edit applier, motion reviewer | Later, with live mode, except the documenter, which `style document` covers |
+| Subagents: asset producer, documenter | In: `style`. Assets are made with the user's own image tool |
+| Subagents: manual-edit applier, motion reviewer | Later |
 | The catalog's telemetry, which lets it learn from every user's picks | Later, as an opt-in service |
 | Accounts, sign-in and sync | Dropped |
 | craft | Dropped; deprecated by Impeccable itself |
@@ -189,17 +194,18 @@ These are on the roadmap after `v1.0.0`:
 - Support for developer platforms such as GitHub and GitLab: their pull requests, reviews, checks, issues and releases as first-class parts of the skills. Until then a skill that needs a platform, such as `finish`, `triage`, `review-feedback` or `bloom`, uses whatever tool the project already has, or what the user gives it.
 - Listings in the plugin marketplaces for Claude Code, Codex, Antigravity and others.
 - Other agents: the same catalog in Codex, Antigravity and further harnesses.
-- Live mode: choosing and generating design variants in the browser.
+- Editing copy in place during a live session.
+- A browser driven by the engine itself, for harnesses that give the agent none.
 - Windows, and Macs with Intel processors.
 
 ## Guarantees
 
 Bonsai never breaks these five. Each names how it is checked, and the other project documents refer to them by number.
 
-1. **Bonsai never destroys the user's work without asking.** "Work" is anything git could not give back: uncommitted and untracked files, ignored files, stashes, commits that are neither merged nor pushed, and worktrees with changes. Two layers keep the promise. First, before a skill deletes a file, discards changes, removes a branch or worktree, or rewrites history, it lists what would be lost and waits for the user's answer; no answer means nothing is removed. Second, the engine's guard stops a published list of destructive commands: it asks the user when work would be lost or when it cannot tell, and it refuses when a subagent is the one running the command. *Checked by:* tests of the guard against a set of destructive and harmless commands, each with its expected answer; an eval case for each destructive path in a skill, run several times, with no deletion before the question.
-2. **A Bonsai failure never blocks a session.** Installing the plugin adds its own files and nothing else. The engine is fetched by an explicit step, never by a hook, and is checked against a checksum that ships in the plugin. Every hook has a timeout and reports success whatever went wrong inside it. When the engine is missing or broken, the standing rules still load, the session-start text says which checks are off and how to restore them, and skills carry on as guidance. *Checked by:* tests of each hook with the engine present, absent, slow and broken; tests of the launcher with a missing, corrupt and wrong binary; a check on every commit that each binary it names exists and matches its checksum.
+1. **Bonsai never destroys the user's work without asking.** "Work" is anything git could not give back: uncommitted and untracked files, ignored files, stashes, commits that are neither merged nor pushed, and worktrees with changes. Two layers keep the promise. First, before a skill deletes a file, discards changes, removes a branch or worktree, or rewrites history, it lists what would be lost and waits for the user's answer; no answer means nothing is removed. Second, the engine's guard stops a published list of destructive commands: it asks the user when work would be lost or when it cannot tell, and it refuses when a subagent is the one running the command. Live mode changes source files only through wraps it has recorded and can undo, and an interrupted session is cleaned up before anything else runs. *Checked by:* tests of the guard against a set of destructive and harmless commands, each with its expected answer; an eval case for each destructive path in a skill, run several times, with no deletion before the question; tests that an interrupted live session leaves the source as it found it.
+2. **A Bonsai failure never blocks a session.** Installing the plugin adds its own files and nothing else. The engine is fetched by an explicit step, never by a hook, and is checked against a checksum that ships in the plugin. Every hook has a timeout and reports success whatever went wrong inside it. When the engine is missing or broken, the standing rules still load, the session-start text says which checks are off and how to restore them, and skills carry on as guidance. The live-mode overlay and its helper server are for a local checkout only and are never part of what the user ships. *Checked by:* tests of each hook with the engine present, absent, slow and broken; tests of the launcher with a missing, corrupt and wrong binary; a check on every commit that each binary it names exists and matches its checksum.
 3. **Bonsai's cost in context is bounded.** Every skill is far smaller than what Claude Code keeps of a skill after compaction, so that a loop skill and the skills it calls stay attached together. The session-start text, the subagent text, every description, the descriptions in total and every hook's output have a size budget. *Checked by:* a test for each budget, and a test that the longest chain of skills one loop can load fits what survives compaction.
-4. **Nothing about the user or their project leaves the machine.** Bonsai has no service, no account and no telemetry. The engine contains no network client; the one request Bonsai makes is the launcher downloading the engine from Bonsai's own releases. The record of design picks stays on the user's machine. When a skill needs the network, for research, to generate an image or to open a pull request, the agent uses its own tools under the user's permissions, in plain view, and asks before it publishes anything. A page the user asks Bonsai to check is loaded in the user's own Chrome, which fetches what that page refers to. *Checked by:* a dependency rule that keeps network client libraries out of the engine; a test that the launcher requests one address only; a test that the page of directions refers to nothing remote; an eval case for `bloom` and `finish`.
+4. **Nothing about the user or their project leaves the machine.** Bonsai has no service, no account and no telemetry. The engine contains no network client, and the helper server it runs for live mode listens only on the user's own machine; the one request Bonsai makes is the launcher downloading the engine from Bonsai's own releases. The record of design picks stays on the user's machine. When a skill needs the network, for research, to generate an image or to open a pull request, the agent uses its own tools under the user's permissions, in plain view, and asks before it publishes anything. A page the user asks Bonsai to check is opened by the agent in its own browser, which fetches what that page refers to. *Checked by:* a dependency rule that keeps network client libraries out of the engine; a test that the launcher requests one address only; a test that the page of directions refers to nothing remote; a test that the helper server accepts connections from this machine only; an eval case for `bloom` and `finish`.
 5. **The skills agree with each other.** A rule that applies to every skill is written once. Every skill declares its layer, the skills it calls and the kinds of document it reads and writes; calls go downward only, each stage has one owner, and what one skill writes is what the next expects to read. *Checked by:* tests of those declarations; a test that the standing rules given to the main agent and to subagents are the same text; review, which rejects a skill that restates or contradicts a convention.
 
 ## Architecture and Data Model
@@ -220,6 +226,8 @@ flowchart LR
     Engine -->|"asks, findings, directions"| Agent
     Engine --> Catalog[("Direction catalog, in the plugin")]
     Engine <--> Picks[("Record of picks, on the user's machine")]
+    Agent <-->|"snapshot, screenshot"| Browser["The harness's browser, showing the user's app"]
+    Engine <-->|"live mode: helper server and overlay"| Browser
     Engine -->|"reads"| Docs
 ```
 
@@ -228,10 +236,12 @@ flowchart LR
 - **Front-door skill.** Named `bonsai`. Given a skill name and an optional argument, it has the agent load that skill. Given nothing, it lists the catalog and says which skill fits the project. It owns the list and nothing else.
 - **Catalog skills.** One per entry in the catalog above; `style` holds its commands as reference files. The small jobs a skill needs, such as which files a diff touches or which shortcuts are marked in the code, are a line of git or a search in the skill, not engine work. Each owns its instructions and keeps long or rarely needed material in reference files read at the step that needs them (guarantee 3).
 - **Conventions skill.** The rules every skill follows: when to stop and ask, what counts as evidence, the document formats, where documents are written (guarantees 1, 4 and 5).
-- **Engine.** One program with a verb for each job listed under "The engine in `v1.0.0`", and one that reports its own health. It reads the project and the hook's input, and prints text or findings. It writes only the page of directions, the record of picks and its measurements of a mock.
+- **Engine.** One program with a verb for each job listed under "The engine in `v1.0.0`", and one that reports its own health. It reads the project and the hook's input, and prints text or findings. It writes the page of directions, the record of picks and its measurements of a mock, and during a live session it runs the helper server and records each wrap it makes in the source.
+- **Overlay.** A script the helper server gives to the user's page during a live session: it lets the user select an element and choose, and it can collect the snapshot of a page. It is the only code of Bonsai's that runs in a page.
+- **Collector.** The same snapshot logic as a script the agent can run in a page with its browser tool, when no live session is open.
 - **Launcher.** A small script inside the plugin that every hook and the `style` skill call. It prints the standing rules itself, so they need no engine. For everything else it finds the engine pinned for this version of the plugin, verifies it and runs it. Only its install command downloads, and only that command touches the network (guarantees 2 and 4).
 - **Hooks.** Five moments at which Claude Code runs the launcher: when a session starts, when a subagent starts, before a shell command, after an edit to an interface file, and when the agent stops. Each exists because the thing must happen whether or not the agent remembers. A setting on the user's machine turns the guard or the design hooks off.
-- **The agent's own tools.** Editing files, running git and tests, running an analyser such as CodeQL where the project has one, opening a pull request and searching the web are done by Claude Code under the user's permissions.
+- **The agent's own tools.** Opening a page in the harness's browser and photographing it, editing files, running git and tests, running an analyser such as CodeQL where the project has one, opening a pull request and searching the web are done by Claude Code under the user's permissions.
 
 ### Data model
 
@@ -249,6 +259,7 @@ flowchart LR
 - **Settings,** in the user's repository: which detector rules, files or values to ignore. On the user's machine: whether the guard and the design hooks are on.
 - **Direction catalog,** shipped inside the plugin and read-only: visual directions, each with a lasting identifier, a description and a reference image.
 - **Record of picks,** in the user's own configuration directory, outside any project: which directions were dealt and which was chosen, kept in the shape the later catalog service would receive, so that adding the service changes nothing here.
+- **Live session record,** in the user's repository and ignored by git: what a live session wrapped and where, so that it can be undone.
 - **Engine pin,** one file inside the plugin: the engine version this plugin version runs and the checksum of each of its binaries, with earlier versions kept.
 
 Constraints that enforce the guarantees:
@@ -256,6 +267,7 @@ Constraints that enforce the guarantees:
 - Each skill's header declares which kinds of document it reads and which it writes, and a test checks that every kind that is read is written by some skill (guarantee 5).
 - Documents and settings live in the user's repository; the record of picks lives on the user's machine; nothing lives on a server. Uninstalling Bonsai loses no project data (guarantees 1 and 4).
 - A skill does not overwrite a document that has uncommitted changes without showing the difference and asking (guarantee 1).
+- `commit` refuses while a live session has a wrap open, so a wrap never reaches the project's history (guarantee 1).
 - The engine pin, its checksums and the plugin's version change together in one commit, and every commit on the main branch is installable (guarantee 2).
 
 ## Non-Goals for `v1.0.0`
@@ -266,7 +278,8 @@ A reader could assume each of these is in scope; none is.
 - Agents other than Claude Code, and listings in plugin marketplaces.
 - Windows, and Macs with Intel processors. The engine is built for Apple-silicon Macs and for Linux.
 - A service of any kind: no hosted catalog, account, sign-in, sync or telemetry. At `v1.0.0` the direction catalog does not learn from other users; the opt-in service that changes this is the first phase after it.
-- Live mode in the browser, a browser extension, or a standalone command-line product.
+- A browser of Bonsai's own, a browser extension, or a standalone command-line product. Rendered-page work uses the browser the harness gives the agent.
+- Live mode on a deployed site. It works on a local checkout with a running dev server or a static HTML file.
 - An image-generation command of Bonsai's own. The agent uses whatever image tool the user has.
 - Using Impeccable's engine as a dependency. Bonsai's engine is its own; Impeccable's design is a reference, and any code adapted from it keeps its notices.
 - Working together with superpowers, Impeccable or Ponytail in one session, or copying them feature for feature. Bonsai replaces them.
@@ -278,11 +291,11 @@ These points are in this document because the research or the stack led to them,
 
 - The pains in the problem section that are attributed to peers.
 - The list of what is taken over, later and dropped. If the owner relies on anything marked later or dropped, it moves.
-- **Live mode is later.** The engine at `v1.0.0` holds the guard, the detector, the direction catalog and mock measurement.
 - **The engine also runs the guard and the hooks.** The owner chose an engine for design depth; using it for the guard as well is this document's step.
+- **Editing copy in place during a live session is later.** Selecting, comparing variants and accepting are in `v1.0.0`.
+- **Which kinds of project live mode supports first** is for the roadmap. Impeccable supports Vite, Next, SvelteKit, Astro, Nuxt and plain HTML.
+- **Rendered-page work needs a browser the agent can use:** the desktop app's Browser pane, or a Chromium browser with Claude's extension. In a bare terminal with neither, those checks are skipped.
 - **How many directions the catalog holds at `v1.0.0`** is not set here; the roadmap proposes a number.
-- **The reading of "developer platform support" as later.** Here it means first-class support for each platform. At `v1.0.0`, skills that need a platform use whatever tool the project has.
 - **The guard is on by default, for every session,** not only inside a Bonsai skill. It asks only for listed destructive commands, and a setting turns it off.
-- **Rendered-page checks and mock measurement need Chrome** on the user's machine.
 - **Apple-silicon Macs and Linux only.** Windows and Intel Macs are later.
 - **Documents go under `docs/bonsai/`,** and detector settings into a file in the user's repository.
