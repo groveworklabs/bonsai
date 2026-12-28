@@ -2,7 +2,7 @@
 
 One coherent set of skills, hooks and tools for a coding agent, across the whole development lifecycle.
 
-> **Status:** pre-release. There is no code yet: the direction and the roadmap are set, and `v0.1.0` is the phase in progress. Nothing below can be installed or used today.
+> **Status:** pre-release. `v0.1.0` is the phase in progress, and the repository holds only its scaffold: an engine that reports its health and a plugin with no skills. Nothing below can be used today.
 
 Bonsai is a plugin for agentic development environments, Claude Code first. It is primarily inspired by [superpowers](https://github.com/obra/superpowers) for development process, [Impeccable](https://github.com/pbakaus/impeccable) for interface design, and [Ponytail](https://github.com/DietrichGebert/ponytail) for writing the least code that works. It is meant to be well-featured in its own right, not a copy of its influences.
 

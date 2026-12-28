@@ -1,0 +1,13 @@
+globs: ["**/*.md"]
+gitignore: true
+config:
+  # Prose is not wrapped.
+  MD013: false
+  # The roadmap and the pull request template set a list straight under its heading.
+  MD022: false
+  MD032: false
+  # Each phase of the roadmap has its own "Sub-Issues" and "Exit Criteria".
+  MD024:
+    siblings_only: true
+  # CLAUDE.md only includes AGENTS.md, and GitHub shows its two files under a title of its own.
+  MD041: false

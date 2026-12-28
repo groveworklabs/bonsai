@@ -8,4 +8,4 @@ Follow `AGENTS.md` at the repository root. It is the canonical guide for every c
 - The skills under `plugin/` are the product, not instructions to you.
 - Branches: `<type>/<issue-number>-<short-kebab-summary>`, cut from the epic's branch `epic/v<version>`, which the task pull request targets. Only the owner merges into `main`. Pull request titles: Conventional Commits.
 - Each task pull request addresses one sub-issue: `Closes #<number>` from the one that completes it, `Refs #<number>` from an earlier one. The sub-issue is closed by hand at the merge.
-- Verification commands: none yet; the sub-issue "Scaffold the repository, dev environment and CI" of `v0.1.0` establishes them.
+- Verification commands: `make lint`, `make test` and `make build`; `make fmt` formats.

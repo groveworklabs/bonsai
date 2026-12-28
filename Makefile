@@ -1,0 +1,39 @@
+.PHONY: dev build test lint lint-engine lint-plugin lint-markdown lint-dependencies fmt
+
+# Build the engine and start Claude Code with the plugin from this checkout.
+dev:
+	cargo build --locked
+	BONSAI_ENGINE="$(CURDIR)/target/debug/bonsai" claude --plugin-dir plugin
+
+build:
+	cargo build --release --locked
+
+test:
+	cargo nextest run --locked
+	cargo test --doc --locked
+
+lint: lint-engine lint-plugin lint-markdown lint-dependencies
+
+lint-engine:
+	cargo fmt --check
+	cargo check --all-targets --locked
+	cargo clippy --all-targets --locked -- -D warnings
+
+# A shell script is a file named *.sh, or one whose first line names a shell.
+lint-plugin:
+	claude plugin validate --strict .
+	claude plugin validate --strict plugin
+	{ git ls-files -co --exclude-standard '*.sh'; \
+	  git grep --untracked -nIE '^#!.*[/ ](ba|da|k)?sh( |$$)' | sed -n 's/:1:#!.*//p'; } \
+	  | sort -u | xargs -r shellcheck
+	biome ci --no-errors-on-unmatched --error-on-warnings
+
+lint-markdown:
+	markdownlint-cli2
+
+lint-dependencies:
+	cargo deny --locked check
+
+fmt:
+	cargo fmt
+	biome check --write --no-errors-on-unmatched

@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, "epic/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Every job is a required check, so a job's name is stable and no trigger has a path filter.
+jobs:
+  engine:
+    name: Engine (${{ matrix.os }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: Linux
+            runner: ubuntu-latest
+            nextest_target: x86_64-unknown-linux-gnu
+            nextest_sha256: 4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31
+          - os: macOS
+            runner: macos-latest
+            nextest_target: universal-apple-darwin
+            nextest_sha256: 0418664e66de28e13d9e2cf8c3e0db947b2f59c6d5133c593538aef4e23f4ca8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the toolchain rust-toolchain.toml pins
+        run: rustup toolchain install --no-self-update
+
+      - name: Install cargo-nextest (verified SHA-256)
+        env:
+          NEXTEST_VERSION: "0.9.154"
+          NEXTEST_TARGET: ${{ matrix.nextest_target }}
+          NEXTEST_SHA256: ${{ matrix.nextest_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/nextest.tar.gz" \
+            "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${NEXTEST_VERSION}/cargo-nextest-${NEXTEST_VERSION}-${NEXTEST_TARGET}.tar.gz"
+          echo "${NEXTEST_SHA256}  ${RUNNER_TEMP}/nextest.tar.gz" | shasum -a 256 -c -
+          tar -xz -C "$RUNNER_TEMP/bin" -f "$RUNNER_TEMP/nextest.tar.gz" cargo-nextest
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Formatting, cargo check and Clippy
+        run: make lint-engine
+
+      - name: Tests and doc tests
+        run: make test
+
+      - name: Release build
+        run: make build
+
+  plugin:
+    name: Plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Claude Code, ShellCheck and Biome (verified SHA-256)
+        env:
+          CLAUDE_VERSION: "2.1.336"
+          CLAUDE_SHA256: "5d3404165dbce2799e52375361a3704151c927cdb1c7d2b42ec7847aa21f26da"
+          SHELLCHECK_VERSION: "0.12.0"
+          SHELLCHECK_SHA256: "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e"
+          BIOME_VERSION: "2.6.12"
+          BIOME_SHA256: "d28f1c467655b1e1dd0a90e3459d6f954c50a9e9f463838042fd82ddb2dee400"
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -sSfL --retry 3 -o "$bin/claude" \
+            "https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/linux-x64/claude"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/shellcheck.tar.gz" \
+            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.gz"
+          curl -sSfL --retry 3 -o "$bin/biome" \
+            "https://github.com/biomejs/biome/releases/download/%40biomejs%2Fbiome%40${BIOME_VERSION}/biome-linux-x64"
+          sha256sum -c - <<EOF
+          ${CLAUDE_SHA256}  ${bin}/claude
+          ${SHELLCHECK_SHA256}  ${RUNNER_TEMP}/shellcheck.tar.gz
+          ${BIOME_SHA256}  ${bin}/biome
+          EOF
+          tar -xz -C "$bin" --strip-components=1 -f "$RUNNER_TEMP/shellcheck.tar.gz" "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          chmod +x "$bin/claude" "$bin/biome"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Plugin validation, ShellCheck and Biome
+        run: make lint-plugin
+
+      # The action carries markdownlint-cli2 and its dependencies in the pinned commit; npm would fetch them unpinned.
+      - name: Markdown lint
+        if: ${{ !cancelled() }}
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+
+  dependencies:
+    name: Dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the toolchain rust-toolchain.toml pins
+        run: rustup toolchain install --no-self-update
+
+      - name: Install cargo-deny (verified SHA-256)
+        env:
+          CARGO_DENY_VERSION: "0.22.3"
+          CARGO_DENY_SHA256: "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/cargo-deny.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${CARGO_DENY_SHA256}  ${RUNNER_TEMP}/cargo-deny.tar.gz" | sha256sum -c -
+          tar -xz -C "$RUNNER_TEMP/bin" --strip-components=1 -f "$RUNNER_TEMP/cargo-deny.tar.gz" "cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Advisories, licences, bans and sources
+        run: make lint-dependencies

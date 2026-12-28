@@ -14,7 +14,7 @@ Where GitHub offers rulesets to this repository, two active GitHub Repository Ru
 - **Merge methods:** An epic pull request lands on `main` as a merge commit, and a branch that addresses a security advisory as a squash. The owner makes both.
 - **Up to date:** A pull request must contain the tip of `main` before it merges.
 - **Force pushes & deletions blocked:** `main` cannot be force-pushed or deleted.
-- **Required status checks:** `PR Conventions` and `Secret scan` from the first session; the scaffold sub-issue adds the project's CI checks. CodeQL runs on every pull request and reports to the Security tab; it is not a required check until the scaffold sub-issue decides.
+- **Required status checks:** `PR Conventions`, `Secret scan`, the CI workflow's `Engine (Linux)`, `Engine (macOS)`, `Plugin` and `Dependencies`, CodeQL's `Analyze (actions)` and `Analyze (rust)`, which show that each analysis ran, and `CodeQL`, which reports the alerts.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
 - **Auto-delete head branches:** Merged PR branches are deleted automatically on GitHub.
 
@@ -147,7 +147,7 @@ Before requesting review or merging a PR, verify:
 
 1. Branch name and PR title pass the `PR Conventions` check.
 2. A task PR links its one sub-issue with `Closes #N`, or `Refs #N` if a later PR will complete it; an epic PR links its epic.
-3. Tests cover both happy paths and failure/edge cases, and pass.
+3. Tests cover both happy paths and failure/edge cases, and `make lint`, `make test` and `make build` pass.
 4. A task PR targets its epic's branch. A fresh subagent has reviewed the diff, and its findings are triaged.
 
 5. **Bonsai invariants** (when the change touches a skill, a hook, the launcher or the engine):
@@ -181,3 +181,25 @@ From `v1.0.0`, within each major version:
 - **Installation:** the install and update commands in the README keep working for the latest release.
 
 A change that breaks any of these waits for the next major version and is marked with `!` in its pull request title.
+
+---
+
+## 7. Development Setup
+
+Building needs [rustup](https://rustup.rs/), which fetches the Rust version `rust-toolchain.toml` pins, and `make dev` and `make lint` need Claude Code. The checks also need these tools:
+
+```sh
+brew install cargo-nextest cargo-deny shellcheck biome markdownlint-cli2
+```
+
+| Command | What it does |
+| :--- | :--- |
+| `make dev` | Builds the engine and starts Claude Code with the plugin from the checkout |
+| `make fmt` | Formats the Rust and the JavaScript |
+| `make lint` | Runs CI's formatting, lint, plugin and dependency checks |
+| `make test` | Runs the tests and the doc tests |
+| `make build` | Builds the engine for release |
+
+`make dev` sets `BONSAI_ENGINE`, which `.env.example` documents.
+
+CI installs each tool at a version pinned in `.github/workflows/ci.yml`. Dependabot updates the actions and the crates; the tools and the Rust version are raised by hand.
