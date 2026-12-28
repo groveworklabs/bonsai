@@ -14,7 +14,7 @@ Where GitHub offers rulesets to this repository, two active GitHub Repository Ru
 - **Merge methods:** An epic pull request lands on `main` as a merge commit, and a branch that addresses a security advisory as a squash. The owner makes both.
 - **Up to date:** A pull request must contain the tip of `main` before it merges.
 - **Force pushes & deletions blocked:** `main` cannot be force-pushed or deleted.
-- **Required status checks:** `PR Conventions`, `Secret scan`, the CI workflow's `Engine (Linux)`, `Engine (macOS)`, `Plugin` and `Dependencies`, and CodeQL's `Analyze (actions)` and `Analyze (rust)`.
+- **Required status checks:** `PR Conventions`, `Secret scan`, the CI workflow's `Engine (Linux)`, `Engine (macOS)`, `Plugin` and `Dependencies`, CodeQL's `Analyze (actions)` and `Analyze (rust)`, which show that each analysis ran, and `CodeQL`, which reports the alerts.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
 - **Auto-delete head branches:** Merged PR branches are deleted automatically on GitHub.
 
