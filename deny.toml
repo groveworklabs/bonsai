@@ -1,3 +1,7 @@
+# Check every feature, not only the default ones.
+[graph]
+all-features = true
+
 [advisories]
 yanked = "deny"
 
@@ -13,18 +17,23 @@ deny = [
   # Network clients, and the TLS only a client would need (AGENTS.md invariant 7).
   "attohttpc",
   "awc",
+  "boring",
   "curl",
+  "curl-sys",
   "h2",
   "h3",
   "hyper",
   "isahc",
+  "libgit2-sys",
   "minreq",
   "native-tls",
   "openssl",
+  "openssl-sys",
   "quinn",
   "reqwest",
   "rustls",
   "surf",
+  "tungstenite",
   "ureq",
   # Asynchronous runtimes (AGENTS.md section 1).
   "actix-rt",
