@@ -1,7 +1,7 @@
 # ADR-0001: A Claude Code plugin of Markdown skills with an engine in Rust
 
-- **Status:** Proposed
-- **Date:** 2026-12-27
+- **Status:** Accepted
+- **Date:** 2026-12-28
 - **Decision makers:** `edward-sf` (owner)
 
 ## Context

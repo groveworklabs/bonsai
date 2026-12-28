@@ -6,7 +6,7 @@ It is primarily inspired by three plugins: [superpowers](https://github.com/obra
 
 ## The Problem
 
-The first two pains are the owner's. The rest are drawn from what the users of comparable plugins report, each attributed to its source, and are listed here for the owner to confirm at Gate 1.
+The first two pains are the owner's. The rest are drawn from what the users of comparable plugins report, each attributed to its source. The owner approved the direction at Gate 1 and is deciding a position on these pains one by one.
 
 - **Full coverage takes three plugins that were written separately.** They overlap and sometimes contradict each other, and the developer is the one who notices and referees. (The owner.)
 - **Whole stages are thin or missing.** Product design and market research, security audit, release and post-release maintenance get little or no guidance from the three. (The owner.) Across six comparable projects, none has a skill for cutting a release, and none audits the security of a whole project.
@@ -285,18 +285,9 @@ A reader could assume each of these is in scope; none is.
 - Working together with superpowers, Impeccable or Ponytail in one session, or copying them feature for feature. Bonsai replaces them.
 - Paid tiers or a catalog of third-party extensions.
 
-## Awaiting the Owner at Gate 1
+## Open After Gate 1
 
-These points are in this document because the research or the stack led to them, not because the owner said them. Gate 1 confirms or changes each, and this section is then removed.
+The owner approved the direction on 2026-12-28, and with it the points this document had stated without their words: the take-over lists, the engine running the guard and the hooks, live mode's scope, the script tag, the guard being on by default, the supported machines, and where documents go. Two points stay open, and this section is removed when both are settled.
 
-- The pains in the problem section that are attributed to peers.
-- The list of what is taken over, later and dropped. If the owner relies on anything marked later or dropped, it moves.
-- **The engine also runs the guard and the hooks.** The owner chose an engine for design depth; using it for the guard as well is this document's step.
-- **Editing copy in place during a live session is later.** Selecting, comparing variants and accepting are in `v1.0.0`.
-- **Live mode works on HTML and on JSX or TSX at `v1.0.0`.** Vue, Svelte and Astro files follow. Impeccable supports all of these.
-- **A page is opened in a browser the user already has,** and Bonsai adds one script tag to the project's entry file while it works, then removes it. Where the agent has no browser tool, in a bare terminal or an SSH session, the user opens the page.
-- **With shell sandboxing on, live mode may need a setting** that allows local connections.
-- **How many directions the catalog holds at `v1.0.0`** is not set here; the roadmap proposes a number.
-- **The guard is on by default, for every session,** not only inside a Bonsai skill. It asks only for listed destructive commands, and a setting turns it off.
-- **Apple-silicon Macs and Linux only.** Windows and Intel Macs are later.
-- **Documents go under `docs/bonsai/`,** and detector settings into a file in the user's repository.
+- **The pains attributed to peers.** The owner is deciding a position on each.
+- **How many directions the catalog holds at `v1.0.0`.** The roadmap proposes a number.

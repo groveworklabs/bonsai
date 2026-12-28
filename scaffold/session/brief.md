@@ -256,3 +256,11 @@ The owner chose: "Full live mode at v1.0.0".
 Asked: "How should Bonsai see a rendered page, for the design checks and for measuring a build against a mock?" Options offered: "Agent's browser (Recommended)", described as "The agent collects a snapshot and a screenshot with whatever browser its harness has (the desktop Browser pane, or your Chrome through the extension), and the engine only judges them. Smaller engine, no Chrome requirement of ours, carries to Codex and Antigravity. An engine-driven browser is added later only if the first phase shows the agent's tools cannot do it."; "Engine drives Chrome"; "Both at v1.0.0".
 
 The owner chose: "Agent's browser (Recommended)".
+
+### The owner's approval at Gate 1
+
+On 2026-12-28, at the fifth presentation of Gate 1, the owner replied:
+
+> I approve this direction. I'd like to take a closer look at the pains we've identified and decide a position on some of them.
+
+What this fixes: the direction in the product specification and ADR-0001 is approved, and the approval is recorded as Gate 1. What it opens: the owner's position on the pains in the problem section, which they will decide after a closer look.
