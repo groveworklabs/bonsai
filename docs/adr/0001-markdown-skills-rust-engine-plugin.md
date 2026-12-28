@@ -14,7 +14,7 @@ The owner described Bonsai as "an ADE plugin delivering agentic skills, hooks, a
 
 ### Constraints
 
-Fixed by the owner, in the brief and at the first presentation of this record:
+Fixed by the owner, in the brief and in their replies to earlier presentations of this record:
 
 - Bonsai is a plugin for an agentic development environment, not a standalone application and not an agent of its own.
 - It delivers skills, hooks and tools. Hooks and tools are "minimal but cover places where they earn a place".
@@ -25,6 +25,10 @@ Fixed by the owner, in the brief and at the first presentation of this record:
 - The skill set is a layered catalog, and its size is not limited: "we should prioritize a rich experience informed by our peer plugins".
 - Bonsai has an engine of its own, "with Impeccable's design as a reference". A compiled engine is acceptable.
 - Deploying and operating software, scheduled autonomous runs, and support for developer platforms such as GitHub and GitLab belong to the roadmap after `v1.0.0`.
+- The size of the engine is a risk the owner accepts: "We want this to be well-featured, not a facsimile of our influences."
+- A catalog service with opt-in telemetry comes after `v1.0.0`. At `v1.0.0` the direction catalog ships in the plugin, built so that the service can be added without rework.
+- Measuring a build against a mock is in `v1.0.0`.
+- The skills are named by one rule: garden words for the five loop skills and for the five names Claude Code already uses, and the plain word for the rest.
 
 Open, and decided here:
 
@@ -71,16 +75,17 @@ The proposal holds. Four points in it needed a decision.
 
 ## Decision
 
-Bonsai is one Claude Code plugin: a layered catalog of Markdown skills, and an engine written in Rust that the hooks and the design skill call. A user needs Claude Code, a Unix shell and git; the engine arrives as one verified binary, and everything but its checks works without it.
+Bonsai is one Claude Code plugin: a layered catalog of Markdown skills, and an engine written in Rust that the hooks and the `style` skill call. A user needs Claude Code, a Unix shell and git; the engine arrives as one verified binary, and everything but its checks works without it.
 
 ### The plugin
 
 - **Package: one plugin named `bonsai`, in a `plugin/` directory of the repository,** with `.claude-plugin/marketplace.json` at the repository root pointing at it. The repository is the marketplace, so users install with Claude Code's own plugin commands, which is the owner's constraint. The subdirectory is Impeccable's layout: it keeps the engine's source, the tests and the repository's own `CLAUDE.md` out of what users install.
 - **Skills: Markdown in the Agent Skills format, one skill per entry in the catalog,** in layers: loop, stage, technique, project and design. Long or rarely needed material sits in `references/` beside each skill and is read at the step that needs it. Compound Engineering shows a catalog of 36 in layers, and superpowers shows technique skills the agent reaches for by itself (guarantee 3).
 - **The layers are enforced.** Each skill's header declares its layer, the skills it calls and the documents it reads and writes. A test fails on a call that goes upward, on a stage with two owners, and on a document that is read but never written. Without this the layers would be three ways to do one thing, which is the overlap Bonsai exists to remove (guarantee 5).
-- **`design` is one skill whose commands are reference files,** as Impeccable ships its 24. The other skills are separate, because the agent finds a skill by its own description.
+- **`style` is one skill whose commands are reference files,** as Impeccable ships its 24. The other skills are separate, because the agent finds a skill by its own description.
 - **Skill text names actions, not tools,** which is superpowers' rule and the cheap way to keep the owner's later harnesses possible.
-- **Front door: a thin skill named `bonsai`** that, given `<skill> [argument]`, has the agent load that skill, and given nothing, lists the catalog. Its body only dispatches. This keeps the brief's command shape, follows Impeccable and BMAD in having one visible entry, and keeps Bonsai's skills under one prefix, clear of the commands Claude Code bundles.
+- **Front door: a thin skill named `bonsai`** that, given `<skill> [argument]`, has the agent load that skill, and given nothing, lists the catalog. Its body only dispatches. This keeps the brief's command shape and follows Impeccable and BMAD in having one visible entry.
+- **Names: the owner's rule.** `seed`, `sprout`, `grow`, `bloom` and `tend` for the loops; `plot`, `inspect`, `prove`, `prune` and `style` where Claude Code already has a command called `plan`, `code-review`, `verify`, `simplify` or `design`; plain words elsewhere. A test fails when a skill's name equals a command Claude Code bundles, so the bare `/<name>` reaches Bonsai's skill.
 - **Conventions: a skill of its own that the others load as they start,** holding the ask-first rules, what counts as evidence, the document formats and where documents go. It does not repeat the standing rules (guarantees 1 and 5).
 - **Standing rules: one text file in the plugin,** given to the main agent at session start and to every subagent. The copy wrapped for subagents is tested to be the same text.
 - **Documents: Markdown files with a short header in the user's repository,** under `docs/bonsai/` unless the project's own agent instructions name another place. Compound Engineering and Spec Kit hand off through files this way (guarantees 1 and 4).
@@ -89,8 +94,8 @@ Bonsai is one Claude Code plugin: a layered catalog of Markdown skills, and an e
 ### The engine
 
 - **Language: Rust, as one workspace in the repository outside `plugin/`.** The owner's reference is a Rust workspace under the licence Bonsai uses, so its design can be followed closely and code adapted with its notices. Rust gives one static binary with no runtime, which matters because Claude Code guarantees none; Impeccable's own runtime moved from Node scripts to this.
-- **One binary with a verb for each job, and three jobs at `v1.0.0`:** the guard, the design detector and the direction catalog, plus a verb that reports the engine's own health. It has no asynchronous runtime, no daemon and no network client: each call is one short process.
-- **Launcher: a POSIX shell script inside the plugin,** called by its path under `${CLAUDE_PLUGIN_ROOT}` from hooks and from the design skill, never by a bare name that something else on the user's `PATH` could answer. It does three things. It prints the standing rules itself, so they need no engine. It runs the engine: an explicit override first, then a binary beside it, which is how a build from source is used, then the cached binary of the pinned version, after checking that the binary reports that version. And its `install` command, the only thing that touches the network, downloads the pinned binary to a temporary file, verifies it against the checksum in the plugin, and moves it into the user's cache directory. Impeccable's launcher is the model for the lookup order and for verifying against checksums that ship with the plugin, never ones published beside the download (guarantees 2 and 4).
+- **One binary with a verb for each job, and four jobs at `v1.0.0`:** the guard, the design detector, the direction catalog and mock measurement, plus a verb that reports the engine's own health. It has no asynchronous runtime, no daemon and no network client: each call is one short process.
+- **Launcher: a POSIX shell script inside the plugin,** called by its path under `${CLAUDE_PLUGIN_ROOT}` from hooks and from the `style` skill, never by a bare name that something else on the user's `PATH` could answer. It does three things. It prints the standing rules itself, so they need no engine. It runs the engine: an explicit override first, then a binary beside it, which is how a build from source is used, then the cached binary of the pinned version, after checking that the binary reports that version. And its `install` command, the only thing that touches the network, downloads the pinned binary to a temporary file, verifies it against the checksum in the plugin, and moves it into the user's cache directory. Impeccable's launcher is the model for the lookup order and for verifying against checksums that ship with the plugin, never ones published beside the download (guarantees 2 and 4).
 - **The first download is a visible step.** `setup` runs the install command, so the user sees and approves it. No hook downloads, and `/bonsai` alone needs no engine.
 - **Targets: Apple-silicon macOS, and Linux on x64 and ARM64,** the Linux binaries static. Impeccable also builds for Intel Macs and Windows; each of those is a target Bonsai could build and not test.
 - **Hooks: five, each a call to the launcher,** each with its own short timeout: a few seconds for session start, subagent start, the guard and the check after an edit, and thirty for the pass at stop, which are Impeccable's values. In hook mode the launcher prints only what the engine printed and exits with success unless the engine made a deliberate decision, so a crash, a timeout or a missing engine can neither block a command nor keep the agent from stopping (guarantee 2).
@@ -100,7 +105,8 @@ Bonsai is one Claude Code plugin: a layered catalog of Markdown skills, and an e
   - *After an edit to an interface file, and at stop:* the design detector's text and static checks, only in projects that have design notes. Silent when it finds nothing. The pass at stop reports each finding once and says nothing when the agent is already continuing because of it, so it cannot loop.
 - **Switches:** a setting on the user's machine turns off the guard or the design hooks. A guard nobody can turn off gets the whole plugin uninstalled.
 - **Design detector: rules over source text and over static HTML and CSS, run by the hooks, and rules over a rendered page, run on request.** These are the three engines Impeccable has. The rendered engine drives a Chrome already on the user's machine over a local connection; without one, those checks are skipped and the skill says so.
-- **Direction catalog: files inside the plugin, and no service.** The engine deals a hand, writes a static page showing it, and takes the pick from the conversation. The record of picks is one file in the user's configuration directory, which the agent reads as the user's preferences (guarantee 4).
+- **Direction catalog: files inside the plugin, and no service.** The engine deals a hand, writes a static page showing it, and takes the pick from the conversation. The record of picks is one file in the user's configuration directory, which the agent reads as the user's preferences (guarantee 4). Each direction has a lasting identifier, and the record of picks has the shape the later service would receive, so the opt-in service planned after `v1.0.0` adds to this and replaces nothing.
+- **Mock measurement: the engine measures and never generates.** The rendered engine photographs the built page, and the engine compares it with the approved mock: where each region sits, its size, its colours and its typefaces. A skill may not call a screen done while a reading fails, which is how Impeccable gates such a build. The mock is any image file. Making one is the agent's work with the user's own tools, so no image service and no key ever enter the engine (guarantee 4).
 - **No local server at `v1.0.0`.** Impeccable's servers exist for its decision page and live mode. A static page and an answer in the conversation do the first job, and live mode is later.
 - **The manifest states what the plugin needs:** the oldest Claude Code version whose hook behaviour it relies on, and the one host the launcher downloads from.
 
@@ -127,11 +133,12 @@ None of the platform behaviour this decision rests on has been run. The first ph
 ### What the decision rules out
 
 - No runtime on the user's machine other than the engine: no Node, Python or package manager.
-- No service, account or telemetry, and no network client in the engine.
+- No service, account or telemetry before `v1.0.0`, and no network client in the engine. The opt-in catalog service planned for afterwards changes guarantee 4 and needs a decision record of its own.
+- No image generation inside the engine.
 - No download from a hook.
 - No dependency on Impeccable's crates. Its design is a reference; adapted code keeps its notices.
 - No MCP server and no LSP server.
-- No local server, no live mode and no measuring against a mock before `v1.0.0`.
+- No local server and no live mode before `v1.0.0`.
 - No Windows or Intel-Mac binary before `v1.0.0`.
 - No logic in shell beyond the launcher, and no engine verb for what a line of git does.
 - No skill that pre-approves a destructive command.
@@ -152,6 +159,8 @@ Each alternative comes from a peer that chose it, or from an earlier draft of th
 - **Delivering the engine as packages that Claude Code installs with the plugin:** not chosen. It needs a package manager on the user's machine and a registry to publish to.
 - **The launcher on the agent's `PATH` through the plugin's `bin/` directory:** not chosen. Those directories come after the user's own `PATH`, so another program named `bonsai` would answer instead.
 - **Putting every small tool into the engine:** not chosen. A version of this record did, and each was a line of git.
+- **A catalog service with opt-in telemetry in `v1.0.0`, as Impeccable has:** costed, and deferred by the owner. Running it is cheap, free at first and about five dollars a month at scale. But a ranking needs many picks, which a first release will not have, and it brings a consent flow, a network client, a public endpoint to defend and a privacy statement. It is the first phase after `v1.0.0`.
+- **An image-generation command in the engine that calls an image service on the user's key, which is Impeccable's fallback:** not chosen. The agent can make that call itself, in plain view, which keeps keys and a network client out of the engine.
 - **A local server for the picker, as Impeccable has:** not chosen for `v1.0.0`. A static page does the job without one.
 - **One skill holding the whole catalog, or one command per skill with no front door:** not chosen. The first hides every skill behind one description; the second loses the single entry.
 - **A hand-written eval harness, as superpowers and Compound Engineering have:** not chosen. The platform ships a runner.
@@ -162,7 +171,7 @@ The decision buys Impeccable's kind of design experience and a guard that reads 
 
 ### Positive
 
-- The detector and the direction catalog, two of the mechanisms behind Impeccable's design experience that text alone cannot give, are in `v1.0.0`.
+- The detector, the direction catalog and mock measurement, three of the mechanisms behind Impeccable's design experience that text alone cannot give, are in `v1.0.0`.
 - The guard reads the real command, so guarantee 1 has a mechanism behind its instructions.
 - The session-start text can say where the work stood, so a session that resumes or compacts picks it up.
 - The engine's answers are the same every time and are pinned by tests, which skill text can never be.
@@ -170,16 +179,17 @@ The decision buys Impeccable's kind of design experience and a guard that reads 
 
 ### Trade-offs
 
-- **The engine is the largest part of the road to `v1.0.0`.** Impeccable's Rust engine first landed in September 2026 as a port of working scripts, and has had about 2,500 commits since. Of its 19 MB of Rust, the parts that do what Bonsai's `v1.0.0` engine does hold about 8 MB: the rule logic 3.9, the rendered-page engine 1.3, the static HTML engine 1.3, the detector 0.8, the hook 0.6. It has 63 rules, tuned against real pages, and its HTML, CSS and image work rests on crates such as `html5ever`, `cssparser`, `selectors` and `image`, so "few dependencies" is not a promise this engine can make. Bonsai starts with no scripts to port and no recorded behaviour to hold itself to. Mitigation: the roadmap builds it in slices that are each useful alone, in this order: the guard; the text rules; the catalog; the static engine; the rendered engine. Impeccable's Apache-2.0 source can be adapted with notices. Revisit by depending on Impeccable's crates the first time a slice has to be re-planned for its size.
+- **The engine is the largest part of the road to `v1.0.0`, and the owner accepts that.** Impeccable's Rust engine first landed in September 2026 as a port of working scripts, and has had about 2,500 commits since. Of its 19 MB of Rust, the parts that do what Bonsai's `v1.0.0` engine does hold about 9 MB: the rule logic 3.9, the rendered-page engine 1.3, the static HTML engine 1.3, the detector 0.8, mock measurement 0.8, the hook 0.6. It has 63 rules, tuned against real pages, and its HTML, CSS and image work rests on crates such as `html5ever`, `cssparser`, `selectors` and `image`, so "few dependencies" is not a promise this engine can make. Bonsai starts with no scripts to port and no recorded behaviour to hold itself to. Mitigation: the roadmap builds it in slices that are each useful alone, in this order: the guard; the text rules; the catalog; the static engine; the rendered engine; mock measurement. Impeccable's Apache-2.0 source can be adapted with notices. Revisit by depending on Impeccable's crates the first time a slice has to be re-planned for its size.
 - **Guarantee 1 is two layers, and neither is complete.** A command string cannot always say what it deletes: `rm -rf "$DIR"`, `find . -delete` and a project's own clean-up script are beyond it. The guard covers a published list of forms and asks when it cannot tell; everything else rests on the skills asking first. Mitigation: the list and its expected answers are tests, the evals cover the skills, and Claude Code's own permission prompts remain. A missed form is treated as a defect of the first severity.
 - **A binary must reach every user, and the main branch is the release channel.** This is the class of failure that fills Impeccable's tracker. Mitigation: the single-commit rule, the required and scheduled checks, the explicit install step, and skills that carry on without the engine.
 - **A program that is downloaded and then runs on every edit is a target.** Mitigation: it is built only by the repository's own CI from pinned actions, verified by a checksum that lives in the plugin, audited by `cargo-deny` and CodeQL, and it has no network client. The security policy treats the release pipeline as the thing to protect.
 - **Two toolchains for contributors:** Markdown skills with shell tests, and Rust. Mitigation: they live in separate directories with separate checks.
-- **The catalog has to be made, and nobody else's picks improve it.** The quality of the first directions is unknown, and curation is design work, not engineering. Mitigation: the catalog ships small and grows by release. If it stays weak, the start of a new design will be Bonsai's poorest moment against Impeccable.
+- **The catalog has to be made, and nobody else's picks improve it.** The quality of the first directions is unknown, and curation is design work, not engineering. Mitigation: the catalog ships small and grows by release, and the opt-in service planned after `v1.0.0` is what would let it learn. If it stays weak, the start of a new design will be Bonsai's poorest moment against Impeccable.
+- **Mock measurement sits at the end of a chain.** It needs the rendered engine, Chrome, and a mock that comes from tools Bonsai does not control. Mitigation: it accepts any image file, and a page the agent writes and the engine photographs needs nothing else.
 - **The guard runs before every shell command, in every session.** Mitigation: it reads the repository only after a listed form matches, it has a latency budget that a test holds, and the user can turn it off.
-- **Thirty-four skill descriptions sit in every session's listing,** some under names Claude Code's bundled commands also use. The listing's budget is shared with every other plugin, and Claude Code drops the least-used descriptions first. Mitigation: the budgets above, and each description says what the skill adds over its bundled namesake.
+- **Thirty-four skill descriptions sit in every session's listing,** and ten of them carry garden words a new user has to learn. The listing's budget is shared with every other plugin, and Claude Code drops the least-used descriptions first. Mitigation: the budgets above; the ten follow one rule; and `/bonsai` lists them all.
 - **Evals cannot see the guard and grade one exchange at a time.** They can be seeded with earlier turns, but the quality of a long questioning stays a reviewer's judgment. Process guidance that asks too much is a pain the research recorded, so this is where a regression is likeliest.
-- **Apple-silicon Macs and Linux only,** and rendered-page checks need Chrome. Mitigation: none before `v1.0.0`; the other targets are on the later roadmap.
+- **Apple-silicon Macs and Linux only,** and rendered-page checks and mock measurement need Chrome. Mitigation: none before `v1.0.0`; the other targets are on the later roadmap.
 - **`v1.0.0` runs in one vendor's product,** and its releases are served from GitHub. The first is the owner's constraint. Mitigation: the Agent Skills format is shared, the text avoids tool names, the engine is not tied to any harness, and the launcher's download address can be overridden.
 
 ## Review Notes
@@ -193,9 +203,9 @@ The second pass read this record after the owner chose a layered catalog and an 
 - **The standing rules and the guard were off until something happened to fetch the engine.** The launcher now prints the standing rules itself, the session-start text says when the engine is missing, and `setup` installs it as a visible step.
 - **Guarantee 1 said "never" on the strength of reading a command string.** It is now two stated layers, with "work" defined, a published list of forms, `deny` for subagents and `ask` when the guard cannot tell.
 - **Nothing enforced the release order, because the main branch is what users install.** The pin, checksums and version now change in one commit, behind a required check that also runs on a schedule.
-- **The engine's size was understated, and one item depended on something placed later.** The record now gives Impeccable's sizes for the same parts, its rule count and its real dependencies. Measuring a build against a mock moved to later, because Impeccable's mocks come from image generation.
+- **The engine's size was understated, and one item depended on something placed later.** The record now gives Impeccable's sizes for the same parts, its rule count and its real dependencies. Measuring a build against a mock moved to later, because the draft named no source for the mock.
 - **A hook could block or loop a session in ways `onFailure` does not cover.** Each hook now has a timeout, the launcher maps failures to success in hook mode, and the pass at stop reports once.
-- **The layers were only labels, and several skills overlapped.** Layer and call declarations are now tested; `code-review`, `audit`, `security-audit` and `simplify` are told apart; `finish` replaces `pull-request` and owns merging and discarding; `research` and `dependencies` were added; the health check went into `setup`.
+- **The layers were only labels, and several skills overlapped.** Layer and call declarations are now tested; `inspect`, `audit`, `security-audit` and `prune` are told apart; `finish` replaces `pull-request` and owns merging and discarding; `research` and `dependencies` were added; the health check went into `setup`.
 - **The engine held small tools that were each a line of git.** They went back into the skills.
 - **The launcher was to be found on the `PATH`,** where another program could answer. It is now called by its path.
 - **Guarantee 4's test was not well formed,** since the download lives in the launcher. The engine now has no network client at all, and the launcher's one request is tested.
@@ -204,5 +214,7 @@ The second pass read this record after the owner chose a layered catalog and an 
 - **Several things were decided without the owner.** They are listed for Gate 1 in the product specification.
 
 The pass tested and the decision held on: one short process per call, with no daemon; a session-start hook with no matcher running after compaction; `ask` overriding allow rules; rejecting binaries committed to the repository; and the counts of skills, commands and issues.
+
+After the second pass the owner made three more choices, which no fresh agent has challenged: the catalog service and its telemetry come after `v1.0.0`; mock measurement returns to `v1.0.0`, now with four named sources for the mock; and the skills take the names above. The author re-read the record against the pass's questions for these three. The first changes nothing at `v1.0.0`. The third changes no mechanism. The second adds the last engine slice and one dependency chain, which the trade-offs now state.
 
 Neither pass, nor the author, ran anything in a live session. "What must be proven first" lists what that leaves open.

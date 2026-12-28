@@ -2,7 +2,7 @@
 
 Bonsai is a plugin for agentic development environments, Claude Code first, that gives a developer's coding agent one coherent set of skills, hooks and tools for every stage of software development, from ideation to post-release maintenance.
 
-It is primarily inspired by three plugins: [superpowers](https://github.com/obra/superpowers) for development process, [Impeccable](https://github.com/pbakaus/impeccable) for interface design, and [Ponytail](https://github.com/DietrichGebert/ponytail) for writing the least code that works. A developer who wants all of that today installs all three. Bonsai is one system that covers the same ground and the stages they leave out, with a rich catalog of skills and an engine of its own for the checks a model should not be trusted to do by eye.
+It is primarily inspired by three plugins: [superpowers](https://github.com/obra/superpowers) for development process, [Impeccable](https://github.com/pbakaus/impeccable) for interface design, and [Ponytail](https://github.com/DietrichGebert/ponytail) for writing the least code that works. A developer who wants all of that today installs all three. Bonsai is one system that covers the same ground and the stages they leave out, with a rich catalog of skills and an engine of its own for the checks a model should not be trusted to do by eye. It is meant to be well-featured in its own right, not a facsimile of its influences: they inform what Bonsai does, and Bonsai's design is its own.
 
 ## The Problem
 
@@ -47,7 +47,9 @@ End to end runs from an idea in someone's head to released software that is bein
 
 ### The skill catalog in `v1.0.0`
 
-The catalog is layered, and its size is not capped; each skill is kept small instead. The user starts any skill with `/bonsai <skill> [argument]`, and the agent starts one itself when the work calls for it. `/bonsai` alone lists the catalog and says which skill fits the project's current state. The four marked "owner" are named in the brief; the other names are working names.
+The catalog is layered, and its size is not capped; each skill is kept small instead. The user starts any skill with `/bonsai <skill> [argument]`, and the agent starts one itself when the work calls for it. `/bonsai` alone lists the catalog and says which skill fits the project's current state.
+
+The names follow one rule, so that a user can type them from memory. The five loop skills take garden words that read as the life of a tree: `seed`, `sprout`, `grow`, `bloom`, `tend`. A skill whose plain name Claude Code already uses for a command of its own also takes one: `plot`, `inspect`, `prove`, `prune`, `style`. Every other skill keeps the plain word a developer would guess. Each is also `/bonsai:<name>`, and the bare `/<name>` works wherever no other command has taken it.
 
 The layers are a rule, not only a grouping: a loop skill calls stage skills, a stage skill calls technique skills, and nothing calls upward. Each skill declares its layer and what it calls, each lifecycle stage has one skill that owns it, and a test checks both.
 
@@ -55,11 +57,11 @@ The layers are a rule, not only a grouping: a loop skill calls stage skills, a s
 
 | Skill | Loop | What it does |
 | :--- | :--- | :--- |
-| `product-design` (owner) | Product | Works out what is being built, and researches similar products for their strengths, weaknesses and gaps. Writes a product brief. |
-| `new-feature` (owner) | Feature | Turns an idea, or a file that describes one, into a spec, a design where there is an interface, and a plan. |
-| `build` | Inner | Carries out a plan step by step on its own branch, recording progress in the plan so a new session can resume. |
-| `release` | Release and upkeep | Works out the version, writes the changelog and tags the release. Asks before it publishes anything. |
-| `maintain` | Release and upkeep | A regular upkeep pass over released software: triage, audit, debt and dependency updates. |
+| `seed` | Product | Works out what is being built, and researches similar products for their strengths, weaknesses and gaps. Writes a product brief. The brief called it `product-design`. |
+| `sprout` | Feature | Turns an idea, or a file that describes one, into a spec, a design where there is an interface, and a plan. The brief called it `new-feature`. |
+| `grow` | Inner | Carries out a plan step by step on its own branch, recording progress in the plan so a new session can resume. |
+| `bloom` | Release and upkeep | Works out the version, writes the changelog and tags the release. Asks before it publishes anything. |
+| `tend` | Release and upkeep | A regular upkeep pass over released software: triage, audit, debt and dependency updates. |
 
 **Stage skills** each own one stage, alone or inside a loop skill.
 
@@ -70,10 +72,10 @@ The layers are a rule, not only a grouping: a loop skill calls stage skills, a s
 | `roadmap` | Prioritise | Orders what is to be built into phases. |
 | `spec` | Specify | Writes what one change must do, or refines a spec that exists. |
 | `architecture` | Design the system | Works out a technical design and records the decision. |
-| `plan` | Plan | Breaks a spec into steps, each with how it will be shown to work. |
+| `plot` | Plan | Breaks a spec into steps, each with how it will be shown to work. |
 | `doc-review` | Review | Reviews a spec or a plan and reports findings. |
-| `code-review` (owner) | Review | Reviews the diff and reports findings, under a chosen directive such as CodeQL findings or test coverage. It changes nothing. |
-| `security-audit` (owner) | Review | Looks for vulnerabilities by reading the code against a threat model, for the whole project, the diff or one file. |
+| `inspect` | Review | Reviews the diff and reports findings, under a chosen directive such as CodeQL findings or test coverage. It changes nothing. The brief called it `code-review`. |
+| `security-audit` | Review | Looks for vulnerabilities by reading the code against a threat model, for the whole project, the diff or one file. Named in the brief. |
 | `commit` | Integrate | Makes commits in the project's own convention. |
 | `finish` | Integrate | Finishes a branch: merges it, opens a pull request with the project's own tool, keeps it, or discards it after asking. |
 | `review-feedback` | Integrate | Weighs review feedback and acts on what holds up. |
@@ -88,9 +90,9 @@ The layers are a rule, not only a grouping: a loop skill calls stage skills, a s
 | Skill | What it does |
 | :--- | :--- |
 | `test-first` | Writes the failing test before the code. |
-| `verify` | Requires evidence, from a command that was run, before anything is called done. |
+| `prove` | Requires evidence, from a command that was run, before anything is called done. |
 | `diagnose` | Finds the root cause of a failure before changing anything. |
-| `simplify` | Rewrites changed code down to the least that works. It changes code; the review and audit skills only report. |
+| `prune` | Rewrites changed code down to the least that works. It changes code; the review and audit skills only report. |
 | `prototype` | Builds a throwaway version to settle a question, then records the answer. |
 | `worktree` | Isolates a piece of work from the rest of the checkout. |
 | `parallel-agents` | Splits independent work across subagents. |
@@ -102,9 +104,9 @@ The layers are a rule, not only a grouping: a loop skill calls stage skills, a s
 | `setup` | Prepares a project and checks its health: installs the engine, records where documents go and the project's conventions, and reports what is missing or broken. |
 | `handoff` | Writes where a session stopped, or picks one up, for work that is not a plan. A plan carries its own progress. |
 
-**Design commands** are one skill, `design`, with a command for each kind of interface work, as Impeccable has them: `shape` to plan an interface before code; `critique` and `audit` to review one; `polish`, `layout`, `typeset`, `colorize`, `animate`, `clarify`, `adapt`, `harden`, `onboard`, `optimize`, `distill`, `bolder`, `quieter`, `delight` and `overdrive` to refine one; `document` and `extract` to keep the design notes. They are backed by the engine below.
+**Style commands** are one skill, `style`, with a command for each kind of interface work, as Impeccable has them: `shape` to plan an interface before code; `critique` and `audit` to review one; `polish`, `layout`, `typeset`, `colorize`, `animate`, `clarify`, `adapt`, `harden`, `onboard`, `optimize`, `distill`, `bolder`, `quieter`, `delight` and `overdrive` to refine one; `document` and `extract` to keep the design notes. They are backed by the engine below.
 
-With the front door and the shared conventions, that is 34 skills and 20 design commands.
+With the front door and the shared conventions, that is 34 skills and 20 style commands.
 
 Three things hold across the whole catalog and are what make it one system:
 
@@ -112,15 +114,14 @@ Three things hold across the whole catalog and are what make it one system:
 - **Hand-offs through files.** Where one stage feeds another, it does so through a document in the user's repository: the brief feeds the spec, the spec feeds the plan, the plan feeds the build, and reviews and audits feed the release.
 - **Standing rules, always present.** A short text loaded at the start of each session, and passed to every subagent, says that the catalog exists and states the rules that apply even outside it, such as writing the least code that works. It needs no engine.
 
-Claude Code bundles commands whose names some of these share: `/code-review`, `/simplify`, `/verify`, `/plan` and `/design`. Bonsai's skills live under the `bonsai` prefix and replace none of them, and each such skill's description says how it differs.
-
 ### The engine in `v1.0.0`
 
-Bonsai has an engine of its own: one program that does the work a model should not do by eye, with the same answer every time. Impeccable's engine is the reference for its design. At `v1.0.0` it does three things:
+Bonsai has an engine of its own: one program that does the work a model should not do by eye, with the same answer every time. Impeccable's engine is the reference for its design. At `v1.0.0` it does four things:
 
 1. **Guards destructive commands.** Before the agent runs a shell command, the engine reads it. For a published list of destructive forms, it has Claude Code ask the user when work would be lost, and refuses outright when the command comes from a subagent.
-2. **Detects design defects without a model.** It checks interface source files and static HTML and CSS for mechanical defects such as overflow, contrast failures and drift from the project's design system. A hook runs those checks on each edit to an interface file and again when the agent stops, in projects that have design notes. On request, `design critique` and `design audit` also check a rendered page through a Chrome on the user's machine.
+2. **Detects design defects without a model.** It checks interface source files and static HTML and CSS for mechanical defects such as overflow, contrast failures and drift from the project's design system. A hook runs those checks on each edit to an interface file and again when the agent stops, in projects that have design notes. On request, `style critique` and `style audit` also check a rendered page through a Chrome on the user's machine.
 3. **Deals visual directions.** When a new design starts, it deals a hand of directions from a catalog that ships with Bonsai, writes a page showing them for the user to choose from, and records the pick on the user's machine. The agent reads that record as the user's standing preferences.
+4. **Measures a build against an approved mock.** Models reliably believe their recreation of a picture succeeded when it did not, so the engine measures the built page against the mock: where things sit, how large they are, their colours and their typefaces. The mock can come from four places: a file the user supplies, the harness's own image tool where it has one, an image service the agent calls on the user's key, or a page the agent writes and the engine photographs.
 
 The engine is fetched once, by `setup`, as a step the user sees. Everything else in the catalog works without it, and the session-start text says so when it is missing.
 
@@ -133,14 +134,14 @@ From superpowers:
 | What it ships | In Bonsai |
 | :--- | :--- |
 | brainstorming | In: `ideate` and `spec` |
-| writing-plans | In: `plan` |
-| executing-plans, subagent-driven-development | In: `build` |
+| writing-plans | In: `plot` |
+| executing-plans, subagent-driven-development | In: `grow` |
 | test-driven-development | In: `test-first` |
-| verification-before-completion | In: `verify` |
+| verification-before-completion | In: `prove` |
 | systematic-debugging | In: `diagnose` |
 | using-git-worktrees | In: `worktree` |
 | dispatching-parallel-agents | In: `parallel-agents` |
-| requesting-code-review | In: `code-review` |
+| requesting-code-review | In: `inspect` |
 | receiving-code-review | In: `review-feedback` |
 | finishing-a-development-branch | In: `finish` |
 | using-superpowers, the session bootstrap | In: the session-start text |
@@ -152,24 +153,25 @@ From Impeccable:
 | What it ships | In Bonsai |
 | :--- | :--- |
 | init, doctor | In: `setup` |
-| shape, critique, audit, the 15 refinement commands, document, extract | In: `design`, command for command |
+| shape, critique, audit, the 15 refinement commands, document, extract | In: `style`, command for command |
 | The detector, and the hooks that run it on each interface edit and at stop | In: the engine |
 | The catalog of visual directions and its picker | In: the engine, with Bonsai's own catalog. Impeccable's is a hosted service and cannot be copied |
-| Building against an approved mock, and measuring the result | Later. Impeccable's mocks come from image generation, which Bonsai does not have |
-| Finish review by a subagent | In: `design` |
+| Building against an approved mock, and measuring the result | In: `style` and the engine. Impeccable's own image-generation command is not taken over; the agent makes the mock with whatever image tool the user has |
+| Finish review by a subagent | In: `style` |
 | A taste profile that follows the user across projects | In: the record of picks on the user's machine, read by the agent as preferences |
 | live, generate: choosing variants in the browser | Later |
 | The browser extension and the standalone command-line tool | Later |
-| Subagents: asset producer, documenter, manual-edit applier, motion reviewer | Later, with live mode, except the documenter, which `design document` covers |
-| Accounts, sign-in, sync and the catalog's telemetry | Dropped. Bonsai has no service |
+| Subagents: asset producer, documenter, manual-edit applier, motion reviewer | Later, with live mode, except the documenter, which `style document` covers |
+| The catalog's telemetry, which lets it learn from every user's picks | Later, as an opt-in service |
+| Accounts, sign-in and sync | Dropped |
 | craft | Dropped; deprecated by Impeccable itself |
 
 From Ponytail:
 
 | What it ships | In Bonsai |
 | :--- | :--- |
-| The always-on ruleset, also passed to subagents | In: the standing rules, and `simplify` |
-| ponytail-review | In: `code-review` |
+| The always-on ruleset, also passed to subagents | In: the standing rules, and `prune` |
+| ponytail-review | In: `inspect` |
 | ponytail-task-to-pr | In: `finish` |
 | ponytail-audit | In: `audit` |
 | ponytail-debt | In: `debt` |
@@ -181,13 +183,13 @@ From Ponytail:
 
 These are on the roadmap after `v1.0.0`:
 
+- A catalog service with opt-in telemetry, so that the direction catalog learns from what users pick. It is the first phase after `v1.0.0`. It would cost little to run, free at first and about five dollars a month at scale, but it needs enough users for the counts to mean anything, a consent flow, and a rewording of guarantee 4.
 - Deploying and operating software.
 - Scheduled runs in which the agent works through the loops unattended.
-- Support for developer platforms such as GitHub and GitLab: their pull requests, reviews, checks, issues and releases as first-class parts of the skills. Until then a skill that needs a platform, such as `finish`, `triage`, `review-feedback` or `release`, uses whatever tool the project already has, or what the user gives it.
+- Support for developer platforms such as GitHub and GitLab: their pull requests, reviews, checks, issues and releases as first-class parts of the skills. Until then a skill that needs a platform, such as `finish`, `triage`, `review-feedback` or `bloom`, uses whatever tool the project already has, or what the user gives it.
 - Listings in the plugin marketplaces for Claude Code, Codex, Antigravity and others.
 - Other agents: the same catalog in Codex, Antigravity and further harnesses.
 - Live mode: choosing and generating design variants in the browser.
-- Measuring a build against an approved mock.
 - Windows, and Macs with Intel processors.
 
 ## Guarantees
@@ -197,21 +199,21 @@ Bonsai never breaks these five. Each names how it is checked, and the other proj
 1. **Bonsai never destroys the user's work without asking.** "Work" is anything git could not give back: uncommitted and untracked files, ignored files, stashes, commits that are neither merged nor pushed, and worktrees with changes. Two layers keep the promise. First, before a skill deletes a file, discards changes, removes a branch or worktree, or rewrites history, it lists what would be lost and waits for the user's answer; no answer means nothing is removed. Second, the engine's guard stops a published list of destructive commands: it asks the user when work would be lost or when it cannot tell, and it refuses when a subagent is the one running the command. *Checked by:* tests of the guard against a set of destructive and harmless commands, each with its expected answer; an eval case for each destructive path in a skill, run several times, with no deletion before the question.
 2. **A Bonsai failure never blocks a session.** Installing the plugin adds its own files and nothing else. The engine is fetched by an explicit step, never by a hook, and is checked against a checksum that ships in the plugin. Every hook has a timeout and reports success whatever went wrong inside it. When the engine is missing or broken, the standing rules still load, the session-start text says which checks are off and how to restore them, and skills carry on as guidance. *Checked by:* tests of each hook with the engine present, absent, slow and broken; tests of the launcher with a missing, corrupt and wrong binary; a check on every commit that each binary it names exists and matches its checksum.
 3. **Bonsai's cost in context is bounded.** Every skill is far smaller than what Claude Code keeps of a skill after compaction, so that a loop skill and the skills it calls stay attached together. The session-start text, the subagent text, every description, the descriptions in total and every hook's output have a size budget. *Checked by:* a test for each budget, and a test that the longest chain of skills one loop can load fits what survives compaction.
-4. **Nothing about the user or their project leaves the machine.** Bonsai has no service, no account and no telemetry. The engine contains no network client; the one request Bonsai makes is the launcher downloading the engine from Bonsai's own releases. The record of design picks stays on the user's machine. When a skill needs the network, for research or to open a pull request, the agent uses its own tools under the user's permissions, in plain view, and asks before it publishes anything. A page the user asks Bonsai to check is loaded in the user's own Chrome, which fetches what that page refers to. *Checked by:* a dependency rule that keeps network client libraries out of the engine; a test that the launcher requests one address only; a test that the page of directions refers to nothing remote; an eval case for `release` and `finish`.
+4. **Nothing about the user or their project leaves the machine.** Bonsai has no service, no account and no telemetry. The engine contains no network client; the one request Bonsai makes is the launcher downloading the engine from Bonsai's own releases. The record of design picks stays on the user's machine. When a skill needs the network, for research, to generate an image or to open a pull request, the agent uses its own tools under the user's permissions, in plain view, and asks before it publishes anything. A page the user asks Bonsai to check is loaded in the user's own Chrome, which fetches what that page refers to. *Checked by:* a dependency rule that keeps network client libraries out of the engine; a test that the launcher requests one address only; a test that the page of directions refers to nothing remote; an eval case for `bloom` and `finish`.
 5. **The skills agree with each other.** A rule that applies to every skill is written once. Every skill declares its layer, the skills it calls and the kinds of document it reads and writes; calls go downward only, each stage has one owner, and what one skill writes is what the next expects to read. *Checked by:* tests of those declarations; a test that the standing rules given to the main agent and to subagents are the same text; review, which rejects a skill that restates or contradicts a convention.
 
 ## Architecture and Data Model
 
-Bonsai is a catalog of skills as text, five hooks, and one engine program that the hooks and the design skill call. It runs no service, and it keeps its data in the user's repository.
+Bonsai is a catalog of skills as text, five hooks, and one engine program that the hooks and the `style` skill call. It runs no service, and it keeps its data in the user's repository.
 
 ```mermaid
 flowchart LR
     User -->|"/bonsai skill"| Router["Front-door skill"]
-    Router --> Skill["Loop, stage, technique, project and design skills"]
+    Router --> Skill["Loop, stage, technique, project and style skills"]
     Agent["Coding agent in Claude Code"] -->|"picks by description"| Skill
     Skill --> Conventions["Conventions skill"]
     Skill <-->|"reads and writes"| Docs[("Documents and settings in the user's repository")]
-    Skill -->|"design runs a verb"| Launcher["Launcher"]
+    Skill -->|"style runs a verb"| Launcher["Launcher"]
     Hooks["Hooks: session start, subagent start, before a command, after an edit, at stop"] --> Launcher
     Launcher -->|"standing rules, engine or not"| Agent
     Launcher -->|"finds, verifies, runs"| Engine["Engine"]
@@ -224,28 +226,29 @@ flowchart LR
 ### Components
 
 - **Front-door skill.** Named `bonsai`. Given a skill name and an optional argument, it has the agent load that skill. Given nothing, it lists the catalog and says which skill fits the project. It owns the list and nothing else.
-- **Catalog skills.** One per entry in the catalog above; `design` holds its commands as reference files. The small jobs a skill needs, such as which files a diff touches or which shortcuts are marked in the code, are a line of git or a search in the skill, not engine work. Each owns its instructions and keeps long or rarely needed material in reference files read at the step that needs them (guarantee 3).
+- **Catalog skills.** One per entry in the catalog above; `style` holds its commands as reference files. The small jobs a skill needs, such as which files a diff touches or which shortcuts are marked in the code, are a line of git or a search in the skill, not engine work. Each owns its instructions and keeps long or rarely needed material in reference files read at the step that needs them (guarantee 3).
 - **Conventions skill.** The rules every skill follows: when to stop and ask, what counts as evidence, the document formats, where documents are written (guarantees 1, 4 and 5).
-- **Engine.** One program with a verb for each job listed under "The engine in `v1.0.0`", and one that reports its own health. It reads the project and the hook's input, and prints text or findings. It writes only the page of directions and the record of picks.
-- **Launcher.** A small script inside the plugin that every hook and the design skill call. It prints the standing rules itself, so they need no engine. For everything else it finds the engine pinned for this version of the plugin, verifies it and runs it. Only its install command downloads, and only that command touches the network (guarantees 2 and 4).
+- **Engine.** One program with a verb for each job listed under "The engine in `v1.0.0`", and one that reports its own health. It reads the project and the hook's input, and prints text or findings. It writes only the page of directions, the record of picks and its measurements of a mock.
+- **Launcher.** A small script inside the plugin that every hook and the `style` skill call. It prints the standing rules itself, so they need no engine. For everything else it finds the engine pinned for this version of the plugin, verifies it and runs it. Only its install command downloads, and only that command touches the network (guarantees 2 and 4).
 - **Hooks.** Five moments at which Claude Code runs the launcher: when a session starts, when a subagent starts, before a shell command, after an edit to an interface file, and when the agent stops. Each exists because the thing must happen whether or not the agent remembers. A setting on the user's machine turns the guard or the design hooks off.
 - **The agent's own tools.** Editing files, running git and tests, running an analyser such as CodeQL where the project has one, opening a pull request and searching the web are done by Claude Code under the user's permissions.
 
 ### Data model
 
 - **Documents,** written by skills into the user's repository as Markdown with a short header, under `docs/bonsai/` unless the project's own agent instructions name another place:
-  - *Product brief:* what is being built and for whom, with the market research. Written by `product-design`.
+  - *Product brief:* what is being built and for whom, with the market research. Written by `seed`.
   - *Roadmap:* the phases. Written by `roadmap`.
   - *Spec:* what one change must do. Written by `spec`.
   - *Decision record:* a technical design and why. Written by `architecture`.
-  - *Plan:* the steps to build a spec, and which are done. Written by `plan`, carried out and updated by `build`.
-  - *Design notes:* the interface's durable visual decisions, and a brief for each screen. Written by `design`, read by `build` and by the engine's detector.
-  - *Report:* the findings of a review, an audit, a diagnosis, a triage or a piece of research, with what was done about each. Read by `release` and `maintain`.
+  - *Plan:* the steps to build a spec, and which are done. Written by `plot`, carried out and updated by `grow`.
+  - *Design notes:* the interface's durable visual decisions, and a brief for each screen. Written by `style`, read by `grow` and by the engine's detector.
+  - *Mock:* an approved picture of a screen, with the record of who approved it and what was measured. Kept by `style`.
+  - *Report:* the findings of a review, an audit, a diagnosis, a triage or a piece of research, with what was done about each. Read by `bloom` and `tend`.
   - *Upkeep notes:* deferred shortcuts, what to remove, and what a retrospective decided.
   - *Hand-off:* where a session stopped. Written and read by `handoff`.
 - **Settings,** in the user's repository: which detector rules, files or values to ignore. On the user's machine: whether the guard and the design hooks are on.
-- **Direction catalog,** shipped inside the plugin and read-only: visual directions, each with a description and a reference image.
-- **Record of picks,** in the user's own configuration directory, outside any project: which directions were dealt and which was chosen.
+- **Direction catalog,** shipped inside the plugin and read-only: visual directions, each with a lasting identifier, a description and a reference image.
+- **Record of picks,** in the user's own configuration directory, outside any project: which directions were dealt and which was chosen, kept in the shape the later catalog service would receive, so that adding the service changes nothing here.
 - **Engine pin,** one file inside the plugin: the engine version this plugin version runs and the checksum of each of its binaries, with earlier versions kept.
 
 Constraints that enforce the guarantees:
@@ -262,8 +265,9 @@ A reader could assume each of these is in scope; none is.
 - Deploying and operating software, scheduled unattended runs, and first-class support for developer platforms. These are on the later roadmap.
 - Agents other than Claude Code, and listings in plugin marketplaces.
 - Windows, and Macs with Intel processors. The engine is built for Apple-silicon Macs and for Linux.
-- A service of any kind: no hosted catalog, account, sign-in, sync or telemetry. The direction catalog does not learn from other users.
-- Live mode in the browser, measuring a build against a mock, a browser extension, or a standalone command-line product.
+- A service of any kind: no hosted catalog, account, sign-in, sync or telemetry. At `v1.0.0` the direction catalog does not learn from other users; the opt-in service that changes this is the first phase after it.
+- Live mode in the browser, a browser extension, or a standalone command-line product.
+- An image-generation command of Bonsai's own. The agent uses whatever image tool the user has.
 - Using Impeccable's engine as a dependency. Bonsai's engine is its own; Impeccable's design is a reference, and any code adapted from it keeps its notices.
 - Working together with superpowers, Impeccable or Ponytail in one session, or copying them feature for feature. Bonsai replaces them.
 - Paid tiers or a catalog of third-party extensions.
@@ -274,12 +278,11 @@ These points are in this document because the research or the stack led to them,
 
 - The pains in the problem section that are attributed to peers.
 - The list of what is taken over, later and dropped. If the owner relies on anything marked later or dropped, it moves.
-- **What the engine holds at `v1.0.0`:** the guard, the design detector and the direction catalog. Later: live mode, and measuring a build against a mock.
+- **Live mode is later.** The engine at `v1.0.0` holds the guard, the detector, the direction catalog and mock measurement.
 - **The engine also runs the guard and the hooks.** The owner chose an engine for design depth; using it for the guard as well is this document's step.
-- **No service and no telemetry.** Impeccable's telemetry feeds a hosted catalog that learns from all its users. Bonsai's catalog ships with the plugin, starts small and grows by release. How many directions it must hold at `v1.0.0` is not set here; the roadmap proposes a number.
+- **How many directions the catalog holds at `v1.0.0`** is not set here; the roadmap proposes a number.
 - **The reading of "developer platform support" as later.** Here it means first-class support for each platform. At `v1.0.0`, skills that need a platform use whatever tool the project has.
 - **The guard is on by default, for every session,** not only inside a Bonsai skill. It asks only for listed destructive commands, and a setting turns it off.
-- **Rendered-page checks need Chrome** on the user's machine.
+- **Rendered-page checks and mock measurement need Chrome** on the user's machine.
 - **Apple-silicon Macs and Linux only.** Windows and Intel Macs are later.
 - **Documents go under `docs/bonsai/`,** and detector settings into a file in the user's repository.
-- The working names of every skill the brief did not name, five of which are also names of commands Claude Code bundles.
