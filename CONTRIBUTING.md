@@ -182,6 +182,35 @@ From `v1.0.0`, within each major version:
 
 A change that breaks any of these waits for the next major version and is marked with `!` in its pull request title.
 
+### Releasing the engine
+
+`plugin/engine-pin` holds the version the launcher expects on its first line. Below it is one line for each published binary, `<version> <asset> <sha256>`, and the lines of earlier versions stay.
+
+The owner pushes the tag and publishes. A published binary is never replaced: a mistake is fixed by releasing the next version.
+
+**The first engine, `0.1.0`.** The pin already names `0.1.0`, with no checksum, so no engine can be installed until the last step.
+
+1. Once the `v0.1.0` epic is on `main`, tag its merge commit and push the tag: `git tag engine-v0.1.0 <commit>`, then `git push origin engine-v0.1.0`.
+2. The `Release engine` workflow checks the tag against the workspace's version, builds and runs the three binaries, and puts them in a draft release with their checksum lines in its notes.
+3. Check the draft as described below, and publish it.
+4. A task pull request adds the three checksum lines to `plugin/engine-pin`. It targets the branch of the epic in progress, so `main` gets them when that epic merges.
+
+**A later version.** The checksums exist only after a build, and the pin, the checksums and the plugin's version reach an epic's branch in one commit. So the build is made from the release's own task branch, and the squash merge makes its commits one. It is the last task of its epic that touches the engine, because a later change to the engine would not be in the published binary.
+
+1. Cut `release/<issue-number>-engine-v<version>` from the epic's branch. In its first commit, raise the version in `Cargo.toml`, `Cargo.lock`, `plugin/.claude-plugin/plugin.json` and the first line of `plugin/engine-pin`, and open the pull request. **This is the commit that is tagged and built.**
+2. When its CI is green, the owner tags that commit `engine-v<version>` and pushes the tag.
+3. The workflow builds the draft; the owner checks it as described below, and publishes it.
+4. A second commit on the same branch adds the three checksum lines. The `Plugin` check then downloads each binary and verifies it.
+5. The pull request is squash-merged. **That squash commit moves the pin,** with the checksums and the plugin's version. Do not merge the pull request before step 4. The tagged commit stays reachable through its tag, and is not in the history of `main`.
+
+**Before publishing,** check that:
+
+- the workflow's run for the tag is green, and the tag names the commit you meant;
+- the draft holds exactly `bonsai-macos-aarch64`, `bonsai-linux-x86_64` and `bonsai-linux-aarch64`;
+- `gh release download engine-v<version> --dir <empty folder>`, then `shasum -a 256 <empty folder>/*`, gives the checksums in the draft's notes and in the run's summary.
+
+The workflow refuses to touch a release that exists. To build a tag again before it is published, delete the draft and re-run the workflow.
+
 ---
 
 ## 7. Development Setup
@@ -199,6 +228,7 @@ brew install cargo-nextest cargo-deny shellcheck biome markdownlint-cli2
 | `make lint` | Runs CI's formatting, lint, plugin and dependency checks |
 | `make test` | Runs the plugin's shell tests, the engine's tests and the doc tests |
 | `make build` | Builds the engine for release |
+| `make verify-pin` | Downloads every engine binary `plugin/engine-pin` names and verifies its checksum; `make lint` runs it too |
 
 `make dev` sets `BONSAI_ENGINE`, which `.env.example` documents.
 
