@@ -1,8 +1,8 @@
 #!/bin/sh
-# Tests plugin/launcher in a copy of the plugin, run by the shell that TEST_SHELL names.
+# Tests plugin/launcher in a copy of the plugin, under the shell that runs this test.
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-shell=${TEST_SHELL:-sh}
+shell=$(ps -p $$ -o comm=)
 # The space in the path is deliberate: a user's plugin folder may have one.
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bonsai test.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
