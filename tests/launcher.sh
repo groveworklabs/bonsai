@@ -22,7 +22,10 @@ export XDG_CACHE_HOME
 
 plugin="$tmp/plugin"
 mkdir "$plugin"
-cp "$root/plugin/launcher" "$root/plugin/standing-rules.md" "$root/plugin/engine-pin" "$plugin/"
+cp "$root/plugin/launcher" "$root/plugin/standing-rules.md" "$plugin/"
+# Not the version that ships, so that a launcher which never reads the pin fails. It holds no checksum, whatever the
+# pin that ships holds.
+echo 7.8.9 >"$plugin/engine-pin"
 
 failures=0
 fail() {
@@ -93,8 +96,6 @@ escaped=$(printf '%s\n' "$subagent_rules" | sed -e 's/^{"hookSpecificOutput":{"h
 
 check "missing engine" "$rules_and_line"
 
-# Not the version that ships, so that a launcher which never reads the pin fails.
-echo 7.8.9 >"$plugin/engine-pin"
 engine "$plugin/bonsai" <<'EOF'
 #!/bin/sh
 [ "$*" = health ] && echo "bonsai 7.8.9 macos-aarch64"
@@ -185,53 +186,71 @@ guard() {
 guard_input='{"tool_input":{"command":"echo \"\\t $HOME\" `x` %s"}}'
 newline='
 '
+# answering <file>: installs a stand-in engine that reports the right version, and whose guard is read from stdin.
+answering() {
+  # shellcheck disable=SC2016 # The stand-in's own text.
+  { printf '%s\n' '#!/bin/sh' '[ "$*" != health ] || { echo "bonsai 7.8.9 fixture"; exit; }'; cat; } | engine "$1"
+}
 
-engine "$BONSAI_ENGINE" <<'EOF'
-#!/bin/sh
+answering "$BONSAI_ENGINE" <<'EOF'
 [ "$*" = guard ] && cat
 EOF
 guard "right engine" "$guard_input$newline"
 
-engine "$BONSAI_ENGINE" <<'EOF'
-#!/bin/sh
+answering "$BONSAI_ENGINE" <<'EOF'
 cat >/dev/null
 EOF
 guard "right engine with no answer" ''
 guard "engine that waits for the end of its input" '' 5
 
-engine "$BONSAI_ENGINE" <<'EOF'
-#!/bin/sh
+answering "$BONSAI_ENGINE" <<'EOF'
 echo '{"answer":"too much"}'
 echo more
 EOF
 guard "engine that prints two lines" ''
 
+# Whatever a failed engine prints, and wherever it can write, is no answer.
+for code in 0 1; do
+  answering "$BONSAI_ENGINE" <<EOF
+echo '{"answer":"before a claim"}'
+echo succeeded
+echo
+echo
+for descriptor in 3 4 5 6; do
+  { eval "echo succeeded >&\$descriptor"; } 2>/dev/null
+done
+exit $code
+EOF
+  guard "engine that claims success and exits with $code" ''
+done
+answering "$BONSAI_ENGINE" <<'EOF'
+echo succeeded
+exit 1
+EOF
+guard "engine that only claims success" ''
+
 for code in 1 2 101; do
-  engine "$BONSAI_ENGINE" <<EOF
-#!/bin/sh
+  answering "$BONSAI_ENGINE" <<EOF
 echo '{"answer":"before a failure"}'
 echo broken >&2
 exit $code
 EOF
   guard "engine that answers and exits with $code" ''
-  engine "$BONSAI_ENGINE" <<EOF
-#!/bin/sh
+  answering "$BONSAI_ENGINE" <<EOF
 echo broken >&2
 exit $code
 EOF
   guard "engine that exits with $code" ''
 done
 
-engine "$BONSAI_ENGINE" <<'EOF'
-#!/bin/sh
+answering "$BONSAI_ENGINE" <<'EOF'
 echo '{"answer":"before a crash"}'
 kill -SEGV $$
 EOF
 guard "engine that crashes" ''
 
 # It answers at once, and then neither exits nor lets go of its output.
-engine "$BONSAI_ENGINE" <<EOF
-#!/bin/sh
+answering "$BONSAI_ENGINE" <<EOF
 trap '' TERM
 echo '{"answer":"before a hang"}'
 sleep 20 &
@@ -240,6 +259,24 @@ wait
 EOF
 guard "slow engine" ''
 kill -9 "$(cat "$tmp/child")"
+
+# Session start says that the guard is off with these, so it is: they are asked for their version and nothing else.
+named=$BONSAI_ENGINE
+for place in "$named" "$plugin/bonsai"; do
+  [ "$place" = "$named" ] || BONSAI_ENGINE=''
+  engine "$place" <<EOF
+#!/bin/sh
+[ "\$*" = health ] || : >"$tmp/mark"
+echo "bonsai 7.8.8 fixture"
+EOF
+  rm -f "$tmp/mark"
+  guard "engine of another version at $place" ''
+  [ ! -e "$tmp/mark" ] || fail "engine of another version at $place: its guard was run"
+  echo cat | answering "$place"
+  guard "right engine at $place" "$guard_input$newline"
+done
+rm "$plugin/bonsai"
+BONSAI_ENGINE=$named
 
 printf '\177ELF\000\001\002 truncated' | engine "$BONSAI_ENGINE"
 guard "corrupt engine" ''

@@ -131,6 +131,47 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
             git(folder, "stash -q");
         }
         "broken" => write(".git/HEAD", "nothing git knows\n"),
+        "long listing" => {
+            // Longer than the guard reads, with the file that matters at its end.
+            let blob = git(folder, "rev-parse HEAD:a.txt");
+            let entry = |name: &str| format!("100644 blob {}\t{name}\n", blob.trim());
+            let mut tree: String = (0..6_000)
+                .map(|number| entry(&format!("n{number:0>184}")))
+                .collect();
+            tree += &entry("scratch");
+            write("tree", &tree);
+            let mut mktree = Command::new("git");
+            mktree
+                .arg("mktree")
+                .current_dir(folder)
+                .stdin(fs::File::open(folder.join("tree")).unwrap());
+            let tree = super::run(isolated(&mut mktree), piped).stdout;
+            let tree = String::from_utf8(tree).unwrap();
+            let commit = git(
+                folder,
+                &format!("commit-tree -p HEAD -m many {}", tree.trim()),
+            );
+            git(folder, &format!("branch many {}", commit.trim()));
+            fs::remove_file(folder.join("tree")).unwrap();
+            write("scratch", "work\n");
+        }
+        "nested repository" => {
+            let nested = folder.join("subrepo");
+            fs::create_dir(&nested).unwrap();
+            git(&nested, "init -q -b trunk");
+            write("subrepo/main", "committed\n");
+            git(&nested, "add .");
+            git(&nested, "commit -q -m first");
+            write("subrepo/main", "work\n");
+        }
+        "excluded by a setting" => {
+            write(".git/excluded", "kept.txt\n");
+            git(folder, "config core.excludesFile .git/excluded");
+            write("kept.txt", "work\n");
+        }
+        "own filter" => {
+            git(folder, "config filter.own.clean cat");
+        }
         _ => panic!("the list names a state no test makes: {state}"),
     }
     inside
@@ -224,7 +265,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).enumerate().collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 407);
+    assert_eq!(rows.len(), 497);
     let wrong: Vec<String> = std::thread::scope(|scope| {
         let parts: Vec<_> = rows
             .chunks(rows.len().div_ceil(8))
@@ -435,21 +476,49 @@ fn a_missing_or_slow_git_is_asked_about_in_time() {
         let (decision, reason) = with_programs(listed).unwrap();
         assert_eq!(decision, "ask");
         assert!(reason.contains("did not answer in time"), "{reason}");
-        let child = fs::read_to_string(&child).unwrap();
-        let alive = || {
-            let mut ps = Command::new("/bin/ps");
-            ps.args(["-o", "stat=", "-p", child.trim()]);
-            let state = super::run(&mut ps, piped).stdout;
-            // One that nothing has waited for yet is dead too.
-            !state.is_empty() && !state.starts_with(b"Z")
-        };
-        let end = Instant::now() + Duration::from_secs(5);
-        while alive() {
-            assert!(Instant::now() < end, "git's child outlived the guard");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        assert_ends(&child);
     }
     assert_eq!(with_programs(&harmless), None, "slow git");
+}
+
+/// Waits for the process whose number a file holds to end.
+fn assert_ends(file: &Path) {
+    let process = fs::read_to_string(file).unwrap();
+    let alive = || {
+        let mut ps = Command::new("/bin/ps");
+        ps.args(["-o", "stat=", "-p", process.trim()]);
+        let state = super::run(&mut ps, piped).stdout;
+        // One that nothing has waited for yet is dead too.
+        !state.is_empty() && !state.starts_with(b"Z")
+    };
+    let end = Instant::now() + Duration::from_secs(5);
+    while alive() {
+        assert!(Instant::now() < end, "git's child outlived the guard");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_git_that_ends_its_output_and_stays_is_asked_about() {
+    let folder = Folder::new("stays");
+    let programs = Folder::new("staying");
+    let child = programs.0.join("child");
+    let stays = format!(
+        "exec >&-\n/bin/sleep 120 &\necho $! > '{}'\nwait\n",
+        child.display()
+    );
+    program(&programs.0, &stays);
+    let listed = input("git reset --hard", &folder.0, false).to_string();
+    let start = Instant::now();
+    let output = guard_on(&folder.0, &listed, |engine| {
+        engine.env("PATH", &programs.0);
+    });
+    // Far from both the guard's deadline and the end of the sleep, so that a slow machine passes.
+    assert!(start.elapsed() < Duration::from_secs(60));
+    let (decision, reason) = answer(&output).unwrap();
+    assert_eq!(decision, "ask");
+    assert!(reason.contains("did not answer in time"), "{reason}");
+    assert_ends(&child);
 }
 
 /// Puts a program named `git` in a folder.
@@ -487,4 +556,62 @@ fn a_setting_that_drops_the_need_for_force_is_read() {
     assert_eq!(ask(&folder.0, "git clean -d"), None);
     git(&folder.0, "config clean.requireForce false");
     assert!(ask(&folder.0, "git clean -d").is_some());
+}
+
+#[test]
+fn a_filter_of_the_repository_does_not_run() {
+    let folder = Folder::new("filter");
+    repository(&folder.0, "clean");
+    fs::write(folder.0.join(".gitattributes"), "*.txt filter=own\n").unwrap();
+    git(&folder.0, "add .");
+    git(&folder.0, "commit -q -m attributes");
+    let mark = folder.0.join("mark.log");
+    let settings = format!(
+        "[filter \"own\"]\n\tclean = \"echo x > '{}'; cat\"\n",
+        mark.display()
+    );
+    // The same size as before, so that git has to read it.
+    fs::write(folder.0.join("a.txt"), "Committed\n").unwrap();
+    let file = folder.0.with_extension("settings");
+    fs::write(&file, settings).unwrap();
+    let asked = |command: &str, global: &Path| {
+        let input = input(command, &folder.0, false).to_string();
+        answer(&guard_on(&folder.0, &input, |engine| {
+            engine.env("GIT_CONFIG_GLOBAL", global);
+        }))
+        .map(|(decision, reason)| {
+            assert_eq!(decision, "ask");
+            reason
+        })
+    };
+    let set = |place: &str| {
+        let mut set = Command::new("git");
+        set.args(["config", place, "include.path"])
+            .arg(&file)
+            .current_dir(&folder.0);
+        assert!(super::run(isolated(&mut set), piped).status.success());
+    };
+    let nowhere = Path::new("/dev/null");
+    let unset = |place: &str| git(&folder.0, &format!("config {place} --unset include.path"));
+    git(&folder.0, "config extensions.worktreeConfig true");
+    for place in ["--local", "--worktree"] {
+        set(place);
+        for command in [
+            "git reset --hard",
+            "git checkout -- .",
+            "git checkout other -- .",
+            "git add . && git reset --hard",
+            "git clean -fd",
+        ] {
+            let reason = asked(command, nowhere).unwrap();
+            assert!(reason.contains("filter"), "{command}: {reason}");
+            assert!(!mark.exists(), "{place}: {command} ran the filter");
+        }
+        unset(place);
+    }
+    // The user's own filter runs, or the guard would not see what git sees.
+    let reason = asked("git checkout -- .", &file).unwrap();
+    assert!(reason.contains("\"a.txt\""), "{reason}");
+    assert!(mark.exists(), "the user's filter did not run");
+    fs::remove_file(file).unwrap();
 }

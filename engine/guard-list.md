@@ -21,13 +21,17 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **An unknown word.** The program, the subcommand or an option is in a substitution, a pattern, braces, an array, an escape such as `$'\x67'`, or a variable that the command does not set, sets twice, or splits with `IFS`. A program it cannot name counts only when the command also mentions a form.
 - **An unsure place.** The command mentions a form, and also holds quotes inside `${…}`, a quote with no end, a `case` inside a substitution, a `<<` that may be a shift, or a `#` in parentheses or right after one, which zsh may read as part of a pattern.
 - **A shell that is fed.** The command mentions a form, and a shell in it reads its commands from a pipe, a here-document or a file under `/dev`.
-- **Another folder.** The command changes the folder first, or names another repository.
+- **Another folder.** The command changes the folder first, or names another repository. Only for `git checkout` with a single word does it follow the change, because the word may be a branch in one repository and a file in another: it asks the repository in the folder the command writes out, as in `cd app` or `git -C app`. It asks the user when the folder is not written out, or when the command may not get there, as after `if` or in a loop.
+- **Other settings.** The command carries `-c`, `--config-env` or one of git's `--…-pathspecs` options, or sets the same through a variable such as `GIT_CONFIG_COUNT`, `GIT_ICASE_PATHSPECS` or `HOME`.
+- **An exclusion it cannot read.** A pattern given to `git clean` with `-e` is in a variable, a substitution or a pattern of the shell.
+- **A repository that defines a filter.** Its own configuration has a `filter.*` setting. Comparing files would run that program, so the guard asks without reading the files. A filter in the user's own configuration, such as that of git-lfs, still runs.
+- **A long listing.** Git lists more than 1 MiB of names, so the guard would not see them all.
 - **A commit that is fetched first.** The command fetches, and then resets to or checks out from a name the fetch can move, such as `origin/main`. The guard asks when there is any untracked file, because the new commit may have one in its place. `HEAD` and a local branch stay known, unless the fetch names a branch to move. It does not count ignored files here.
 - **A long command.** It is over 64 KiB, nests too deep or takes too long to follow.
 
 ## What it does not promise
 
-- **The guard fails open.** When the engine is missing, crashes, takes longer than two seconds or cannot write its answer, the command runs unasked.
+- **The guard fails open.** When the engine is missing, is of another version than the plugin expects, crashes, takes longer than two seconds or cannot write its answer, the command runs unasked.
 - It reads the command, not what the command starts: a script, an alias or a `Makefile` that holds a listed form is not seen.
 - Text that another program runs is seen only for `eval`, `trap`, `source`, `sh`, `bash`, `dash`, `zsh`, `ksh`, `fish`, `su`, `ssh`, `watch` and the commands of git that run a shell. It is not seen for `ash`, `csh`, `tcsh` or `mksh`, for `env -S`, `flock -c`, `tmux` or `parallel`, for a language such as Python, Perl or AWK, or in a variable or setting that names a program, such as `PROMPT_COMMAND` or `core.editor`.
 - It does not see a form that the command takes apart and only running it would put together, such as encoded text, a function that prints the command another part runs, or a script that the command writes first.
@@ -62,6 +66,10 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | submodule | a change to a file in the submodule `lib`, which `diff.ignoreSubmodules` hides |
 | outside | `a.txt` and `b.txt`, and no repository |
 | broken | a repository whose `HEAD` cannot be read |
+| long listing | a branch `many` with 6,000 files of long names and a file `scratch`, and an untracked file `scratch` |
+| nested repository | another repository in `subrepo`, whose only branch is `trunk`, with a change to its file `main` |
+| excluded by a setting | a new file `kept.txt`, which the file that `core.excludesFile` names ignores |
+| own filter | `.git/config` defines a filter |
 
 ## The list
 
@@ -476,3 +484,93 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git remote set-head origin -a && git reset --hard origin` | clone | main | nothing |
 | `git remote add -f o ../x && git reset --hard o/main` | clone | main | nothing |
 | `git fetch && git checkout a.txt .` | clone with notes | main | nothing |
+| `git checkout many -- .` | long listing | main | ask |
+| `git checkout many -- .` | long listing | subagent | deny |
+| `git reset --hard many` | long listing | main | ask |
+| `git -C subrepo checkout main` | nested repository | main | ask |
+| `git -C subrepo checkout main` | nested repository | subagent | deny |
+| `cd subrepo && git checkout main` | nested repository | main | ask |
+| `cd subrepo && git checkout main` | nested repository | subagent | deny |
+| `pushd subrepo && git checkout main` | nested repository | main | ask |
+| `cd "$D" && git checkout main` | nested repository | main | ask |
+| `GIT_DIR=subrepo/.git git checkout main` | nested repository | main | ask |
+| `env -C subrepo git checkout main` | nested repository | main | ask |
+| `command cd subrepo && git checkout main` | nested repository | main | ask |
+| `bash -c 'cd subrepo && git checkout main'` | nested repository | main | ask |
+| `eval 'cd subrepo' && git checkout main` | nested repository | main | ask |
+| `false && cd subrepo; git checkout trunk` | nested repository | main | ask |
+| `cd subrepo \| cat; git checkout trunk` | nested repository | main | ask |
+| `true \|\| cd subrepo; git checkout trunk` | nested repository | main | ask |
+| `cd subrepo & git checkout trunk` | nested repository | main | ask |
+| `(true) \|\| cd subrepo; git checkout trunk` | nested repository | main | ask |
+| `if true; then cd subrepo; fi; git checkout main` | nested repository | main | ask |
+| `for i in 1 2; do git checkout main; cd subrepo; done` | nested repository | main | ask |
+| `f() { git checkout main; }; cd subrepo; f` | nested repository | main | ask |
+| `trap 'git checkout main' EXIT; cd subrepo` | nested repository | main | ask |
+| `git submodule foreach git checkout main` | nested repository | main | ask |
+| `bash -c 'git reset --hard' --soft` | unstaged | main | ask |
+| `bash -c 'git reset --hard' --soft` | unstaged | subagent | deny |
+| `sh -c 'git clean -fd' -n` | untracked | main | ask |
+| `sh -c 'git clean -fd' -n` | untracked | subagent | deny |
+| `bash -o pipefail -c 'git reset --hard' --soft` | unstaged | main | ask |
+| `bash -c -- 'git reset --hard' --soft` | unstaged | main | ask |
+| `su -c 'git reset --hard' root --soft` | unstaged | main | ask |
+| `su root -c 'git reset --hard' --soft` | unstaged | main | ask |
+| `fish -c 'git reset --hard' x --soft` | unstaged | main | ask |
+| `fish -c true -c 'git reset --hard'` | unstaged | main | ask |
+| `sh -c '"$@"' _ git reset --hard` | unstaged | main | ask |
+| `sh -c 'eval "$0"' 'git reset --hard'` | unstaged | main | ask |
+| `sh -c 'git "$@"' _ reset --hard` | unstaged | main | ask |
+| `watch -x sh -c 'git reset --hard'` | unstaged | main | ask |
+| `git submodule foreach sh -c 'git reset --hard'` | unstaged | main | ask |
+| `git reset --hard --patch --no-patch` | unstaged | main | ask |
+| `git reset --hard --patch --no-patch` | unstaged | subagent | deny |
+| `git reset --hard -p --no-patch` | unstaged | main | ask |
+| `git --icase-pathspecs checkout -- A.TXT` | unstaged | main | ask |
+| `git --icase-pathspecs checkout -- A.TXT` | unstaged | subagent | deny |
+| `git -c core.excludesFile=/dev/null clean -fd` | excluded by a setting | main | ask |
+| `git -c core.excludesFile=/dev/null clean -fd` | excluded by a setting | subagent | deny |
+| `git --glob-pathspecs checkout -- a.txt` | unstaged | main | ask |
+| `git --noglob-pathspecs checkout -- a.txt` | unstaged | main | ask |
+| `git --literal-pathspecs checkout -- a.txt` | unstaged | main | ask |
+| `GIT_ICASE_PATHSPECS=1 git checkout -- A.TXT` | unstaged | main | ask |
+| `X=/dev/null git --config-env=core.excludesFile=X clean -fd` | excluded by a setting | main | ask |
+| `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0=/dev/null git clean -fd` | excluded by a setting | main | ask |
+| `GIT_INDEX_FILE=x git checkout -- .` | clean | main | ask |
+| `git add -f x.log && git reset --hard` | ignored | main | ask |
+| `git add -f x.log && git reset --hard` | ignored | subagent | deny |
+| `git add --force . && git reset --hard` | ignored | main | ask |
+| `git stage -vf x.log; git reset --hard` | ignored | main | ask |
+| `git clean -fd -e new.txt -e "$RULE"` | untracked | main | ask |
+| `git clean -fd -e new.txt -e "$RULE"` | untracked | subagent | deny |
+| `git clean -fd -e new.txt -e"$RULE"` | untracked | main | ask |
+| `git clean -fd -e new.txt --exclude="$RULE"` | untracked | main | ask |
+| `git clean -fd -e new.txt --exclude "$RULE"` | untracked | main | ask |
+| `git clean -fd -e new.txt $OPTIONS` | untracked | main | ask |
+| `git clean -fd -e *.txt` | untracked | main | ask |
+| `git reset --hard` | own filter | main | ask |
+| `git clean -fd` | own filter | main | ask |
+| `git checkout -- .` | own filter | main | ask |
+| `git reset --hard` | own filter | subagent | deny |
+| `false && cd subrepo && X=1; git checkout trunk` | nested repository | main | ask |
+| `false && cd subrepo && (true); git checkout trunk` | nested repository | main | ask |
+| `f() (git checkout main); cd subrepo; f` | nested repository | main | ask |
+| `watch -n 1 -x sh -c 'git reset --hard'` | unstaged | main | ask |
+| `fish --command 'git reset --hard' x --soft` | unstaged | main | ask |
+| `sudo -u root bash --rcfile x -c 'git reset --hard' --soft` | unstaged | main | ask |
+| `cd subrepo && git checkout trunk` | nested repository | main | nothing |
+| `git -C subrepo checkout trunk` | nested repository | main | nothing |
+| `cd subrepo && cd .. && git checkout main` | nested repository | main | nothing |
+| `(cd subrepo && ls) && git checkout main` | nested repository | main | nothing |
+| `git checkout main && (cd subrepo && ls)` | nested repository | main | nothing |
+| `git checkout main; for d in subrepo; do (cd $d && ls); done` | nested repository | main | nothing |
+| `bash -c 'echo "$1"' _ 'git reset --hard'` | unstaged | main | nothing |
+| `git reset -p` | unstaged | main | nothing |
+| `git clean -fd` | excluded by a setting | main | nothing |
+| `git add -A && git reset --hard` | ignored | main | nothing |
+| `git add x.txt; git add -- -f; git reset --hard` | ignored | main | nothing |
+| `git clean -fd -e '{new,old}.txt'` | clean | main | nothing |
+| `git clean -d` | own filter | main | nothing |
+| `git checkout other` | own filter | main | nothing |
+| `cd subrepo && git status && (git checkout trunk)` | nested repository | main | nothing |
+| `bash -c 'cd subrepo && ls'; git checkout main` | nested repository | main | nothing |

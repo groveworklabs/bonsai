@@ -38,25 +38,33 @@ read_pin() {
 # answer <command> [<argument>...] 3<input: prints the line a command prints, when that is all it prints and it succeeds
 # within two seconds. Kills the command after that.
 # The input is a descriptor and not a file's name, because Linux cannot open a socket by its name in /dev/fd.
-# Only two lines are read, so a child of the command that keeps the pipe open cannot hold the hook. The second one says
-# whether the command succeeded, and the empty ones stand in for lines that were not printed.
+# Only two lines of it are read, so a child of the command that keeps the pipe open cannot hold the hook. The empty ones
+# stand in for lines that were not printed.
+# Whether it succeeded travels down a second pipe, descriptor 4, which the command does not get. What the command
+# printed follows on that pipe, so nothing it prints can pass for the word.
 # The timer's `sleep` outlives a quick command by up to two seconds, and holds nothing the hook waits for.
 answer() {
   {
-    "$@" <&3 &
-    pid=$!
     {
-      sleep 2
-      kill -9 "$pid"
-    } 3<&- &
-    timer=$!
-    wait "$pid" && echo succeeded
-    kill "$timer"
-    echo
-    echo
-  } </dev/null 2>/dev/null | {
-    IFS= read -r line
+      "$@" <&3 4>&- &
+      pid=$!
+      {
+        sleep 2
+        kill -9 "$pid"
+      } 3<&- 4>&- &
+      timer=$!
+      wait "$pid" && echo succeeded >&4
+      kill "$timer"
+      echo
+      echo
+    } | {
+      IFS= read -r line
+      IFS= read -r more
+      [ -n "$more" ] || printf '%s\n' "$line"
+    }
+  } 4>&1 </dev/null 2>/dev/null | {
     IFS= read -r result
+    IFS= read -r line
     [ "$result" != succeeded ] || printf '%s' "$line"
   }
 }
@@ -99,9 +107,8 @@ find_engine() {
   fi
 }
 
-# Succeeds when the engine reports the version in engine-pin within two seconds.
-engine_ready() {
-  find_engine || return 1
+# Succeeds when the engine that was found reports the version in engine-pin within two seconds.
+right_version() {
   case $(answer "$engine" health 3</dev/null) in
     "bonsai $version "*) return 0 ;;
     *) return 1 ;;
@@ -116,7 +123,7 @@ quoted() {
 case $1 in
   session-start)
     cat "$dir/standing-rules.md"
-    if ! engine_ready; then
+    if ! { find_engine && right_version; }; then
       printf '\n%s\n' "Bonsai's engine is not installed or is out of date, so its guard is off: nothing asks before a git command destroys uncommitted work."
       # Installing helps only when the installed engine is the one that would run.
       case $source in
@@ -139,9 +146,10 @@ case $1 in
     exit 0
     ;;
   guard)
-    # The checksum and the guard have two seconds each, inside the hook's five. The engine's exit code goes no further:
-    # its usage error is 2, which would block the command.
-    if find_engine; then
+    # Two runs of two seconds each fit in the hook's five: the guard, and before it the checksum of a cached engine or
+    # the version of another. The checksum already ties a cached one to the pin's version.
+    # The engine's exit code goes no further: its usage error is 2, which would block the command.
+    if find_engine && { [ "$source" = cache ] || right_version; }; then
       decision=$(answer "$engine" guard 3<&0)
       [ -z "$decision" ] || printf '%s\n' "$decision"
     fi
