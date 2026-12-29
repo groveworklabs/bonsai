@@ -5,9 +5,10 @@
 
 dir=$(dirname "$0")
 
-# Sets what the pin says for this machine: `version`, `asset`, `cache`, the folder its binary is installed in, and
-# `pinned`, its checksum, which is empty when the pin holds none. In engine-pin the expected version is alone on the
-# first line, and a line `<version> <asset> <sha256>` follows for each binary.
+# Sets what the pin says for this machine: `version`, `asset`, and `pinned`, its checksum, which is empty when the pin
+# holds none. Sets `cache`, the folder that version is installed in, or nothing when no absolute path gives one.
+# In engine-pin the expected version is alone on the first line, and a line `<version> <asset> <sha256>` follows for
+# each binary.
 read_pin() {
   case $(uname -sm) in
     'Darwin arm64') asset=bonsai-macos-aarch64 ;;
@@ -22,28 +23,65 @@ read_pin() {
       if [ "$line_version $line_asset" = "$version $asset" ]; then pinned=$line_sum; fi
     done
   } <"$dir/engine-pin"
-  cache="${XDG_CACHE_HOME:-$HOME/.cache}/bonsai/$version"
+  # A relative path would name a folder in whatever project the user has open.
+  case $XDG_CACHE_HOME in
+    /*) cache="$XDG_CACHE_HOME/bonsai/$version" ;;
+    *)
+      case $HOME in
+        /*) cache="$HOME/.cache/bonsai/$version" ;;
+        *) cache='' ;;
+      esac
+      ;;
+  esac
 }
 
-# Prints the SHA-256 of a file, or nothing when no tool can compute it.
+# first_line <input file> <command> [<argument>...]: prints the first line of what a command prints within two seconds,
+# and kills the command after that.
+# Only the first line is read, so a child of the command that keeps the pipe open cannot hold the hook.
+# The last echo gives `read` a line when the command printed none.
+# The timer's `sleep` outlives a quick command by up to two seconds, and holds nothing the hook waits for.
+first_line() {
+  input=$1
+  shift
+  {
+    "$@" <"$input" &
+    pid=$!
+    {
+      sleep 2
+      kill -9 "$pid"
+    } &
+    timer=$!
+    wait "$pid"
+    kill "$timer"
+    echo
+  } </dev/null 2>/dev/null | {
+    IFS= read -r line
+    printf '%s' "$line"
+  }
+}
+
+# Prints a line that starts with the SHA-256 of a file, or nothing when no tool can compute it in time.
 sha256() {
   if command -v sha256sum >/dev/null; then
-    sha256sum <"$1"
+    first_line "$1" sha256sum
   elif command -v shasum >/dev/null; then
-    shasum -a 256 <"$1"
-  fi | cut -d ' ' -f 1
+    first_line "$1" shasum -a 256
+  fi
 }
 
 # Succeeds when a file is the binary the pin names.
 verified() {
-  [ -n "$pinned" ] && [ -f "$1" ] && [ -r "$1" ] && [ "$(sha256 "$1")" = "$pinned" ]
+  [ -n "$pinned" ] && [ -f "$1" ] && [ -r "$1" ] || return 1
+  sum=$(sha256 "$1")
+  [ "${sum%% *}" = "$pinned" ]
 }
 
-# Sets `engine` to the one binary the launcher may run, or fails.
+# Sets `engine` to the one binary the launcher may run, or fails. Sets `source` to where it looked, either way.
 # The first two are the user's own choice and run unverified; the cached one is verified every time.
 find_engine() {
   read_pin
   if [ -n "$BONSAI_ENGINE" ]; then
+    source=variable
     engine=$BONSAI_ENGINE
     # A relative path would name a file in whatever project the user has open.
     case $engine in
@@ -51,40 +89,27 @@ find_engine() {
       *) return 1 ;;
     esac
   elif [ -f "$dir/bonsai" ]; then
+    source=beside
     engine="$dir/bonsai"
   else
+    source=cache
     engine="$cache/bonsai"
-    verified "$engine"
+    [ -n "$cache" ] && verified "$engine"
   fi
 }
 
 # Succeeds when the engine reports the version in engine-pin within two seconds.
 engine_ready() {
   find_engine || return 1
-  # Only the first line is read, so a child of the engine that keeps the pipe open cannot hold the hook.
-  # The last echo gives `read` a line when the engine printed none.
-  # The timer's `sleep` outlives a quick engine by up to two seconds, and holds nothing the hook waits for.
-  health=$(
-    {
-      "$engine" health &
-      pid=$!
-      {
-        sleep 2
-        kill -9 "$pid"
-      } &
-      timer=$!
-      wait "$pid"
-      kill "$timer"
-      echo
-    } </dev/null 2>/dev/null | {
-      IFS= read -r line
-      printf '%s' "$line"
-    }
-  )
-  case $health in
+  case $(first_line /dev/null "$engine" health) in
     "bonsai $version "*) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# Prints a path as one word for a shell, whatever characters it holds.
+quoted() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
 case $1 in
@@ -92,7 +117,16 @@ case $1 in
     cat "$dir/standing-rules.md"
     if ! engine_ready; then
       printf '\n%s\n' "Bonsai's engine is not installed or is out of date, so its checks are off."
-      [ -z "$pinned" ] || printf '%s\n' "If the user agrees, install it with: \"$0\" install"
+      # Installing helps only when the installed engine is the one that would run.
+      case $source in
+        variable) echo "BONSAI_ENGINE names the engine to run, so the user must correct it or unset it." ;;
+        beside) printf '%s\n' "The engine to run is $(quoted "$dir/bonsai"), so the user must rebuild it or remove it." ;;
+        cache)
+          if [ -n "$pinned" ] && [ -n "$cache" ]; then
+            printf '%s\n' "If the user agrees, install it with: $(quoted "$0") install"
+          fi
+          ;;
+      esac
     fi
     exit 0
     ;;
@@ -113,19 +147,23 @@ case $1 in
     [ -n "$pinned" ] || refuse "this plugin holds no checksum for $asset $version, so it cannot be verified; nothing was downloaded"
     command -v sha256sum >/dev/null || command -v shasum >/dev/null ||
       refuse "neither sha256sum nor shasum is here to verify the engine with; nothing was downloaded"
+    command -v curl >/dev/null || refuse "curl is not here to download the engine with; nothing was downloaded"
+    [ -n "$cache" ] || refuse "neither XDG_CACHE_HOME nor HOME is an absolute path to install in; nothing was downloaded"
 
     # The temporary file is in the cache folder so that the move is one atomic step, and has a name of its own
-    # so that two installs at once never share it. `rmdir` removes only a folder that is empty.
+    # so that two installs at once never share it. `mv` puts it inside a folder that stands where the engine belongs.
+    # `rmdir` removes only a folder that is empty.
     tmp=''
-    trap 'rm -f "$tmp"; rmdir "$cache" "${cache%/*}" 2>/dev/null' EXIT
+    trap 'rm -f "$tmp" "$cache/bonsai/${tmp##*/}" 2>/dev/null; rmdir "$cache" "${cache%/*}" 2>/dev/null' EXIT
     trap 'exit 1' HUP INT TERM
     { mkdir -p "$cache" && tmp=$(mktemp "$cache/download.XXXXXX"); } || refuse "cannot write to $cache"
-    # GitHub answers with a redirect to its own storage, which -L follows.
-    curl -fsSL --proto '=https' --connect-timeout 20 -o "$tmp" \
+    # GitHub answers with one redirect to its own storage, which -L follows. -q must come first, and ignores .curlrc.
+    curl -q -fsSL --proto '=https' --max-redirs 3 --connect-timeout 20 --max-time 300 -o "$tmp" \
       "https://github.com/groveworklabs/bonsai/releases/download/engine-v$version/$asset" ||
       refuse "the download of $asset $version failed; nothing was installed"
     verified "$tmp" || refuse "the download of $asset $version does not match its checksum; nothing was installed"
     { chmod +x "$tmp" && mv -f "$tmp" "$cache/bonsai"; } || refuse "cannot write to $cache"
+    verified "$cache/bonsai" || refuse "$cache/bonsai is not the engine that was downloaded; remove it and install again"
     echo "Bonsai's engine $version is installed in $cache."
     ;;
   *)
