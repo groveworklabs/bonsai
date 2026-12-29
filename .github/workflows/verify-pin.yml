@@ -1,0 +1,28 @@
+name: Verify engine pin
+
+# The Plugin job of the CI workflow checks this on every pull request. This run notices a release that goes missing later.
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-pin:
+    name: Verify engine pin
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Every engine binary the pin names exists and matches
+        run: make verify-pin

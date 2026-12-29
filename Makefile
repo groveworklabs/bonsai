@@ -1,4 +1,4 @@
-.PHONY: dev build test test-plugin lint lint-engine lint-plugin lint-markdown lint-dependencies fmt
+.PHONY: dev build test test-plugin lint lint-engine lint-plugin lint-markdown lint-dependencies verify-pin fmt
 
 # Build the engine and start Claude Code with the plugin from this checkout.
 dev:
@@ -21,7 +21,7 @@ test-plugin:
 	done; \
 	[ "$$ran" -ge 2 ] || { echo "test-plugin needs two of sh, dash, bash and zsh" >&2; exit 1; }
 
-lint: lint-engine lint-plugin lint-markdown lint-dependencies
+lint: lint-engine lint-plugin lint-markdown lint-dependencies verify-pin
 
 lint-engine:
 	cargo fmt --check
@@ -42,6 +42,10 @@ lint-markdown:
 
 lint-dependencies:
 	cargo deny --locked check
+
+# Download every engine binary the pin file names and verify its checksum.
+verify-pin:
+	scripts/verify-pin.sh
 
 fmt:
 	cargo fmt
