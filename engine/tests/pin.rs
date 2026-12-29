@@ -21,3 +21,11 @@ fn every_version_is_the_same() {
     let health = String::from_utf8(output.stdout).unwrap();
     assert_eq!(health.split(' ').nth(1), Some(version), "bonsai health");
 }
+
+/// The guard gives git less time than this, which `GIT_TIME` in `guard.rs` holds it to.
+#[test]
+fn the_launcher_waits_two_seconds() {
+    let launcher = include_str!("../../plugin/launcher");
+    assert_eq!(launcher.matches("sleep ").count(), 1);
+    assert!(launcher.contains("\n        sleep 2\n        kill -9 \"$pid\"\n"));
+}
