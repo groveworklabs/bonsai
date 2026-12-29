@@ -13,7 +13,7 @@ pub const UNKNOWN: char = '\0';
 const DEEPEST: usize = 32;
 
 /// How many steps the reading of one command may take, so that it ends well inside the launcher's two seconds.
-const MOST_STEPS: usize = 2_000_000;
+const MOST_STEPS: usize = 1_000_000;
 
 /// What ends a word. `list` consumes every one of them.
 const BREAKS: &str = " \t\n;&|()<>";
@@ -228,6 +228,13 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The text from a place up to here, to be copied. Text that nests is copied at every depth, so it takes steps.
+    fn written(&mut self, start: usize) -> &'a [char] {
+        let written = &self.chars[start..self.at];
+        self.spend(written.len());
+        if self.shell.lost { &[] } else { written }
+    }
+
     /// Gives up on the whole text when it nests too deep.
     fn too_deep(&mut self, depth: usize) -> bool {
         if depth > DEEPEST || self.shell.lost {
@@ -286,7 +293,7 @@ impl<'a> Reader<'a> {
                     words.push(Word {
                         text: UNKNOWN.into(),
                         raw: String::new(),
-                        hidden: self.chars[start..self.at].iter().collect(),
+                        hidden: self.written(start).iter().collect(),
                         variable: false,
                         rewritten: false,
                     });
@@ -603,7 +610,7 @@ impl<'a> Reader<'a> {
         if !descriptor && !(variable && text.is_empty()) {
             words.push(Word {
                 text,
-                raw: self.chars[start..self.at].iter().collect(),
+                raw: self.written(start).iter().collect(),
                 hidden,
                 variable,
                 rewritten,
@@ -721,7 +728,8 @@ impl<'a> Reader<'a> {
         let start = self.at;
         let expansion = self.expanded(depth, in_quotes);
         if matches!(expansion, Expansion::Unknown) {
-            self.hidden.extend(&self.chars[start..self.at]);
+            let written = self.written(start);
+            self.hidden.extend(written);
         }
         expansion
     }
@@ -742,7 +750,8 @@ impl<'a> Reader<'a> {
                 }
                 self.braces(depth + 1, in_quotes);
                 // What stands in here may be the value itself, or be given to the variable.
-                self.shell.values.extend(&self.chars[start..self.at]);
+                let written = self.written(start);
+                self.shell.values.extend(written);
                 self.shell.values.push(' ');
                 Expansion::Unknown
             }

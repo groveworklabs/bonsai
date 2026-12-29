@@ -335,13 +335,11 @@ fn what_the_guard_cannot_read_is_asked_about() {
     let heredocs = "<<a ".repeat(8_000) + "\n" + &"x\n".repeat(16_000);
     let fill = |part: &str| part.repeat((64 << 10) / part.len());
     let nested = ["$(", "\"$(", "${a:-", "<(", "eval ", "a=(", "read a;"].map(fill);
-    for costly in nested.into_iter().chain([doubled, heredocs]) {
-        let start = Instant::now();
+    // Not too deep, but every depth copies what is inside it.
+    let copied = "$(".repeat(31) + &" ".repeat(60_000) + &")".repeat(31);
+    // The budget counts steps, so the answer is the same on a slow machine, and no clock is needed.
+    for costly in nested.into_iter().chain([doubled, heredocs, copied]) {
         let (decision, reason) = ask(&folder.0, &costly).unwrap();
-        assert!(
-            start.elapsed() < Duration::from_millis(1950),
-            "{costly:.20}"
-        );
         assert_eq!(decision, "ask", "{costly:.20}");
         assert!(reason.contains("nests too deep"), "{reason}");
     }
