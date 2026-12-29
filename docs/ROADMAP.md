@@ -4,6 +4,8 @@ All work toward General Availability is tracked under the single [**`v1.0.0` Git
 
 Each phase ships runnable, tested, documented software rather than disconnected horizontal layers.
 
+A phase is built on its epic's branch and reaches `main` when the owner merges the epic. **Every exit criterion is checked on the epic's branch before that merge,** and one that names `main` or an install from the public repository is checked again on `main` after it. Before the merge, such an install adds the marketplace from the branch, as `groveworklabs/bonsai@epic/v<version>`, and "CI is green on `main`" is read from the last commit of the epic pull request. `v0.1.0` alone takes two merges, and what needs a published engine is checked before the second (`CONTRIBUTING.md`, section 6).
+
 ```mermaid
 flowchart LR
     M1["v0.1.0 (#3)\nFoundation"] --> M2["v0.2.0 (#13)\nInner loop"]
