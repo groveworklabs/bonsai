@@ -34,6 +34,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - It reads the text of the PowerShell tool as a POSIX shell's, so what PowerShell writes in its own way is not seen.
 - It reads the repository before the command runs, so it does not see a file that an earlier part of the same command writes.
 - It does not see which commits an earlier part of the same command makes, so an untracked file that stands in the way of one is not named.
+- It reads where a name points before the command runs. A branch that an earlier part of the same command moves without a fetch, as `git branch -f` does, is judged by where it pointed before, and so is `origin/main` after a `git push` to it.
 - It does not know every command that destroys work. `git checkout -f`, with a branch or without one, `git switch -f` and `git reset --merge` are among those it does not list yet.
 - It does not see a change to a file git was told to assume unchanged.
 - It does not count commits that a reset leaves without a branch.
