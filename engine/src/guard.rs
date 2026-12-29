@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::io::Read;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -10,13 +11,15 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::shell::{self, PRINTERS, UNKNOWN, Word};
+use crate::shell::{self, PREFIXES, PRINTERS, UNKNOWN, Word};
 
 /// More than any system takes as one command, so what is over it is asked about unread.
 const LARGEST_INPUT: u64 = 4 << 20;
+/// A longer command is asked about unread, so that reading one takes a bounded time.
+const LONGEST_COMMAND: usize = 64 << 10;
 /// Enough to name what would be lost; the rest is only counted.
 const LARGEST_LISTING: u64 = 1 << 20;
-/// For everything the guard asks git. The launcher stops the engine after two seconds.
+/// For reading the command and everything the guard asks git. The launcher stops the engine after two seconds.
 const GIT_TIME: Duration = Duration::from_millis(1500);
 const NAMES_SHOWN: usize = 5;
 const LONGEST_NAME: usize = 100;
@@ -25,8 +28,9 @@ const RESET: &str = "git reset --hard";
 const CLEAN: &str = "git clean";
 const CHECKOUT: &str = "git checkout -- <paths>";
 
-/// Subcommands that leave the files, the index and `HEAD` as they are.
-const READERS: [&str; 12] = [
+/// Subcommands that leave no work at risk that was not at risk before.
+/// `config` is not one: it can drop the need for force that `git clean` has.
+const HARMLESS: [&str; 16] = [
     "status",
     "log",
     "diff",
@@ -39,6 +43,19 @@ const READERS: [&str; 12] = [
     "blame",
     "grep",
     "describe",
+    "fetch",
+    "push",
+    "commit",
+    "tag",
+];
+
+/// What the guard's own differences share. A setting may hide a submodule's changes.
+const NAMES: [&str; 5] = [
+    "diff",
+    "--no-relative",
+    "--ignore-submodules=none",
+    "--name-only",
+    "-z",
 ];
 
 /// Reads a hook's input and gives the hook's output, or nothing when the command may run unasked.
@@ -53,7 +70,7 @@ pub fn guard(input: impl Read) -> Option<String> {
     if json.len() as u64 > LARGEST_INPUT {
         return Some(output(
             "ask",
-            "This command is too long for Bonsai's guard to read.",
+            "This command is too long for Bonsai's guard to read. Split it.",
         ));
     }
     let input: Value = serde_json::from_slice(&json).ok()?;
@@ -76,10 +93,21 @@ fn output(decision: &str, reason: &str) -> String {
 }
 
 fn answer(command: &str, folder: Option<&str>, subagent: bool) -> Option<(&'static str, String)> {
-    let Some(found) = find(command) else {
-        let reason = "Bonsai's guard cannot follow this command: it nests too deep.";
-        return Some((if subagent { "deny" } else { "ask" }, reason.to_owned()));
+    let deadline = Instant::now() + GIT_TIME;
+    let found = if command.len() > LONGEST_COMMAND {
+        Err("is too long")
+    } else {
+        find(command).ok_or("nests too deep, or takes too long to follow")
     };
+    let mut found = match found {
+        Ok(found) => found,
+        Err(why) => {
+            let reason = format!("Bonsai's guard cannot read this command: it {why}. Split it.");
+            return Some((if subagent { "deny" } else { "ask" }, reason));
+        }
+    };
+    let repository = Repository { folder, deadline };
+    found.retain(|listed| !repository.switches(listed));
     if subagent {
         let form = found.first()?.form;
         return Some((
@@ -91,24 +119,18 @@ fn answer(command: &str, folder: Option<&str>, subagent: bool) -> Option<(&'stat
             ),
         ));
     }
-    let repository = Repository {
-        folder,
-        deadline: Instant::now() + GIT_TIME,
-    };
     let mut reasons: Vec<String> = Vec::new();
     for listed in &found {
         let form = listed.form;
-        let reason = if let Some(why) = listed.unclear {
-            format!("Bonsai's guard cannot tell what `{form}` would destroy here: {why}.")
-        } else {
-            match repository.at_risk(listed) {
-                None => format!(
-                    "Bonsai's guard cannot tell what `{form}` would destroy here: it cannot read a git repository in \
-                     this folder."
-                ),
-                Some(work) if work.is_empty() => continue,
-                Some(work) => format!("`{form}` would destroy {}.", work.describe()),
+        let work = listed
+            .unclear
+            .map_or_else(|| repository.at_risk(listed), Err);
+        let reason = match work {
+            Err(why) => {
+                format!("Bonsai's guard cannot tell what `{form}` would destroy here: {why}.")
             }
+            Ok(work) if work.is_empty() => continue,
+            Ok(work) => format!("`{form}` would destroy {}.", work.describe()),
         };
         if !reasons.contains(&reason) {
             reasons.push(reason);
@@ -128,79 +150,125 @@ struct Listed {
 }
 
 enum Destroys {
-    /// Changes to tracked files in these paths, and untracked files that stand where the tree puts a file.
+    /// Changes to tracked files in these paths, or in all when there are none. With a tree, what is staged is lost too,
+    /// and untracked files that stand where the tree puts a file.
     Changes {
         tree: Option<String>,
-        /// Whether what is staged is lost too.
-        staged: bool,
         paths: Vec<String>,
+        /// There was no `--`, so the first path is the tree when it names one.
+        undecided: bool,
     },
-    /// The files `git clean` removes when it is given these arguments.
+    /// The files `git clean` removes when it is given these options and paths.
     Untracked {
         forced: bool,
-        arguments: Vec<String>,
+        options: Vec<String>,
+        paths: Vec<String>,
     },
 }
 
-/// Every listed form in a command, or nothing when the command nests too deep to follow.
+type Form = Option<(&'static str, Destroys)>;
+
+/// Every listed form in a command, or nothing when the command is too hard to follow.
 fn find(command: &str) -> Option<Vec<Listed>> {
+    let reading = shell::read(command)?;
     let mut found = Vec::new();
     let mut changed = false;
+    let mut configured = false;
     let mut unstashed = false;
-    for command in shell::commands(command)? {
+    if let Some(doubt) = reading.doubt {
+        found.push(unnamed(doubt));
+    }
+    for command in reading.commands {
         let words = &command.words;
-        if PRINTERS.contains(&words[0].program()) {
+        let first = words[0].program();
+        if PRINTERS.contains(&first.as_str()) {
             continue;
         }
-        let git = words.iter().position(|word| word.program() == "git");
-        let unknown_program = git.is_none() && words[0].program().contains(UNKNOWN);
-        let Some(at) = git.or(unknown_program.then_some(0)) else {
-            continue;
-        };
-        let call = Call::new(&words[at + 1..]);
-        let Some((subcommand, arguments)) = call.arguments.split_first() else {
-            continue;
-        };
-        let mut arguments: Vec<&str> = arguments.iter().map(|word| word.text.as_str()).collect();
-        // It adds arguments that only it knows.
-        if at > 0 && words[0].program() == "xargs" {
-            arguments.push("\0");
-        }
-        let listed = match subcommand.text.as_str() {
-            "reset" => reset(&arguments),
-            "clean" => clean(&arguments, call.unforced),
-            "checkout" => checkout(&arguments),
-            unknown if unknown.contains(UNKNOWN) && !unknown_program => Some((
-                "git",
-                Destroys::Untracked {
-                    forced: true,
-                    arguments: Vec::new(),
-                },
-            )),
-            other => {
-                unstashed |= other == "stash"
-                    && arguments
-                        .iter()
-                        .any(|word| ["pop", "apply", "branch"].contains(word));
-                changed |= !READERS.contains(&other);
-                None
+        let git = words
+            .iter()
+            .position(|word| word.program() == "git" || dashed(word).is_some());
+        let unforced = command.settings || configured;
+        let (at, call, form) = if let Some(at) = git {
+            let Some(call) = Call::new(&words[at..]) else {
+                if first == "xargs" {
+                    found.push(unnamed("another program gives it its arguments"));
+                }
+                continue;
+            };
+            let mut arguments = call.arguments.clone();
+            // It adds arguments that only it knows.
+            if first == "xargs" {
+                arguments.push("\0");
             }
+            let form = match call.subcommand {
+                "reset" => reset(&arguments),
+                "clean" => clean(&arguments, call.unforced || unforced),
+                "checkout" => checkout(&arguments),
+                _ => None,
+            };
+            // No subcommand has such a name, but `xargs` may put one in its place.
+            let replaced = (at == 0 || first == "xargs")
+                && call
+                    .subcommand
+                    .contains(|next: char| !next.is_alphanumeric() && next != '-');
+            if call.unknown || replaced {
+                found.push(unnamed(
+                    "its subcommand is in a variable, a substitution, a pattern or a setting",
+                ));
+                continue;
+            }
+            if form.is_none() {
+                unstashed |= call.subcommand == "stash"
+                    && ["pop", "apply", "branch"]
+                        .iter()
+                        .any(|word| arguments.contains(word));
+                configured |= call.subcommand == "config";
+                changed |= !HARMLESS.contains(&call.subcommand);
+            }
+            (at, call, form)
+        } else {
+            // A program that only the shell knows is git when what follows can hardly be anything else.
+            let places = if PREFIXES.contains(&first.as_str()) {
+                words.len()
+            } else {
+                1
+            };
+            let hidden = (0..places)
+                .filter(|at| words[*at].unknown())
+                .find_map(|at| {
+                    let call = Call::new(&words[at..])?;
+                    let form = match call.subcommand {
+                        "reset" => reset(&call.arguments),
+                        "clean" => clean(&call.arguments, false).filter(|(_, destroys)| {
+                            matches!(destroys, Destroys::Untracked { forced: true, .. })
+                        }),
+                        "checkout" => checkout(&call.arguments).filter(|(_, destroys)| {
+                            !matches!(destroys, Destroys::Changes { undecided: true, paths, .. }
+                            if !paths.iter().any(|path| path.starts_with('.')))
+                        }),
+                        _ => None,
+                    };
+                    form.map(|form| (at, call, Some(form)))
+                });
+            let Some(hidden) = hidden else {
+                continue;
+            };
+            hidden
         };
-        let Some((form, destroys)) = listed else {
-            // An ordinary reset unstages, which leaves what was staged to the next command.
-            changed |= subcommand.text == "reset" || subcommand.text == "checkout";
+        let Some((form, destroys)) = form else {
             continue;
         };
-        let from_variable = words[at..].iter().any(|word| {
-            word.variable
-                && (word.text.starts_with('-')
-                    || word.program() == "git"
-                    || word.text == subcommand.text)
-        });
+        let from_variable = words[at].unknown()
+            || words[at..].iter().any(|word| {
+                word.variable
+                    && (word.text.starts_with('-')
+                        || word.program() == "git"
+                        || word.text == call.subcommand)
+            });
         let unclear = if command.nested {
             Some("it is in a substitution, or in text that another shell runs")
-        } else if from_variable || unknown_program || subcommand.text.contains(UNKNOWN) {
-            Some("part of the command is in a variable or a substitution")
+        } else if from_variable {
+            Some("part of the command is in a variable, a substitution or a pattern")
         } else if at > 0 {
             Some("another program runs it")
         } else if command.elsewhere || call.elsewhere {
@@ -210,37 +278,83 @@ fn find(command: &str) -> Option<Vec<Listed>> {
         } else {
             None
         };
+        // It may turn out to switch to a branch.
+        let switches = matches!(
+            destroys,
+            Destroys::Changes {
+                undecided: true,
+                ..
+            }
+        );
         found.push(Listed {
             form,
             destroys,
             unclear,
             after_change: changed,
         });
+        changed |= switches;
     }
     Some(found)
 }
 
-/// The words after `git`, without git's own options.
+/// Stands for a form that the guard cannot name.
+fn unnamed(why: &'static str) -> Listed {
+    Listed {
+        form: "git",
+        destroys: Destroys::Changes {
+            tree: None,
+            paths: Vec::new(),
+            undecided: false,
+        },
+        unclear: Some(why),
+        after_change: false,
+    }
+}
+
+/// The subcommand in the name of a program such as `git-reset`, which git keeps in a folder of its own.
+fn dashed(word: &Word) -> Option<&'static str> {
+    let program = word.program();
+    ["reset", "clean", "checkout"]
+        .into_iter()
+        .find(|name| program.strip_prefix("git-") == Some(name))
+}
+
+/// What a call of git says.
 struct Call<'a> {
-    /// The subcommand, and what follows it.
-    arguments: &'a [Word],
+    subcommand: &'a str,
+    /// The subcommand is not in the text, so it may be any.
+    unknown: bool,
+    arguments: Vec<&'a str>,
     elsewhere: bool,
     /// A setting on the command line may let `git clean` run without force.
     unforced: bool,
 }
 
 impl<'a> Call<'a> {
-    fn new(words: &'a [Word]) -> Self {
+    /// Reads the words of a call, from the program on. There is none without a subcommand.
+    fn new(words: &'a [Word]) -> Option<Self> {
+        let (program, words) = words.split_first()?;
         let mut elsewhere = false;
         let mut unforced = false;
+        let mut aliased = false;
         let mut at = 0;
-        while let Some(word) = words.get(at).filter(|word| word.text.starts_with('-')) {
-            let option = word.text.as_str();
-            elsewhere |= ["-C", "--git-dir", "--work-tree"]
-                .iter()
-                .any(|other| option.split('=').next() == Some(other));
+        let mut subcommand = dashed(program);
+        let mut unknown = false;
+        while subcommand.is_none() {
+            let word = words.get(at)?;
             at += 1;
-            if [
+            let option = word.text.as_str();
+            let (name, joined) = option.split_once('=').unzip();
+            let name = name.unwrap_or(option);
+            // What an option is set to may be unknown, but not which option it is.
+            unknown = word.unknown()
+                && (joined.is_none() || !option.starts_with('-') || name.contains([UNKNOWN, '{']));
+            if unknown || !option.starts_with('-') {
+                subcommand = Some(option);
+                break;
+            }
+            elsewhere |= ["-C", "--git-dir", "--work-tree"].contains(&name);
+            let takes_value = [
                 "-C",
                 "-c",
                 "--git-dir",
@@ -248,58 +362,59 @@ impl<'a> Call<'a> {
                 "--namespace",
                 "--config-env",
                 "--attr-source",
+                "--shallow-file",
             ]
-            .contains(&option)
-            {
-                unforced |= words.get(at).is_some_and(|value| {
-                    value
-                        .text
-                        .to_ascii_lowercase()
-                        .starts_with("clean.requireforce")
+            .contains(&name);
+            let value = joined.or_else(|| words.get(at).map(|word| word.text.as_str()));
+            if ["-c", "--config-env"].contains(&name) {
+                unforced = true;
+                aliased |= value.is_some_and(|value| {
+                    let name = value.split('=').next().unwrap_or_default();
+                    name.to_ascii_lowercase().starts_with("alias") || name.contains(UNKNOWN)
                 });
-                at += 1;
             }
+            at += usize::from(takes_value && joined.is_none());
         }
-        Self {
-            arguments: words.get(at..).unwrap_or_default(),
+        let subcommand = subcommand?;
+        Some(Self {
+            subcommand,
+            unknown: unknown || aliased,
+            arguments: words.get(at..)?.iter().map(Word::argument).collect(),
             elsewhere,
             unforced,
-        }
+        })
     }
 }
 
-type Form = Option<(&'static str, Destroys)>;
-
 fn reset(arguments: &[&str]) -> Form {
     let mut hard = None;
+    let mut maybe = false;
     let mut target = None;
     for word in arguments.iter().take_while(|word| **word != "--") {
         if is(word, "--hard") {
             hard = Some(true);
-        } else if ["--soft", "--mixed", "--keep", "--merge", "--patch"]
+        } else if is(word, "--merge") {
+            // It destroys what is staged, as `--hard` does.
+            hard = Some(hard == Some(true));
+        } else if ["--soft", "--mixed", "--keep", "--patch"]
             .iter()
             .any(|mode| is(word, mode))
             || *word == "-p"
         {
             hard = Some(false);
         } else if !word.starts_with('-') {
+            // Text only the shell knows may be the option itself.
+            maybe |= word.starts_with(UNKNOWN);
             target.get_or_insert(*word);
         }
     }
-    // Text only the shell knows may be the option itself.
-    let may_be_hard = || {
-        arguments
-            .iter()
-            .take_while(|word| **word != "--")
-            .any(|word| word.starts_with(UNKNOWN))
-    };
-    hard.unwrap_or_else(may_be_hard).then(|| {
+    hard.unwrap_or(maybe).then(|| {
         (
             RESET,
             Destroys::Changes {
-                tree: target.map(str::to_owned),
-                staged: true,
+                tree: Some(target.unwrap_or("HEAD").to_owned()),
                 paths: Vec::new(),
+                undecided: false,
             },
         )
     })
@@ -307,6 +422,7 @@ fn reset(arguments: &[&str]) -> Form {
 
 fn clean(arguments: &[&str], unforced: bool) -> Form {
     let mut forced = unforced;
+    let mut dry = false;
     let mut options: Vec<String> = Vec::new();
     let mut paths = Vec::new();
     let mut words = arguments.iter();
@@ -314,10 +430,17 @@ fn clean(arguments: &[&str], unforced: bool) -> Form {
         if *word == "--" {
             paths.extend(words.by_ref());
         } else if is(word, "--dry-run") {
-            return None;
+            dry = true;
+        } else if is(word, "--no-dry-run") {
+            dry = false;
         } else if is(word, "--force") {
             forced = true;
             options.push("-f".to_owned());
+        } else if is(word, "--interactive") {
+            // It asks its questions on standard input, which another command may answer.
+            forced = true;
+        } else if is(word, "--no-exclude") {
+            options.retain(|option| !option.starts_with("--exclude="));
         } else if let Some((option, pattern)) =
             word.split_once('=').filter(|_| word.starts_with("--"))
         {
@@ -335,7 +458,7 @@ fn clean(arguments: &[&str], unforced: bool) -> Form {
         } else if let Some(letters) = word.strip_prefix('-') {
             for (at, letter) in letters.char_indices() {
                 match letter {
-                    'n' => return None,
+                    'n' => dry = true,
                     'e' => {
                         let pattern = &letters[at + 1..];
                         let pattern = if pattern.is_empty() {
@@ -350,6 +473,7 @@ fn clean(arguments: &[&str], unforced: bool) -> Form {
                         forced |= letter == 'f';
                         options.push(format!("-{letter}"));
                     }
+                    'i' => forced = true,
                     _ => {}
                 }
             }
@@ -358,32 +482,55 @@ fn clean(arguments: &[&str], unforced: bool) -> Form {
         }
     }
     // Without a pattern that only the shell knows, more is listed and not less.
-    options.retain(|option| !option.contains(UNKNOWN));
-    options.push("--".to_owned());
-    options.extend(pathspecs(&paths));
-    Some((
-        CLEAN,
-        Destroys::Untracked {
-            forced,
-            arguments: options,
-        },
-    ))
+    options.retain(|option| !option.contains([UNKNOWN, '{']));
+    (!dry).then(|| {
+        (
+            CLEAN,
+            Destroys::Untracked {
+                forced,
+                options,
+                paths: pathspecs(&paths),
+            },
+        )
+    })
 }
 
 fn checkout(arguments: &[&str]) -> Form {
-    let (before, paths) = match arguments.iter().position(|word| *word == "--") {
-        Some(at) => (&arguments[..at], &arguments[at + 1..]),
-        // No name of a branch or a commit starts with a dot, so this is a path that needs no `--`.
-        None => arguments.split_at(arguments.iter().position(|word| word.starts_with('.'))?),
+    let dashes = arguments.iter().position(|word| *word == "--");
+    let (before, after) = arguments.split_at(dashes.unwrap_or(arguments.len()));
+    let given = |letters: &[char], option: &str| {
+        before.iter().any(|word| {
+            is(word.split('=').next().unwrap_or_default(), option)
+                || (word.starts_with('-') && !word.starts_with("--") && word.contains(letters))
+        })
     };
-    let tree = before.iter().find(|word| !word.starts_with('-'));
+    // These make a branch, and take no paths.
+    if given(&['b', 'B'], "--orphan") {
+        return None;
+    }
+    let mut words = before
+        .iter()
+        .filter(|word| !word.starts_with('-') || **word == "-")
+        .map(|word| if *word == "-" { "@{-1}" } else { word });
+    let mut paths: Vec<&str> = after.iter().skip(1).copied().collect();
+    let mut tree = None;
+    if dashes.is_some() {
+        tree = words.next().map(str::to_owned);
+    } else {
+        paths.extend(words);
+    }
+    let undecided = dashes.is_none() && !paths.is_empty();
+    // One asks its questions on standard input, the other reads the paths from there or from a file.
+    if given(&['p'], "--patch") || given(&[], "--pathspec-from-file") {
+        paths.push(":/");
+    }
     (!paths.is_empty()).then(|| {
         (
             CHECKOUT,
             Destroys::Changes {
-                tree: tree.map(|tree| (*tree).to_owned()),
-                staged: tree.is_some(),
-                paths: pathspecs(&paths.iter().collect::<Vec<_>>()),
+                tree,
+                paths: paths.into_iter().map(str::to_owned).collect(),
+                undecided,
             },
         )
     })
@@ -395,14 +542,22 @@ fn is(word: &str, option: &str) -> bool {
 }
 
 /// The paths as git takes them. When the shell would expand one that the guard cannot, they are the whole repository.
-fn pathspecs(paths: &[&&str]) -> Vec<String> {
-    if paths
-        .iter()
-        .any(|path| path.contains([UNKNOWN, '{']) || path.starts_with('~'))
-    {
+fn pathspecs<Path: AsRef<str>>(paths: &[Path]) -> Vec<String> {
+    let paths = paths.iter().map(AsRef::as_ref);
+    if paths.clone().any(hides) {
         return vec![":/".to_owned()];
     }
-    paths.iter().map(|path| (**path).to_owned()).collect()
+    paths.map(str::to_owned).collect()
+}
+
+/// Whether the shell puts something else in the place of a path.
+fn hides(path: &str) -> bool {
+    path.contains([UNKNOWN, '{', '}']) || path.starts_with('~')
+}
+
+/// The same for a word that may name a commit, such as `HEAD@{1}`.
+fn hides_word(word: &str) -> bool {
+    hides(word) && (word.contains(UNKNOWN) || !word.contains("@{"))
 }
 
 #[derive(Default)]
@@ -428,7 +583,7 @@ impl Work {
             let shown: Vec<String> = names
                 .iter()
                 .take(NAMES_SHOWN)
-                .map(|name| plain(name))
+                .map(|name| quoted(name))
                 .collect();
             let more = match names.len() - shown.len() {
                 0 => String::new(),
@@ -440,17 +595,13 @@ impl Work {
     }
 }
 
-/// A file's name, fit to stand in a question whatever it holds.
-fn plain(name: &str) -> String {
-    let mut plain: String = name
-        .chars()
-        .take(LONGEST_NAME)
-        .map(|next| if next.is_control() { '?' } else { next })
-        .collect();
-    if name.chars().nth(LONGEST_NAME).is_some() {
-        plain.push('…');
+/// A file's name in quotes, so that it reads as data. Every character that does not show is escaped.
+fn quoted(name: &str) -> String {
+    let mut short: String = name.chars().take(LONGEST_NAME).collect();
+    if short.len() < name.len() {
+        short.push('…');
     }
-    plain
+    format!("{short:?}")
 }
 
 struct Repository<'a> {
@@ -458,79 +609,163 @@ struct Repository<'a> {
     deadline: Instant,
 }
 
+/// Why git gave no answer. The guard then asks, and gives the reason.
+type Failure = &'static str;
+const FAILED: Failure = "git cannot read this repository";
+
 impl Repository<'_> {
-    /// What a listed form would destroy, or nothing when git does not say in time.
-    fn at_risk(&self, listed: &Listed) -> Option<Work> {
+    /// What a listed form would destroy.
+    fn at_risk(&self, listed: &Listed) -> Result<Work, Failure> {
         // Fails outside a work tree, where `git diff` would compare two folders.
-        let top = self.git(&["rev-parse", "--show-toplevel"])?;
-        let top = Path::new(top.strip_suffix('\n')?);
+        let top = self
+            .git(&["rev-parse", "--show-toplevel"])
+            .map_err(|why| instead(why, "it cannot read a git repository in this folder"))?;
+        let top = Path::new(top.trim_end_matches('\n'));
         let mut work = Work::default();
-        match &listed.destroys {
+        let within = match &listed.destroys {
             Destroys::Changes {
                 tree,
-                staged,
+                paths,
+                undecided,
+            } => {
+                let (tree, paths) = if *undecided {
+                    self.decide(paths)?
+                } else {
+                    (tree.clone(), pathspecs(paths))
+                };
+                if *undecided && paths.is_empty() {
+                    return Ok(work);
+                }
+                match tree.as_deref() {
+                    None => work.changed = self.names(&NAMES, None, &paths)?,
+                    Some("HEAD") => work.changed = self.uncommitted(&paths)?,
+                    Some(tree) if tree.contains(UNKNOWN) => {
+                        work.changed = self.uncommitted(&paths)?;
+                        work.untracked = self.untracked(&paths)?;
+                    }
+                    Some(tree) => {
+                        if !self.is_tree(tree)? {
+                            return Err("the commit or branch it names is not in this repository");
+                        }
+                        work.changed = self.uncommitted(&paths)?;
+                        let mut added = NAMES.to_vec();
+                        added.extend(["--no-renames", "--diff-filter=A", "HEAD"]);
+                        work.untracked = self.names(&added, Some(tree), &paths)?;
+                        work.untracked.retain(|name| in_the_way(&top.join(name)));
+                    }
+                }
+                if listed.after_change {
+                    work.untracked.extend(self.untracked(&paths)?);
+                }
+                paths
+            }
+            Destroys::Untracked {
+                forced,
+                options,
                 paths,
             } => {
-                let tree = tree.as_deref().unwrap_or("HEAD");
-                let base = staged.then_some("HEAD");
-                work.changed =
-                    self.names(&["diff", "--no-relative", "--name-only", "-z"], base, paths)?;
-                if tree.contains(UNKNOWN) {
-                    work.untracked = self.untracked()?;
-                } else if *staged && tree != "HEAD" {
-                    let added = [
-                        "diff",
-                        "--no-relative",
-                        "--no-renames",
-                        "--diff-filter=A",
-                        "--name-only",
-                        "-z",
-                        "HEAD",
-                    ];
-                    work.untracked = self.names(&added, Some(tree), paths)?;
-                    work.untracked.retain(|name| in_the_way(&top.join(name)));
+                let setting = [
+                    "config",
+                    "--type=bool",
+                    "--default=true",
+                    "clean.requireForce",
+                ];
+                if !forced && self.git(&setting)? != "false\n" {
+                    return Ok(work);
                 }
-            }
-            Destroys::Untracked { forced, arguments } => {
-                if !forced
-                    && self.git(&[
-                        "config",
-                        "--type=bool",
-                        "--default=true",
-                        "clean.requireForce",
-                    ])? != "false\n"
-                {
-                    return Some(work);
-                }
-                // The dry run comes first and nothing in `arguments` undoes it: `clean` builds them, one by one.
+                // The dry run comes first and nothing in `options` undoes it: `clean` builds them, one by one.
                 let mut dry_run = vec!["clean", "--dry-run"];
-                dry_run.extend(arguments.iter().map(String::as_str));
+                dry_run.extend(options.iter().map(String::as_str));
+                dry_run.push("--");
+                dry_run.extend(paths.iter().map(String::as_str));
                 work.untracked = self
                     .git(&dry_run)?
                     .lines()
                     .filter_map(|line| line.strip_prefix("Would remove "))
                     .map(str::to_owned)
                     .collect();
+                paths.clone()
             }
-        }
+        };
         if listed.after_change {
-            work.changed.extend(self.names(
-                &["diff", "--no-relative", "--name-only", "-z"],
-                Some("HEAD"),
-                &[],
-            )?);
-            work.untracked.extend(self.untracked()?);
+            work.changed.extend(self.uncommitted(&within)?);
         }
-        Some(work)
+        Ok(work)
     }
 
-    fn untracked(&self) -> Option<BTreeSet<String>> {
-        let everywhere = [":/".to_owned()];
-        self.names(
-            &["ls-files", "--others", "--exclude-standard", "-z"],
-            None,
-            &everywhere,
-        )
+    /// Whether `git checkout` with one word and no `--` only switches to a branch, which destroys nothing. Where the
+    /// command moves to another folder first, a name that is a commit here is taken for one there.
+    fn switches(&self, listed: &Listed) -> bool {
+        let Destroys::Changes {
+            paths,
+            undecided: true,
+            ..
+        } = &listed.destroys
+        else {
+            return false;
+        };
+        let [word] = paths.as_slice() else {
+            return false;
+        };
+        if hides_word(word) || word.starts_with(':') {
+            return false;
+        }
+        // A name git knows neither as a commit nor as a file may be a branch of a remote.
+        self.is_tree(word) == Ok(true)
+            || (listed.unclear.is_none()
+                && self
+                    .names(&["ls-files", "-z"], None, paths)
+                    .is_ok_and(|files| files.is_empty()))
+    }
+
+    /// Tells the tree from the paths where no `--` does, as git does. With no paths, it switches to a branch.
+    fn decide(&self, words: &[String]) -> Result<(Option<String>, Vec<String>), Failure> {
+        let (first, rest) = words.split_first().ok_or(FAILED)?;
+        if hides_word(first) {
+            // It may be a path, or a tree and paths. When it is the only word it is often a branch, which keeps
+            // untracked files.
+            let tree = if rest.is_empty() { "HEAD" } else { "\0" };
+            return Ok((Some(tree.to_owned()), vec![":/".to_owned()]));
+        }
+        // The commit two branches share, which `rev-parse` cannot verify.
+        if first.contains("...") {
+            return Ok((Some("\0".to_owned()), pathspecs(rest)));
+        }
+        if !first.starts_with(':') && self.is_tree(first)? {
+            return Ok((Some(first.clone()), pathspecs(rest)));
+        }
+        Ok((None, pathspecs(words)))
+    }
+
+    fn is_tree(&self, name: &str) -> Result<bool, Failure> {
+        let tree = format!("{name}^{{tree}}");
+        match self.git(&[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &tree,
+        ]) {
+            Ok(_) => Ok(true),
+            Err(FAILED) => Ok(false),
+            Err(why) => Err(why),
+        }
+    }
+
+    /// The files whose text in the work tree or in the index is in no commit.
+    fn uncommitted(&self, paths: &[String]) -> Result<BTreeSet<String>, Failure> {
+        let mut names = self.names(&NAMES, Some("HEAD"), paths)?;
+        let staged = [&NAMES[..], &["--cached"]].concat();
+        names.extend(self.names(&staged, Some("HEAD"), paths)?);
+        Ok(names)
+    }
+
+    fn untracked(&self, paths: &[String]) -> Result<BTreeSet<String>, Failure> {
+        let listing = ["ls-files", "--others", "--exclude-standard", "-z"];
+        if paths.is_empty() {
+            return self.names(&listing, None, &[":/".to_owned()]);
+        }
+        self.names(&listing, None, paths)
     }
 
     /// The names a git command lists for a revision and paths.
@@ -539,7 +774,7 @@ impl Repository<'_> {
         command: &[&str],
         revision: Option<&str>,
         paths: &[String],
-    ) -> Option<BTreeSet<String>> {
+    ) -> Result<BTreeSet<String>, Failure> {
         let mut arguments = command.to_vec();
         // A revision that starts with a dash would be read as an option.
         arguments.extend(revision.is_some().then_some("--end-of-options"));
@@ -547,16 +782,21 @@ impl Repository<'_> {
         arguments.push("--");
         arguments.extend(paths.iter().map(String::as_str));
         let listing = self.git(&arguments)?;
-        Some(listing.split_terminator('\0').map(str::to_owned).collect())
+        Ok(listing.split_terminator('\0').map(str::to_owned).collect())
     }
 
-    /// What a git command prints, up to a limit, or nothing when it fails or takes too long.
-    fn git(&self, arguments: &[&str]) -> Option<String> {
+    /// What a git command prints, up to a limit.
+    fn git(&self, arguments: &[&str]) -> Result<String, Failure> {
+        const SLOW: Failure = "git did not answer in time";
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(SLOW);
+        }
         let mut child = Command::new("git")
             // The repository's own monitor is a program that would run, and one that git may leave running.
             .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"])
             .args(arguments)
-            .current_dir(self.folder?)
+            .current_dir(self.folder.ok_or("Claude Code did not name the folder")?)
             // Read in one language, write nothing, fetch nothing.
             .env("LC_ALL", "C")
             .env("GIT_OPTIONAL_LOCKS", "0")
@@ -564,24 +804,39 @@ impl Repository<'_> {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
+            // A group of its own, so that what git starts can be stopped with it.
+            .process_group(0)
             .spawn()
-            .ok()?;
-        let stdout = child.stdout.take()?;
+            .map_err(|_| "it cannot run git in this folder")?;
+        let stdout = child.stdout.take().ok_or(FAILED)?;
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let mut listing = Vec::new();
             let read = stdout.take(LARGEST_LISTING).read_to_end(&mut listing);
             let _ = sender.send(read.map(|_| listing));
         });
-        let left = self.deadline.saturating_duration_since(Instant::now());
         let Ok(Ok(listing)) = receiver.recv_timeout(left) else {
+            // The standard library stops one process, and a shell's own `kill` a group.
+            let _ = Command::new("/bin/sh")
+                .args(["-c", "kill -s KILL -- \"-$0\""])
+                .arg(child.id().to_string())
+                .stderr(Stdio::null())
+                .status();
             let _ = child.kill();
-            return None;
+            return Err(SLOW);
         };
         let cut = listing.len() as u64 == LARGEST_LISTING;
-        (cut || child.wait().ok()?.success())
-            .then(|| String::from_utf8_lossy(&listing).into_owned())
+        if cut || child.wait().is_ok_and(|status| status.success()) {
+            Ok(String::from_utf8_lossy(&listing).into_owned())
+        } else {
+            Err(FAILED)
+        }
     }
+}
+
+/// Gives a failure that says only that git failed the words that fit where it did.
+fn instead(why: Failure, words: Failure) -> Failure {
+    if why == FAILED { words } else { why }
 }
 
 /// Whether anything stands where git would put a file, a file in place of one of its folders included.
