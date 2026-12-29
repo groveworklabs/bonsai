@@ -1,12 +1,17 @@
 name: Release engine
 
-# A pull request that changes this file only builds. CONTRIBUTING.md section 6 says how a release is cut.
+# A pull request that changes what the builds rest on only builds. CONTRIBUTING.md section 6 says how a release is cut.
 on:
   push:
     tags: ["engine-v*"]
   pull_request:
     branches: [main, "epic/**"]
-    paths: [.github/workflows/release.yml]
+    paths:
+      - .github/workflows/release.yml
+      - rust-toolchain.toml
+      - Cargo.toml
+      - Cargo.lock
+      - Makefile
 
 permissions:
   contents: read
@@ -145,11 +150,19 @@ jobs:
           path: assets
           merge-multiple: true
 
-      - name: Create the draft release, with the lines for plugin/engine-pin
+      - name: Create the draft release, unless the tag has moved
         run: |
           set -euo pipefail
+          # The full ref: a shorter form does not find an annotated tag's commit.
+          commit=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG names $commit, and this run built $GITHUB_SHA"
+            exit 1
+          fi
           cd assets
           {
+            echo "Built from commit $GITHUB_SHA."
+            echo
             echo 'Lines for `plugin/engine-pin`:'
             echo
             echo '```text'
