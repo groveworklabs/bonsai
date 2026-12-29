@@ -21,11 +21,13 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **An unknown word.** The program, the subcommand or an option is in a substitution, a pattern, braces, an array, an escape such as `$'\x67'`, or a variable that the command does not set, sets twice, or splits with `IFS`. A program it cannot name counts only when the command also mentions a form.
 - **An unsure place.** The command mentions a form, and also holds quotes inside `${…}`, a quote with no end, a `case` inside a substitution, a `<<` that may be a shift, or a `#` in parentheses or right after one, which zsh may read as part of a pattern.
 - **A shell that is fed.** The command mentions a form, and a shell in it reads its commands from a pipe, a here-document or a file under `/dev`.
-- **Another folder.** The command changes the folder first, also behind `command`, `builtin`, `noglob` or `nocorrect` and with an option of `env`, `sudo` or `find`, or names another repository. For `git checkout` with a single word, which may be a branch in one repository and a file in another, it follows `git -C` when the folder is written out, and lets git find the folder as it will for the command. It never follows a `cd`, because it cannot know where the shell ends up.
+- **Another folder.** The command changes the folder first, also behind `command`, `builtin`, `noglob` or `nocorrect` and with an option of `env`, `sudo` or `find`, or names another repository. For `git checkout` with a single word, which may be a branch in one repository and a file in another, it follows `git -C` when the folder is written out, and lets git find the folder as it will for the command. It never follows a `cd`, because it cannot know where the shell ends up. A `cd` in parentheses or in a substitution counts only there.
 - **Other settings and options.** The command gives git an option before the subcommand, unless it is one the guard knows to change nothing here: `-p`, `--paginate`, `-P`, `--no-pager`, `--no-optional-locks`, `--no-lazy-fetch` or `--no-advice`. A variable such as `GIT_CONFIG_COUNT`, `GIT_ICASE_PATHSPECS` or `HOME` counts too, and so does an earlier `git config` in the same command, unless it plainly only reads. With `-c` or `--config-env`, a single word that names a commit still only switches to it.
+- **Files git was told to skip.** The command gives `git checkout` the option `--ignore-skip-worktree-bits`, and git does not list a change to such a file.
 - **An exclusion it cannot read.** A pattern given to `git clean` with `-e` is in a variable, a substitution or a pattern of the shell.
 - **A repository that defines a filter.** Its own configuration has a `filter.*` setting. Comparing files would run that program, so the guard asks without reading the files. A filter in the user's own configuration, such as that of git-lfs, still runs.
 - **A submodule.** The guard never looks inside one, because git would run what the submodule's own configuration names. Where a submodule is checked out, it asks when the command may reach into it: with `--recurse-submodules` or `submodule.recurse`, with a word it cannot read that may be that option, with a commit that has something else in the submodule's place, with a commit it does not know or that an earlier part of the command may have moved, and after an earlier part that may have staged something else there. Any other listed command leaves the files in a submodule alone, so a change to them is no reason to ask.
+- **A name that is not in UTF-8.** Git lists one where the guard reads names, and the guard would look for another file.
 - **A long listing.** Git lists more than 1 MiB of names, so the guard would not see them all.
 - **A commit that is fetched first.** The command fetches, and then resets to or checks out from a name the fetch can move, such as `origin/main`. The guard asks when there is any untracked file, because the new commit may have one in its place. `HEAD` and a local branch stay known, unless the fetch names a branch to move. It does not count ignored files here.
 - **A long command.** It is over 64 KiB, nests too deep or takes too long to follow.
@@ -42,7 +44,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - It does not see which commits an earlier part of the same command makes, so an untracked file that stands in the way of one is not named.
 - It reads where a name points before the command runs. A branch that an earlier part of the same command moves without a fetch, as `git branch -f` does, is judged by where it pointed before, and so is `origin/main` after a `git push` to it.
 - It does not know every command that destroys work. `git checkout -f`, with a branch or without one, `git switch -f` and `git reset --merge` are among those it does not list yet. So is a switch to a branch that has something else where a submodule stands, when it is written any other way than `git checkout <branch>`, as with `git switch`.
-- It does not see a change to a file git was told to assume unchanged.
+- It does not see a change to a file git was told to assume unchanged, or a change to one git was told to skip when a checkout takes that file from another commit.
 - It does not count commits that a reset leaves without a branch.
 
 ## The states
@@ -74,7 +76,10 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | outside | `a.txt` and `b.txt`, and no repository |
 | broken | a repository whose `HEAD` cannot be read |
 | long listing | a branch `many` with 6,000 files of long names and a file `scratch`, and an untracked file `scratch` |
+| name not in UTF-8 | a branch `latin` with a file whose name is not in UTF-8 |
 | linked folder | the same as "nested repository", and a link `link` to a folder in it, `subrepo/deep` |
+| magic submodule | the same as "submodule", but it stands at `:lib`, and git has not set it up as one |
+| skipped file | a change to `a.txt`, which git was told to skip in the folder |
 | magic name | a change to a tracked file named `:b.txt` |
 | nested repository | another repository in `subrepo`, whose only branch is `trunk`, with a change to its file `main` |
 | excluded by a setting | a new file `kept.txt`, which the file that `core.excludesFile` names ignores |
@@ -567,7 +572,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `cd subrepo && git checkout trunk` | nested repository | main | ask |
 | `git -C subrepo checkout trunk` | nested repository | main | nothing |
 | `cd subrepo && cd .. && git checkout main` | nested repository | main | ask |
-| `(cd subrepo && ls) && git checkout main` | nested repository | main | ask |
+| `(cd subrepo && ls) && git checkout main` | nested repository | main | nothing |
 | `git checkout main && (cd subrepo && ls)` | nested repository | main | nothing |
 | `git checkout main; for d in subrepo; do (cd $d && ls); done` | nested repository | main | nothing |
 | `bash -c 'echo "$1"' _ 'git reset --hard'` | unstaged | main | nothing |
@@ -704,8 +709,8 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `env -C subrepo eval 'git checkout main'` | nested repository | main | ask |
 | `env -C subrepo sh -c 'sh -c "git checkout main"'` | nested repository | main | ask |
 | `env -C subrepo sh -c 'echo $(git checkout main)'` | nested repository | main | ask |
-| `find . -execdir git checkout main \;` | nested repository | main | ask |
-| `git -C subrepo rebase -x 'git checkout main' trunk` | nested repository | main | ask |
+| `find . -execdir sh -c 'git checkout main' \;` | nested repository | main | ask |
+| `git -C subrepo rebase trunk -x 'git checkout main'` | nested repository | main | ask |
 | `git -C subrepo bisect run sh -c 'git checkout main'` | nested repository | main | ask |
 | `cd subrepo && sh -c 'git checkout main'` | nested repository | main | ask |
 | `git --no-literal-pathspecs reset --hard` | clean | main | ask |
@@ -727,7 +732,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git add -$F x.log && git reset --hard` | ignored | main | ask |
 | `echo -f x.log \| xargs git add; git reset --hard` | ignored | main | ask |
 | `git add "$FLAGS" x.log && git reset --hard` | ignored | subagent | deny |
-| `git -C . -C subrepo checkout trunk` | nested repository | main | nothing |
+| `git -C subrepo -C deep checkout trunk` | linked folder | main | nothing |
 | `git -C 'subrepo' checkout trunk` | nested repository | main | nothing |
 | `sudo -n sh -c 'git checkout main'` | nested repository | main | nothing |
 | `env -i sh -c 'git checkout main'` | nested repository | main | nothing |
@@ -742,3 +747,43 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git checkout -- . ':!*.txt'` | unstaged | main | nothing |
 | `git checkout -- :b.txt` | magic name | main | nothing |
 | `git add -- "$FLAGS" && git reset --hard` | ignored | main | nothing |
+| `env git -C subrepo bisect run git checkout main` | nested repository | main | ask |
+| `command git -C subrepo bisect run git checkout main` | nested repository | main | ask |
+| `sudo git -C subrepo bisect run git checkout main` | nested repository | main | ask |
+| `nohup git -C subrepo bisect run git checkout main` | nested repository | main | ask |
+| `timeout 5 git -C subrepo bisect run git checkout main` | nested repository | main | ask |
+| `env git -C subrepo bisect run sh -c 'git checkout main'` | nested repository | main | ask |
+| `command git -C subrepo bisect run sh -c 'git checkout main'` | nested repository | main | ask |
+| `env git -C subrepo bisect run git checkout main` | nested repository | subagent | deny |
+| `command git submodule foreach 'git reset --hard'` | unstaged | main | ask |
+| `env -u git sh -c 'git reset --hard'` | unstaged | main | ask |
+| `sudo -u git bash -c 'git reset --hard'` | unstaged | main | ask |
+| `env git bisect run git checkout main` | nested repository | main | nothing |
+| `env git commit -m 'git reset --hard'` | unstaged | main | nothing |
+| `git reset --hard file` | magic submodule | main | ask |
+| `git checkout file -- .` | magic submodule | main | ask |
+| `git checkout file` | magic submodule | main | ask |
+| `git reset --hard file` | magic submodule | subagent | deny |
+| `git reset --hard other` | magic submodule | main | nothing |
+| `git add * && git reset --hard` | ignored | main | ask |
+| `git add ?f && git reset --hard` | ignored | main | ask |
+| `git add [-]f && git reset --hard` | ignored | main | ask |
+| `git add * && git reset --hard` | ignored | subagent | deny |
+| `git add '*' && git reset --hard` | ignored | main | nothing |
+| `git add -- * && git reset --hard` | ignored | main | nothing |
+| `git checkout --ignore-skip-worktree-bits -- a.txt` | skipped file | main | ask |
+| `git checkout --ignore-skip -- .` | skipped file | main | ask |
+| `git checkout --ignore-skip-worktree-bits -- a.txt` | skipped file | subagent | deny |
+| `git checkout -- a.txt` | skipped file | main | nothing |
+| `git checkout -- --ignore-skip-worktree-bits` | clean | main | nothing |
+| `(cd subrepo && git status); git checkout main` | nested repository | main | nothing |
+| `(cd subrepo && git checkout main)` | nested repository | main | ask |
+| `(cd subrepo && git checkout main)` | nested repository | subagent | deny |
+| `cd subrepo; (ls); git checkout main` | nested repository | main | ask |
+| `(for i in 1 2; do git checkout main; cd subrepo; done)` | nested repository | main | ask |
+| `(cd subrepo; case a in a) git checkout main;; esac)` | nested repository | main | ask |
+| `(cd subrepo; case a in b) ;; a) git checkout main;; esac)` | nested repository | main | ask |
+| `f() { git checkout main; }; (cd subrepo && f)` | nested repository | main | ask |
+| `(X=$(cd subrepo && pwd); git checkout main)` | nested repository | main | nothing |
+| `git reset --hard latin` | name not in UTF-8 | main | ask |
+| `git reset --hard other` | name not in UTF-8 | main | nothing |

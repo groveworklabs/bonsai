@@ -23,7 +23,8 @@ const LARGEST_LISTING: u64 = 1 << 20;
 const LARGEST_INDEX: u64 = 64 << 20;
 /// For reading the command and everything the guard asks git.
 const GIT_TIME: Duration = Duration::from_millis(1500);
-// The launcher stops the engine after two seconds, and the command would then run unasked.
+// The launcher stops the engine after two seconds, and the command would then run unasked. A test in `tests/pin.rs`
+// holds the launcher to those two.
 const _: () = assert!(GIT_TIME.as_millis() < 2000);
 const NAMES_SHOWN: usize = 5;
 const LONGEST_NAME: usize = 100;
@@ -112,8 +113,9 @@ const IN_VARIABLE: &str = "part of the command is in a variable, a substitution 
 /// More words named `git` than this in one command are not tried one by one.
 const MOST_GITS: usize = 8;
 
-/// How the guard lists changes. Git compares the text of a file whose time alone changed, and writes no index. It tells
-/// which commit a submodule is at, and never looks inside one, where it would run what the submodule's own settings name.
+/// How the guard lists changes. Git compares the text of a file whose time alone changed, and writes no index content.
+/// It tells which commit a submodule is at, and never looks inside one, where it would run what the submodule's own
+/// settings name.
 const STATUS: [&str; 6] = [
     "status",
     "--porcelain",
@@ -359,7 +361,7 @@ fn find(command: &str) -> Option<Vec<Listed>> {
                     before.changed = true;
                     before.moved |= moves;
                     before.staged |= !moves && !call.restores_from_head();
-                    before.ignored |= call.adds_ignored(at > 0);
+                    before.ignored |= call.adds_ignored(at > 0, &words[at..]);
                 }
             }
             (at, call, form)
@@ -425,6 +427,10 @@ fn find(command: &str) -> Option<Vec<Listed>> {
             Some("the command changes the folder or names another repository first")
         } else if command.settings || call.settings || configured {
             Some("it carries a setting or an option that may change what git does")
+        } else if form == CHECKOUT && call.takes_skipped() {
+            Some(
+                "it takes files that git was told to skip, and git does not list a change to those",
+            )
         } else if unstashed {
             Some("the command takes work out of the stash first")
         } else {
@@ -637,16 +643,25 @@ impl<'a> Call<'a> {
         })
     }
 
+    /// Whether it is a `git checkout` that takes files git was told to skip too.
+    fn takes_skipped(&self) -> bool {
+        let mut options = self.arguments.iter().take_while(|word| **word != "--");
+        options.any(|word| is(word, "--ignore-skip-worktree-bits"))
+    }
+
     /// Whether it is a `git add` that may stage files git ignores: with force, or with arguments that only the shell or
     /// another program knows and that may be it.
-    fn adds_ignored(&self, fed: bool) -> bool {
-        let mut options = self.arguments.iter().take_while(|word| **word != "--");
+    fn adds_ignored(&self, fed: bool, words: &[Word]) -> bool {
+        let arguments = &words[words.len() - self.arguments.len()..];
+        let mut options = arguments.iter().take_while(|word| word.text != "--");
         ["add", "stage"].contains(&self.subcommand)
             && (fed
-                || options.any(|word| {
+                || options.any(|written| {
+                    let word = written.argument();
                     let short =
                         word.starts_with('-') && !word.starts_with("--") && word.contains('f');
-                    short || is(word, "--force") || word.starts_with(UNKNOWN)
+                    // A pattern may match a file that is named like the option.
+                    short || is(word, "--force") || word.starts_with(UNKNOWN) || written.rewritten
                 }))
     }
 
@@ -1110,7 +1125,9 @@ impl Repository<'_> {
         if submodules.is_empty() {
             return Ok(false);
         }
+        // The names are git's own, and one may look like a pattern.
         let mut arguments = vec![
+            "--literal-pathspecs",
             "ls-tree",
             "--full-tree",
             "-z",
@@ -1284,12 +1301,12 @@ impl Repository<'_> {
         let mut child = Command::new("git")
             // The repository's own monitor is a program that would run, and one that git may leave running.
             .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"])
-            // Nor any of its hooks.
+            // Nor any of its hooks. No test can hold this, because nothing the guard reads starts one now.
             .args(["-c", "core.hooksPath=/dev/null"])
             .args(self.within.iter().flat_map(|folder| ["-C", folder]))
             .args(arguments)
             .current_dir(self.folder.ok_or("Claude Code did not name the folder")?)
-            // Read in one language, write nothing, fetch nothing.
+            // Read in one language, write no index content, fetch nothing.
             .env("LC_ALL", "C")
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_NO_LAZY_FETCH", "1")
@@ -1320,7 +1337,10 @@ impl Repository<'_> {
         };
         match listing {
             None => Err("git lists more here than the guard reads"),
-            Some(listing) if status.success() => Ok(String::from_utf8_lossy(&listing).into_owned()),
+            // With another character in its place, the name would be that of another file.
+            Some(listing) if status.success() => {
+                String::from_utf8(listing).map_err(|_| "git lists a name that is not in UTF-8")
+            }
             Some(_) => Err(FAILED),
         }
     }

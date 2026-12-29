@@ -79,7 +79,7 @@ pub struct Word {
     /// Some of it came out of a variable.
     pub variable: bool,
     /// It holds a brace or a pattern outside quotes, so the shell may put something else in its place.
-    rewritten: bool,
+    pub rewritten: bool,
 }
 
 impl Word {
@@ -186,6 +186,12 @@ impl Shell {
             }
         }
     }
+
+    /// Ends a shell inside this one. What it ran again, it ran where it was then, and this one is still where it was.
+    fn leave(&mut self, outside: (bool, Option<usize>)) {
+        self.settle();
+        (self.moved, self.repeats) = outside;
+    }
 }
 
 /// How a program takes the text it runs.
@@ -281,7 +287,9 @@ impl<'a> Reader<'a> {
         }
         let mut words = Vec::new();
         let mut heredocs = Vec::new();
-        let mut open = 0_usize;
+        // What stood before each `(` that is still open. A subshell leaves the folder as it was.
+        let mut open = Vec::new();
+        let mut patterns = false;
         let mut arithmetic = false;
         // Where the commands of this line start.
         let mut line = self.shell.commands.len();
@@ -292,7 +300,7 @@ impl<'a> Reader<'a> {
                 '#' => {
                     // In parentheses, or right after one, it may be part of a pattern of zsh.
                     self.shell.unsure |=
-                        open > 0 || (self.at > 1 && self.chars[self.at - 2] == ')');
+                        !open.is_empty() || (self.at > 1 && self.chars[self.at - 2] == ')');
                     while self.peek().is_some_and(|next| next != '\n') {
                         self.at += 1;
                     }
@@ -302,9 +310,9 @@ impl<'a> Reader<'a> {
                         arithmetic |= self.peek() == Some('(');
                         self.array(&words);
                     }
-                    // The `)` of its patterns may be read as the end of the substitution.
-                    self.shell.unsure |=
-                        closes && words.iter().any(|word: &Word| word.text == "case");
+                    // The `)` of its patterns may be read as the end of the substitution, or of a subshell.
+                    patterns |= words.iter().any(|word: &Word| word.text == "case");
+                    self.shell.unsure |= closes && patterns;
                     let function = words.last().is_some_and(|word| !word.text.ends_with('='));
                     self.end(&mut words, depth, nested);
                     // A word right before a `(` is the name of a function, unless it opens an array.
@@ -318,9 +326,13 @@ impl<'a> Reader<'a> {
                             }
                             line = self.shell.commands.len();
                         }
-                        '(' => open += 1,
-                        ')' if closes && open == 0 => return,
-                        ')' => open = open.saturating_sub(1),
+                        '(' => open.push((self.shell.moved, self.shell.repeats)),
+                        ')' if closes && open.is_empty() => return,
+                        ')' => {
+                            if let Some(outside) = open.pop().filter(|_| !patterns) {
+                                self.shell.leave(outside);
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -374,8 +386,7 @@ impl<'a> Reader<'a> {
     fn apart(&mut self, read: impl FnOnce(&mut Self)) {
         let outside = (self.shell.moved, self.shell.repeats.take());
         read(self);
-        self.shell.settle();
-        (self.shell.moved, self.shell.repeats) = outside;
+        self.shell.leave(outside);
     }
 
     /// Notes the array that a parenthesis opens when a word such as `NAME=` stands right before it.
@@ -475,9 +486,10 @@ impl<'a> Reader<'a> {
         let settings = set(&HOMES)
             || variables.any(|name| name.starts_with("GIT_CONFIG") || name.ends_with("_PATHSPECS"));
         // A call of git that names another repository runs its text there too.
-        let away = elsewhere
-            || runs(&words, &RUN_ELSEWHERE)
-            || (program == "git" && words.iter().any(names_repository));
+        let away = elsewhere || runs(&words, &RUN_ELSEWHERE) || {
+            let mut call = words.iter().skip_while(|word| word.program() != "git");
+            call.any(names_repository)
+        };
         self.shell.commands.push(Command {
             words,
             nested,
@@ -1006,22 +1018,23 @@ fn text_it_runs(mut words: &[Word]) -> Option<(&[Word], Takes)> {
         return None;
     }
     let mut found = None;
-    let mut git = program == "git";
     let sources = ["source", "."].contains(&program.as_str());
     loop {
-        let runs = if git {
-            words
-                .iter()
-                .position(|word| GIT_SHELLS.contains(&word.text.as_str()))
-        } else {
-            words
-                .iter()
-                .position(|word| SHELLS.contains(&word.program().as_str()))
-                .or_else(|| (sources && found.is_none()).then_some(0))
-        };
-        let Some(runs) = runs else {
+        let git = words.iter().position(|word| word.program() == "git");
+        let of_git = git.and_then(|git| {
+            let runs = |word: &Word| GIT_SHELLS.contains(&word.text.as_str());
+            Some(git + words[git..].iter().position(runs)?)
+        });
+        // Behind another program, the word `git` may be a value, as in `sudo -u git sh`.
+        let shell = words
+            .iter()
+            .position(|word| SHELLS.contains(&word.program().as_str()))
+            .filter(|_| git != Some(0));
+        let source = (sources && found.is_none()).then_some(0);
+        let Some(runs) = of_git.into_iter().chain(shell).min().or(source) else {
             return found;
         };
+        let git = of_git == Some(runs);
         let shell = words[runs].program();
         let rest = &words[runs + 1..];
         let given = match shell.as_str() {
@@ -1048,7 +1061,6 @@ fn text_it_runs(mut words: &[Word]) -> Option<(&[Word], Takes)> {
             return found;
         }
         words = &rest[options..];
-        git = false;
     }
 }
 

@@ -283,15 +283,28 @@ answering "$BONSAI_ENGINE" <<'EOF'
 tr '\0' x </dev/zero
 EOF
 guard "engine that prints one endless line" ''
-# At the cap a line is passed on, and over it nothing is.
-for length in 1000000 1000001; do
-  answering "$BONSAI_ENGINE" <<EOF
-head -c $length /dev/zero | tr '\\0' x
+# Far longer than any answer of the engine, and passed on.
+answering "$BONSAI_ENGINE" <<'EOF'
+head -c 500000 /dev/zero | tr '\0' x
 echo
 EOF
-  expected=''
-  [ "$length" -gt 1000000 ] || expected="$(head -c "$length" /dev/zero | tr '\0' x)$newline"
-  guard "engine that prints $length characters" "$expected"
+guard "engine that prints 500000 bytes" "$(head -c 500000 /dev/zero | tr '\0' x)$newline"
+# The cap counts bytes. In such a locale a shell counts characters, and takes long over each.
+yes 😀😀😀😀😀😀😀😀😀😀 | LC_ALL=C tr -d '\n' | head -c 4000000 >"$tmp/many"
+locale=$(locale -a | grep -iE '^(en_US|C)\.utf-?8$' | head -n 1)
+[ -n "$locale" ] || fail "no UTF-8 locale to test with"
+for end in '' echo; do
+  answering "$BONSAI_ENGINE" <<EOF
+cat "$tmp/many"
+$end
+EOF
+  LC_ALL=$locale guard "engine that answers with a million wide characters and '$end'" ''
+  engine "$BONSAI_ENGINE" <<EOF
+#!/bin/sh
+cat "$tmp/many"
+$end
+EOF
+  LC_ALL=$locale guard "engine whose version is a million wide characters and '$end'" ''
 done
 
 printf '\177ELF\000\001\002 truncated' | engine "$BONSAI_ENGINE"

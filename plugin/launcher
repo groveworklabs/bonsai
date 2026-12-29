@@ -57,11 +57,13 @@ answer() {
       kill "$timer"
       echo
       echo
-    } | {
-      IFS= read -r line
+      # What the command left running may hold the pipe open, so `head` gets its fill, or finds that nobody reads.
+      cat /dev/zero
+      # A shell takes long to read a long line. An answer is far shorter than this, and without its end there is none.
+    } | head -c 1000000 | {
+      IFS= read -r line || line=''
       IFS= read -r more
-      # A shell takes long to read such a line again, and an answer is far shorter.
-      [ -n "$more" ] || [ "${#line}" -gt 1000000 ] || printf '%s\n' "$line"
+      [ -n "$more" ] || printf '%s\n' "$line"
     }
   } 4>&1 </dev/null 2>/dev/null | {
     IFS= read -r result

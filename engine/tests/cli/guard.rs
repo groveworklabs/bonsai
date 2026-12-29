@@ -114,6 +114,7 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
         | "staged submodule"
         | "moved submodule"
         | "deep submodule"
+        | "magic submodule"
         | "empty submodule" => submodule(folder, state),
         "untracked folder" => {
             fs::create_dir(folder.join("fresh")).unwrap();
@@ -133,21 +134,17 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
                 .map(|number| entry(&format!("n{number:0>184}")))
                 .collect();
             tree += &entry("scratch");
-            write("tree", &tree);
-            let mut mktree = Command::new("git");
-            mktree
-                .arg("mktree")
-                .current_dir(folder)
-                .stdin(fs::File::open(folder.join("tree")).unwrap());
-            let tree = super::run(isolated(&mut mktree), piped).stdout;
-            let tree = String::from_utf8(tree).unwrap();
-            let commit = git(
-                folder,
-                &format!("commit-tree -p HEAD -m many {}", tree.trim()),
-            );
-            git(folder, &format!("branch many {}", commit.trim()));
-            fs::remove_file(folder.join("tree")).unwrap();
+            branch(folder, "many", tree.as_bytes());
             write("scratch", "work\n");
+        }
+        "name not in UTF-8" => {
+            let blob = git(folder, "rev-parse HEAD:a.txt");
+            let entry = format!("100644 blob {}\t", blob.trim());
+            branch(folder, "latin", &[entry.as_bytes(), b"caf\xe9\n"].concat());
+        }
+        "skipped file" => {
+            git(folder, "update-index --skip-worktree a.txt");
+            write("a.txt", "work\n");
         }
         "magic name" => {
             write(":b.txt", "committed\n");
@@ -181,11 +178,29 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
     inside
 }
 
+/// Makes a branch with one commit on top of `HEAD`, whose tree holds what `git mktree` reads.
+fn branch(folder: &Path, name: &str, tree: &[u8]) {
+    let file = folder.join("tree");
+    fs::write(&file, tree).unwrap();
+    let mut mktree = Command::new("git");
+    mktree
+        .arg("mktree")
+        .current_dir(folder)
+        .stdin(fs::File::open(&file).unwrap());
+    let tree = super::run(isolated(&mut mktree), piped).stdout;
+    fs::remove_file(file).unwrap();
+    let tree = String::from_utf8(tree).unwrap();
+    let commit = format!("commit-tree -p HEAD -m {name} {}", tree.trim());
+    let commit = git(folder, &commit);
+    git(folder, &format!("branch {name} {}", commit.trim()));
+}
+
 /// Gives a repository a submodule `lib` with a change in it, and branches that put something else in its place.
 fn submodule(folder: &Path, state: &str) {
     let write = |name: &str, text: &str| fs::write(folder.join(name), text).unwrap();
     let (place, instead) = match state {
         "deep submodule" => ("vendor/lib", "vendor"),
+        "magic submodule" => (":lib", ":lib"),
         _ => ("lib", "lib"),
     };
     let lib = folder.join(place);
@@ -210,8 +225,11 @@ fn submodule(folder: &Path, state: &str) {
     git(folder, &format!("{config}.path {place}"));
     git(folder, &format!("{config}.url ./lib"));
     git(folder, "-c advice.addEmbeddedRepo=false add .");
-    git(folder, "submodule -q init");
-    git(folder, "submodule --quiet absorbgitdirs");
+    // `git submodule` reads such a path as a pattern.
+    if state != "magic submodule" {
+        git(folder, "submodule -q init");
+        git(folder, "submodule --quiet absorbgitdirs");
+    }
     if state != "staged submodule" {
         git(folder, "commit -q -m third");
     }
@@ -318,7 +336,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).enumerate().collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 656);
+    assert_eq!(rows.len(), 696);
     let wrong: Vec<String> = std::thread::scope(|scope| {
         let parts: Vec<_> = rows
             .chunks(rows.len().div_ceil(8))
@@ -730,7 +748,7 @@ fn a_program_of_a_submodule_does_not_run() {
 }
 
 #[test]
-fn the_guard_runs_no_program_of_the_repository_and_writes_nothing() {
+fn the_guard_runs_no_program_of_the_repository_and_writes_no_index_content() {
     let folder = Folder::new("programs of its own");
     repository(&folder.0, "unstaged");
     // Settings that name programs. A filter has a test of its own.
