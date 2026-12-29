@@ -143,19 +143,34 @@ fn answer(command: &str, folder: Option<&str>, subagent: bool) -> Option<(&'stat
         let work = listed
             .unclear
             .map_or_else(|| repository.at_risk(listed), Err);
-        let reason = match work {
-            Err(why) => {
-                format!("Bonsai's guard cannot tell what `{form}` would destroy here: {why}.")
-            }
-            Ok(work) if work.is_empty() => continue,
-            Ok(work) if listed.maybe => format!(
-                "Bonsai's guard cannot tell whether this would destroy {}: {IN_VARIABLE}.",
-                work.describe()
-            ),
-            Ok(work) => format!("`{form}` would destroy {}.", work.describe()),
+        let unsure = |work: &Work, why| {
+            let work = work.describe();
+            format!("Bonsai's guard cannot tell whether this would destroy {work}: {why}.")
         };
-        if !reasons.contains(&reason) {
-            reasons.push(reason);
+        let mut say = |reason| {
+            if !reasons.contains(&reason) {
+                reasons.push(reason);
+            }
+        };
+        match work {
+            Err(why) => say(format!(
+                "Bonsai's guard cannot tell what `{form}` would destroy here: {why}."
+            )),
+            Ok((work, in_the_way)) => {
+                if !work.is_empty() {
+                    say(if listed.maybe {
+                        unsure(&work, IN_VARIABLE)
+                    } else {
+                        format!("`{form}` would destroy {}.", work.describe())
+                    });
+                }
+                if !in_the_way.is_empty() {
+                    say(unsure(
+                        &in_the_way,
+                        "an earlier part of the command fetches commits",
+                    ));
+                }
+            }
         }
     }
     (!reasons.is_empty()).then(|| ("ask", reasons.join(" ")))
@@ -181,8 +196,20 @@ struct Before {
     staged: bool,
     /// Moved `HEAD`, so a commit named after it is another one by now.
     moved: bool,
-    /// Brought commits, so any other name may be another commit too.
-    pulled: bool,
+    fetched: Fetched,
+}
+
+/// Which names the fetches before a form may have moved. Each one moves those above it too.
+#[derive(Clone, Copy, Default, PartialEq, PartialOrd)]
+enum Fetched {
+    #[default]
+    Nothing,
+    /// Every name but `HEAD` and those of local branches.
+    Remote,
+    /// Local branches too.
+    Local,
+    /// `HEAD` too, without the files.
+    Head,
 }
 
 enum Destroys {
@@ -263,11 +290,14 @@ fn find(command: &str) -> Option<Vec<Listed>> {
                         ["pop", "apply", "branch"].contains(word) || word.contains(UNKNOWN)
                     });
                 configured |= call.subcommand == "config";
+                let fetched = call.fetches();
+                if fetched > before.fetched {
+                    before.fetched = fetched;
+                }
                 if !HARMLESS.contains(&call.subcommand) {
                     let moves = MOVERS.contains(&call.subcommand);
                     before.changed = true;
                     before.moved |= moves;
-                    before.pulled |= call.subcommand == "pull";
                     before.staged |= !moves && !call.restores_from_head();
                 }
             }
@@ -454,6 +484,34 @@ impl<'a> Call<'a> {
             "clean" => clean(&arguments, self.unforced || unforced),
             "checkout" => checkout(&arguments),
             _ => None,
+        }
+    }
+
+    /// Which names it may move because it fetches commits.
+    fn fetches(&self) -> Fetched {
+        let any = |wanted: &dyn Fn(&str) -> bool| self.arguments.iter().any(|word| wanted(word));
+        let short = |word: &str, letter: char| {
+            word.starts_with('-') && !word.starts_with("--") && word.contains(letter)
+        };
+        let fetches = match self.subcommand {
+            "fetch" | "pull" => true,
+            "remote" => any(&|word| {
+                ["update", "set-head"].contains(&word)
+                    || is(word, "--fetch")
+                    || short(word, 'f')
+                    || word.contains(UNKNOWN)
+            }),
+            _ => false,
+        };
+        if !fetches {
+            Fetched::Nothing
+        } else if !any(&|word| word.contains([':', UNKNOWN])) {
+            Fetched::Remote
+        } else if any(&|word| is(word, "--update-head-ok") || short(word, 'u')) {
+            Fetched::Head
+        } else {
+            // `<from>:<to>` names the branch it moves.
+            Fetched::Local
         }
     }
 
@@ -696,30 +754,36 @@ type Failure = &'static str;
 const FAILED: Failure = "git cannot read this repository";
 
 impl Repository<'_> {
-    /// What a listed form would destroy.
-    fn at_risk(&self, listed: &Listed) -> Result<Work, Failure> {
+    /// What a listed form would destroy, and what it may if a commit that is not here yet has a file in its place.
+    fn at_risk(&self, listed: &Listed) -> Result<(Work, Work), Failure> {
         // Fails outside a work tree, where `git diff` would compare two folders.
         let top = self
             .git(&["rev-parse", "--show-toplevel"])
             .map_err(|why| instead(why, "it cannot read a git repository in this folder"))?;
         let top = Path::new(top.trim_end_matches('\n'));
         let mut work = Work::default();
+        let mut in_its_way = Work::default();
         let within = match &listed.destroys {
             Destroys::Changes {
                 tree,
                 paths,
                 undecided,
             } => {
+                let fetched = listed.before.fetched;
                 let (tree, paths) = if *undecided {
-                    self.decide(paths)?
+                    self.decide(paths, fetched)?
                 } else {
                     (tree.clone(), pathspecs(paths))
                 };
                 if *undecided && paths.is_empty() {
-                    return Ok(work);
+                    return Ok((work, in_its_way));
                 }
                 match tree.as_deref() {
                     None => work.changed = self.names(&NAMES, None, &paths)?,
+                    Some(tree) if !tree.contains(UNKNOWN) && self.may_move(tree, fetched)? => {
+                        work.changed = self.uncommitted(&paths)?;
+                        in_its_way.untracked = self.untracked(&paths)?;
+                    }
                     Some("HEAD") => work.changed = self.uncommitted(&paths)?,
                     Some(tree) if tree.contains(UNKNOWN) => {
                         work.changed = self.uncommitted(&paths)?;
@@ -739,9 +803,8 @@ impl Repository<'_> {
                 let before = &listed.before;
                 let named = tree.as_deref().filter(|tree| *tree != "HEAD");
                 let relative = |tree: &str| tree.contains(['@', '~', '^']) || tree.contains("HEAD");
-                let another =
-                    named.is_some_and(|tree| before.pulled || (before.moved && relative(tree)));
-                if before.staged || another {
+                if before.staged || (before.moved && named.is_some_and(relative)) {
+                    in_its_way = Work::default();
                     work.untracked.extend(self.untracked(&paths)?);
                 }
                 paths
@@ -758,7 +821,7 @@ impl Repository<'_> {
                     "clean.requireForce",
                 ];
                 if !forced && self.git(&setting)? != "false\n" {
-                    return Ok(work);
+                    return Ok((work, in_its_way));
                 }
                 // The dry run comes first and nothing in `options` undoes it: `clean` builds them, one by one.
                 let mut dry_run = vec!["clean", "--dry-run"];
@@ -777,7 +840,7 @@ impl Repository<'_> {
         if listed.before.changed {
             work.changed.extend(self.uncommitted(&within)?);
         }
-        Ok(work)
+        Ok((work, in_its_way))
     }
 
     /// Whether `git checkout` with one word and no `--` only switches to a branch, which destroys nothing. Where the
@@ -799,14 +862,15 @@ impl Repository<'_> {
         }
         // A name git knows neither as a commit nor as a file may be a branch of a remote.
         self.is_tree(word) == Ok(true)
-            || (listed.unclear.is_none()
-                && self
-                    .names(&["ls-files", "-z"], None, paths)
-                    .is_ok_and(|files| files.is_empty()))
+            || (listed.unclear.is_none() && self.is_tracked(word) == Ok(false))
     }
 
     /// Tells the tree from the paths where no `--` does, as git does. With no paths, it switches to a branch.
-    fn decide(&self, words: &[String]) -> Result<(Option<String>, Vec<String>), Failure> {
+    fn decide(
+        &self,
+        words: &[String],
+        fetched: Fetched,
+    ) -> Result<(Option<String>, Vec<String>), Failure> {
         let (first, rest) = words.split_first().ok_or(FAILED)?;
         if hides_word(first) {
             // It may be a path, or a tree and paths. When it is the only word it is often a branch, which keeps
@@ -821,7 +885,28 @@ impl Repository<'_> {
         if !first.starts_with(':') && self.is_tree(first)? {
             return Ok((Some(first.clone()), pathspecs(rest)));
         }
+        // A name that is neither may come with the fetch.
+        if fetched > Fetched::Nothing && !rest.is_empty() && !self.is_tracked(first)? {
+            return Ok((Some(first.clone()), pathspecs(rest)));
+        }
         Ok((None, pathspecs(words)))
+    }
+
+    fn is_tracked(&self, path: &str) -> Result<bool, Failure> {
+        let files = self.names(&["ls-files", "-z"], None, &[path.to_owned()])?;
+        Ok(!files.is_empty())
+    }
+
+    /// Whether a fetch may have made a name mean another commit than it does now.
+    fn may_move(&self, name: &str, fetched: Fetched) -> Result<bool, Failure> {
+        let base = name.split(['~', '^']).next().unwrap_or_default();
+        Ok(match fetched {
+            Fetched::Nothing => false,
+            Fetched::Head => true,
+            _ if ["HEAD", "@"].contains(&base) => false,
+            Fetched::Local => true,
+            Fetched::Remote => !self.is_tree(&format!("refs/heads/{base}"))?,
+        })
     }
 
     fn is_tree(&self, name: &str) -> Result<bool, Failure> {

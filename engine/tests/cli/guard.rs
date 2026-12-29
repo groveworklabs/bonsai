@@ -101,6 +101,14 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
         }
         "untracked" => write("new.txt", "work\n"),
         "unrelated untracked" => write("notes.txt", "work\n"),
+        "clone" | "clone with notes" => {
+            git(folder, "remote add origin .");
+            git(folder, "update-ref refs/remotes/origin/main HEAD");
+            git(folder, "branch -q -u origin/main");
+            if state == "clone with notes" {
+                write("notes.txt", "work\n");
+            }
+        }
         "submodule" => {
             let lib = folder.join("lib");
             fs::create_dir(&lib).unwrap();
@@ -216,7 +224,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).enumerate().collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 363);
+    assert_eq!(rows.len(), 407);
     let wrong: Vec<String> = std::thread::scope(|scope| {
         let parts: Vec<_> = rows
             .chunks(rows.len().div_ceil(8))
@@ -281,6 +289,27 @@ fn the_question_names_what_would_be_destroyed() {
     // Only the command's own paths, also after a command that may change what is at risk.
     let own = question("git stash && git checkout -- b.txt");
     assert!(own.ends_with(r#"uncommitted changes to "b.txt"."#), "{own}");
+}
+
+#[test]
+fn the_question_says_that_a_fetch_may_bring_a_file() {
+    let folder = Folder::new("fetch");
+    repository(&folder.0, "clone with notes");
+    let question = |command| ask(&folder.0, command).unwrap().1;
+    let may = "Bonsai's guard cannot tell whether this would destroy files git does not track: \
+               \"notes.txt\": an earlier part of the command fetches commits.";
+    for command in [
+        "git fetch && git reset --hard origin/main",
+        "git pull && git reset --hard origin/main",
+        "git fetch && git checkout origin/main -- .",
+    ] {
+        assert_eq!(question(command), may);
+    }
+    fs::write(folder.0.join("a.txt"), "work\n").unwrap();
+    assert_eq!(
+        question("git fetch && git reset --hard origin/main"),
+        format!("`git reset --hard` would destroy uncommitted changes to \"a.txt\". {may}")
+    );
 }
 
 #[test]

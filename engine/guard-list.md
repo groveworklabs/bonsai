@@ -22,6 +22,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **An unsure place.** The command mentions a form, and also holds quotes inside `${…}`, a quote with no end, a `case` inside a substitution, a `<<` that may be a shift, or a `#` in parentheses or right after one, which zsh may read as part of a pattern.
 - **A shell that is fed.** The command mentions a form, and a shell in it reads its commands from a pipe, a here-document or a file under `/dev`.
 - **Another folder.** The command changes the folder first, or names another repository.
+- **A commit that is fetched first.** The command fetches, and then resets to or checks out from a name the fetch can move, such as `origin/main`. The guard asks when there is any untracked file, because the new commit may have one in its place. `HEAD` and a local branch stay known, unless the fetch names a branch to move. It does not count ignored files here.
 - **A long command.** It is over 64 KiB, nests too deep or takes too long to follow.
 
 ## What it does not promise
@@ -32,7 +33,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - It does not see a form that the command takes apart and only running it would put together, such as encoded text, a function that prints the command another part runs, or a script that the command writes first.
 - It reads the text of the PowerShell tool as a POSIX shell's, so what PowerShell writes in its own way is not seen.
 - It reads the repository before the command runs, so it does not see a file that an earlier part of the same command writes.
-- It does not see which commits an earlier part of the same command fetches or makes, so an untracked file that stands in the way of one is not named.
+- It does not see which commits an earlier part of the same command makes, so an untracked file that stands in the way of one is not named.
 - It does not know every command that destroys work. `git checkout -f`, with a branch or without one, `git switch -f` and `git reset --merge` are among those it does not list yet.
 - It does not see a change to a file git was told to assume unchanged.
 - It does not count commits that a reset leaves without a branch.
@@ -50,6 +51,8 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | new file staged only | a new file `draft.txt`, staged, and then removed from the folder |
 | untracked | a new file `new.txt` |
 | unrelated untracked | a new file `notes.txt` |
+| clone | `main` follows `origin/main`, and both name the same commit |
+| clone with notes | the same, and a new file `notes.txt` |
 | untracked folder | a new file `fresh/d.txt` |
 | ignored | a new file `x.log` |
 | stash | a change to `a.txt`, stashed |
@@ -310,7 +313,6 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git restore --staged --source=other notes.txt && git reset --hard` | unrelated untracked | main | ask |
 | `git restore -SWs other . && git reset --hard` | unrelated untracked | main | ask |
 | `git switch other && git reset --hard HEAD~0` | unrelated untracked | main | ask |
-| `git pull; git reset --hard other` | unrelated untracked | main | ask |
 | `git add . && git reset --hard` | unrelated untracked | main | ask |
 | `git rebase -x 'git add -A' main && git reset --hard` | unrelated untracked | main | ask |
 | `git stash; git add -A; git reset --hard` | unrelated untracked | main | ask |
@@ -341,6 +343,30 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `X="git-reset --hard"; ${X}` | unstaged | main | ask |
 | `(echo git-checkout a.txt) \| sh` | unstaged | main | ask |
 | `env -u git git reset --hard` | clean | subagent | deny |
+| `git fetch && git reset --hard origin/main` | clone with notes | main | ask |
+| `git fetch && git reset --hard origin/main` | unstaged | main | ask |
+| `git fetch && git reset --hard origin/main` | staged only | main | ask |
+| `git fetch origin && git reset --hard origin/main` | clone with notes | main | ask |
+| `git pull && git reset --hard origin/main` | clone with notes | main | ask |
+| `git remote update && git reset --hard origin/main` | clone with notes | main | ask |
+| `git remote set-head origin -a && git reset --hard origin` | clone with notes | main | ask |
+| `git remote add -f o ../x && git reset --hard o/main` | clone with notes | main | ask |
+| `git fetch origin main && git reset --hard FETCH_HEAD` | clone with notes | main | ask |
+| `git fetch && git reset --hard @{u}` | clone with notes | main | ask |
+| `git fetch && git reset --hard @{upstream}` | clone with notes | main | ask |
+| `git fetch && git reset --hard other@{push}` | clone with notes | main | ask |
+| `git fetch --tags && git reset --hard v2` | clone with notes | main | ask |
+| `git fetch origin main:other && git reset --hard other` | clone with notes | main | ask |
+| `git fetch -u origin main:main && git reset --hard` | clone with notes | main | ask |
+| `git fetch && git checkout origin/main -- .` | clone with notes | main | ask |
+| `git fetch && git checkout origin/main notes.txt` | clone with notes | main | ask |
+| `git fetch && git checkout origin/main .` | unstaged | main | ask |
+| `bash -c 'git fetch' && git reset --hard origin/main` | clone with notes | main | ask |
+| `git fetch; git status; git reset --hard origin/main` | clone with notes | main | ask |
+| `git fetch && git reset --hard other` | untracked | main | ask |
+| `git fetch && git reset --hard origin/main` | clone | subagent | deny |
+| `git fetch && git reset --hard main@{u}` | clone with notes | main | ask |
+| `git fetch && git checkout origin/new notes.txt` | clone with notes | main | ask |
 | `git status` | unstaged | main | nothing |
 | `git status` | unstaged | subagent | nothing |
 | `git reset` | staged | main | nothing |
@@ -428,3 +454,24 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git branch \| xargs -I{} git log {}` | unstaged | main | nothing |
 | `git branch --merged \| xargs -I X git branch -d X` | unstaged | main | nothing |
 | `echo a \| xargs -I X cp X b` | unstaged | main | nothing |
+| `git fetch && git reset --hard origin/main` | clone | main | nothing |
+| `git fetch origin && git reset --hard origin/main` | clone | main | nothing |
+| `git pull && git reset --hard origin/main` | clone | main | nothing |
+| `git fetch origin main && git reset --hard FETCH_HEAD` | clone | main | nothing |
+| `git fetch -u origin main:main && git reset --hard` | clone | main | nothing |
+| `git fetch && git checkout origin/main -- .` | clone | main | nothing |
+| `git fetch && git checkout origin/main -- sub` | clone with notes | main | nothing |
+| `git fetch && git reset --hard` | unrelated untracked | main | nothing |
+| `git fetch && git reset --hard` | clean | main | nothing |
+| `git fetch && git reset --hard HEAD~0` | unrelated untracked | main | nothing |
+| `git fetch && git reset --hard other~0` | unrelated untracked | main | nothing |
+| `git pull && git reset --hard other` | unrelated untracked | main | nothing |
+| `git pull; git reset --hard other` | unrelated untracked | main | nothing |
+| `git remote -v && git reset --hard other` | unrelated untracked | main | nothing |
+| `git fetch && git checkout origin/main` | clone with notes | main | nothing |
+| `git fetch && git checkout -- b.txt` | unrelated untracked | main | nothing |
+| `git fetch && git checkout a.txt b.txt` | unrelated untracked | main | nothing |
+| `git fetch && git clean -fd sub` | unrelated untracked | main | nothing |
+| `git remote set-head origin -a && git reset --hard origin` | clone | main | nothing |
+| `git remote add -f o ../x && git reset --hard o/main` | clone | main | nothing |
+| `git fetch && git checkout a.txt .` | clone with notes | main | nothing |
