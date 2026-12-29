@@ -27,7 +27,7 @@ Where GitHub offers rulesets to this repository, two active GitHub Repository Ru
 
 To keep GitHub Actions time down, nothing runs on a push to an epic's branch, and the epic pull request is opened only when the epic's sub-issues are done.
 
-That includes CodeQL, so a task pull request has no analysis of its base to be compared with. Its `CodeQL` check needs none: it reports the alerts inside the lines the pull request changes. The epic pull request is analysed too, and its lines are the whole epic's. Analysing each push would add about four minutes of runner time to every merge, only to show earlier what the epic pull request shows.
+That includes CodeQL, so a task pull request has no analysis of its base to be compared with. Its `CodeQL` check needs none: it reports the alerts inside the lines the pull request changes. The epic pull request is analysed too, and its lines are the whole epic's. Analysing each push would add about three minutes of runner time to every merge, only to show earlier what the epic pull request shows.
 
 ---
 
