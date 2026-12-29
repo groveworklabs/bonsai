@@ -6,7 +6,7 @@ Welcome to `Bonsai`! This document establishes the repository workflow, branch n
 
 ## 1. Branch Protection
 
-Where GitHub offers rulesets to this repository, two active GitHub Repository Rulesets protect its branches; `SECURITY.md` lists any protection GitHub does not offer it.
+Where GitHub offers rulesets to this repository, three active GitHub Repository Rulesets protect it: the two below cover its branches, and **Protect engine tags** blocks updating and deleting `engine-v*` tags. `SECURITY.md` lists any protection GitHub does not offer it.
 
 **Protect main** covers `main`:
 
@@ -188,14 +188,17 @@ A change that breaks any of these waits for the next major version and is marked
 
 The owner pushes the tag and publishes. A published binary is never replaced: a mistake is fixed by releasing the next version.
 
-**Before the first tag is pushed,** the owner sets two things in the repository's settings: a ruleset that blocks updating and deleting `engine-v*` tags, and immutable releases.
+**The order.** The engine is published first. The commit that moves the pin lands on the epic's branch next, and the epic's merge brings it to `main` last. The first engine is the one exception: it is tagged on `main`, after its epic has merged, so its checksums need a second merge.
 
-**The first engine, `0.1.0`.** The pin already names `0.1.0`, with no checksum, so no engine can be installed until the last step.
+**Two settings hold a published engine in place:** the ruleset `Protect engine tags`, and immutable releases.
 
-1. Once the `v0.1.0` epic is on `main`, tag its merge commit and push the tag: `git tag engine-v0.1.0 <commit>`, then `git push origin engine-v0.1.0`.
+**The first engine, `0.1.0`.** The pin already names `0.1.0`, with no checksum, so no engine can be installed from `main` until the last step. Until then an install from `main` gives the skills and the standing rules, and no guard.
+
+1. The first epic pull request uses `Refs #3`, because the epic is not done yet. Once the owner has merged it, tag its merge commit and push the tag: `git tag engine-v0.1.0 <commit>`, then `git push origin engine-v0.1.0`.
 2. The `Release engine` workflow checks the tag against the workspace's version, builds and runs the three binaries, and puts them in a draft release. The run's summary and the draft's notes hold the commit they were built from and their checksum lines.
 3. Check the draft as described below, and publish it.
-4. A task pull request adds the three checksum lines, copied from the run's summary, to `plugin/engine-pin`. It targets the branch of the epic in progress, so `main` gets them when that epic merges.
+4. Cut `epic/v0.1.0` from `main` again; GitHub deleted it at the merge. A task pull request into it adds the three checksum lines, copied from the run's summary, to `plugin/engine-pin`, and closes #7.
+5. A second epic pull request, with `Closes #3`, brings them to `main`. The `v0.2.0` epic starts after it.
 
 **A later version.** The checksums exist only after a build, and the pin, the checksums and the plugin's version reach an epic's branch in one commit. So the build is made from the release's own task branch, and the squash merge makes its commits one.
 
