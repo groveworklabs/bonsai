@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream, UdpSocket};
 use std::process::{Child, ChildStdout, ExitCode, Stdio};
 use std::sync::mpsc;
+use std::thread::{JoinHandle, sleep};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -49,11 +50,44 @@ fn good_post(port: u16, token: &str, body: &str) -> String {
     )
 }
 
+fn good_poll(port: u16, token: &str) -> String {
+    format!("POST /poll?token={token} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n")
+}
+
+/// Whether the server has answered, without waiting for it.
+fn is_answered(connection: &TcpStream) -> bool {
+    connection.set_nonblocking(true).unwrap();
+    let answered = connection.peek(&mut [0]).is_ok();
+    connection.set_nonblocking(false).unwrap();
+    answered
+}
+
 /// The port and the token in the first line the server prints.
 fn started(line: &str) -> (u16, String) {
     let line: Value = serde_json::from_str(line).unwrap();
     let port = line["port"].as_u64().unwrap().try_into().unwrap();
     (port, line["token"].as_str().unwrap().to_owned())
+}
+
+/// Runs the server in this process, where the idle time and what comes of printing a post can be chosen.
+fn serve_here(
+    idle: Duration,
+    printed: ExitCode,
+) -> (JoinHandle<std::io::Result<ExitCode>>, u16, String) {
+    let (sender, receiver) = mpsc::channel();
+    let server = std::thread::spawn(move || {
+        bonsai::serve(ORIGIN, idle, move |line| {
+            // Only the first line is read.
+            let _ = sender.send(line.to_owned());
+            if line.starts_with("{\"post\"") {
+                printed
+            } else {
+                ExitCode::SUCCESS
+            }
+        })
+    });
+    let (port, token) = started(&receiver.recv().unwrap());
+    (server, port, token)
 }
 
 /// A running `bonsai serve`, stopped at the end.
@@ -90,6 +124,22 @@ impl Helper {
 
     fn post(&self, body: &str) -> String {
         good_post(self.port, &self.token, body)
+    }
+
+    fn poll(&self) -> String {
+        good_poll(self.port, &self.token)
+    }
+
+    /// The body of the answer to a poll, once no other poll is held.
+    fn next_event(&self) -> String {
+        loop {
+            let answer = self.ask(self.poll());
+            let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+            if !head.starts_with("HTTP/1.1 409 ") {
+                assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
+                return body.to_owned();
+            }
+        }
     }
 
     fn ask(&self, request: impl AsRef<[u8]>) -> String {
@@ -207,7 +257,7 @@ fn the_token_is_new_for_each_server_and_holds_128_bits() {
 
 #[test]
 fn no_token_is_refused() {
-    for good in [Helper::script, a_post] {
+    for good in [Helper::script, a_post, Helper::poll] {
         assert_refused("403", good, |helper, good| {
             good.replace(&format!("?token={}", helper.token), "")
         });
@@ -217,7 +267,7 @@ fn no_token_is_refused() {
 
 #[test]
 fn a_wrong_token_is_refused() {
-    for good in [Helper::script, a_post] {
+    for good in [Helper::script, a_post, Helper::poll] {
         assert_refused("403", good, |helper, good| {
             good.replace(&helper.token, &"0".repeat(32))
         });
@@ -226,7 +276,7 @@ fn a_wrong_token_is_refused() {
 
 #[test]
 fn a_wrong_host_is_refused() {
-    for good in [Helper::script, a_post] {
+    for good in [Helper::script, a_post, Helper::poll] {
         // The second is another name for this machine, the third another port on it.
         for host in [
             "attacker.example:PORT",
@@ -289,7 +339,7 @@ fn a_post_with_no_origin_is_refused() {
 
 #[test]
 fn an_oversized_head_is_refused() {
-    for good in [Helper::script, a_post] {
+    for good in [Helper::script, a_post, Helper::poll] {
         assert_refused("431", good, |_, good| {
             good.replace(
                 "\r\nHost",
@@ -361,6 +411,7 @@ fn an_unknown_path_or_method_is_refused() {
     assert_refused("404", Helper::script, |_, good| good.replace("GET", "HEAD"));
     assert_refused("404", a_post, |_, good| good.replace("POST", "PUT"));
     assert_refused("404", a_post, |_, good| good.replace("POST", "OPTIONS"));
+    assert_refused("404", Helper::poll, |_, good| good.replace("POST", "GET"));
 }
 
 #[test]
@@ -393,6 +444,98 @@ fn silent_and_slow_clients_do_not_stop_the_next_one() {
 }
 
 #[test]
+fn only_so_many_connections_are_open_at_once() {
+    let helper = Helper::start();
+    let connect = || TcpStream::connect((Ipv4Addr::LOCALHOST, helper.port)).unwrap();
+    let silent: Vec<_> = std::iter::repeat_with(connect).take(16).collect();
+    let answer = helper.ask(helper.script());
+    assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
+    // It had to wait until the time of one of the others was up.
+    assert!(silent.iter().any(is_answered));
+}
+
+#[test]
+fn a_poll_waits_for_the_next_post_and_gets_the_line_that_is_printed() {
+    let mut helper = Helper::start();
+    let poll = send(helper.port, helper.poll());
+    sleep(Duration::from_millis(500));
+    assert!(!is_answered(&poll));
+    let posted = helper.ask(helper.post("caf\u{e9}\n"));
+    assert!(posted.starts_with("HTTP/1.1 204 "), "{posted}");
+    let answer = answer(poll);
+    let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+    assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
+    assert_eq!(body, "{\"post\":\"caf\\u00e9\\n\"}\n");
+    assert_eq!(body, helper.next_line());
+}
+
+/// A browser sends an origin with every POST, `null` when it will not say which.
+#[test]
+fn a_poll_from_a_page_is_refused() {
+    for origin in [ORIGIN, "null", "http://attacker.example"] {
+        assert_refused("403", Helper::poll, |_, good| {
+            good.replace("\r\n\r\n", &format!("\r\nOrigin: {origin}\r\n\r\n"))
+        });
+    }
+}
+
+#[test]
+fn a_poll_with_a_body_is_refused() {
+    assert_refused("400", Helper::poll, |_, good| {
+        good.replace("\r\n\r\n", "\r\nContent-Length: 5\r\n\r\nhello")
+    });
+}
+
+#[test]
+fn posts_are_kept_for_the_next_poll_and_the_oldest_goes_first_when_there_are_too_many() {
+    let mut helper = Helper::start();
+    let line = |post: u32| format!("{{\"post\":\"{post}\"}}\n");
+    for post in 0..=16 {
+        let answer = helper.ask(helper.post(&post.to_string()));
+        assert!(answer.starts_with("HTTP/1.1 204 "), "{answer}");
+        assert_eq!(helper.next_line(), line(post));
+    }
+    for post in 1..=16 {
+        assert_eq!(helper.next_event(), line(post));
+    }
+    let poll = send(helper.port, helper.poll());
+    sleep(Duration::from_millis(500));
+    assert!(!is_answered(&poll));
+}
+
+#[test]
+fn a_second_poll_is_refused_and_the_first_goes_on() {
+    let helper = Helper::start();
+    let mut polls = vec![
+        send(helper.port, helper.poll()),
+        send(helper.port, helper.poll()),
+    ];
+    let start = Instant::now();
+    let second = loop {
+        assert!(start.elapsed() < PATIENCE, "both polls are held");
+        if let Some(second) = polls.iter().position(is_answered) {
+            break polls.remove(second);
+        }
+        sleep(Duration::from_millis(10));
+    };
+    let refusal = answer(second);
+    assert!(refusal.starts_with("HTTP/1.1 409 "), "{refusal}");
+    helper.ask(helper.post("hello"));
+    let answer = answer(polls.remove(0));
+    assert!(answer.ends_with("{\"post\":\"hello\"}\n"), "{answer}");
+}
+
+#[test]
+fn a_post_is_not_spent_on_a_poll_whose_client_has_gone() {
+    let helper = Helper::start();
+    let poll = send(helper.port, helper.poll());
+    sleep(Duration::from_millis(500));
+    drop(poll);
+    helper.ask(helper.post("hello"));
+    assert_eq!(helper.next_event(), "{\"post\":\"hello\"}\n");
+}
+
+#[test]
 fn listens_on_the_loopback_address_only() {
     let helper = Helper::start();
     // Connecting a datagram socket sends nothing. It makes the system choose which of its addresses it would send from.
@@ -411,14 +554,7 @@ fn listens_on_the_loopback_address_only() {
 #[test]
 fn stops_by_itself_when_nothing_it_accepts_has_come() {
     let idle = Duration::from_secs(2);
-    let (sender, receiver) = mpsc::channel();
-    let server = std::thread::spawn(move || {
-        bonsai::serve(ORIGIN, idle, |line| {
-            sender.send(line.to_owned()).unwrap();
-            ExitCode::SUCCESS
-        })
-    });
-    let (port, token) = started(&receiver.recv().unwrap());
+    let (server, port, token) = serve_here(idle, ExitCode::SUCCESS);
 
     let start = Instant::now();
     while start.elapsed() < idle + idle / 2 {
@@ -439,24 +575,35 @@ fn stops_by_itself_when_nothing_it_accepts_has_come() {
 }
 
 #[test]
+fn a_held_poll_keeps_it_going_until_its_client_has_gone() {
+    let idle = Duration::from_secs(2);
+    let (server, port, token) = serve_here(idle, ExitCode::SUCCESS);
+    let poll = send(port, good_poll(port, &token));
+    sleep(idle + idle / 2);
+    assert!(!server.is_finished());
+    assert!(!is_answered(&poll));
+
+    drop(poll);
+    let start = Instant::now();
+    while !server.is_finished() {
+        assert!(
+            start.elapsed() < PATIENCE,
+            "a poll that is gone keeps it going"
+        );
+        sleep(Duration::from_millis(10));
+    }
+    assert!(start.elapsed() > idle / 2);
+    assert_eq!(server.join().unwrap().unwrap(), ExitCode::SUCCESS);
+}
+
+#[test]
 fn stops_when_nobody_reads_what_it_prints() {
     super::assert_failed_write(&["serve", ORIGIN], super::closed_pipe);
 }
 
 #[test]
 fn stops_when_a_post_cannot_be_printed() {
-    let (sender, receiver) = mpsc::channel();
-    let server = std::thread::spawn(move || {
-        bonsai::serve(ORIGIN, PATIENCE, |line| {
-            sender.send(line.to_owned()).unwrap();
-            if line.starts_with("{\"post\"") {
-                ExitCode::FAILURE
-            } else {
-                ExitCode::SUCCESS
-            }
-        })
-    });
-    let (port, token) = started(&receiver.recv().unwrap());
+    let (server, port, token) = serve_here(PATIENCE, ExitCode::FAILURE);
     // With no answer, the page cannot take its post for received.
     assert_eq!(ask(port, good_post(port, &token, "hello")), "");
     assert_eq!(server.join().unwrap().unwrap(), ExitCode::FAILURE);

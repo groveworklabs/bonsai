@@ -1,14 +1,17 @@
-//! The helper server: lets a page the user has open load Bonsai's script and post back to the agent. It trusts neither
-//! the page nor anything else that can reach the port. `clippy.toml` refuses socket code outside this module.
+//! The helper server: lets a page the user has open load Bonsai's script and post back to the agent, which waits for a
+//! post with a poll. It trusts neither the page nor anything else that can reach the port. `clippy.toml` refuses socket
+//! code outside this module.
 #![expect(clippy::disallowed_types)]
 
+use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::fs::File;
+use std::io::ErrorKind::{TimedOut, WouldBlock};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
 use std::process::ExitCode;
 use std::str::FromStr;
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -18,9 +21,14 @@ const SCRIPT: &str = include_str!("page.js");
 const LARGEST_HEAD: u64 = 16 << 10;
 const LARGEST_BODY: u64 = 64 << 10;
 /// For all that is read from one connection.
-/// shortcut: connections are answered one at a time, so each silent client delays the next by this much; give each a
-/// thread when the long poll holds one open.
 const CONNECTION_TIME: Duration = Duration::from_secs(2);
+/// How many connections are open at once. Any more wait for one of them to end.
+const CONNECTIONS: usize = 16;
+/// How many posts are kept for the next poll. One more pushes out the oldest. It is not refused, because an agent that
+/// reads what is printed never polls, and would get no more posts.
+const KEPT: usize = 16;
+/// How often a poll looks for a post.
+const LOOK: Duration = Duration::from_millis(100);
 
 /// The status line of an answer that refuses a request.
 type Refusal = &'static str;
@@ -28,6 +36,7 @@ const MALFORMED: Refusal = "400 Bad Request";
 const FORBIDDEN: Refusal = "403 Forbidden";
 const NOT_FOUND: Refusal = "404 Not Found";
 const TOO_SLOW: Refusal = "408 Request Timeout";
+const TAKEN: Refusal = "409 Conflict";
 const NO_LENGTH: Refusal = "411 Length Required";
 const BODY_TOO_LARGE: Refusal = "413 Content Too Large";
 const HEAD_TOO_LARGE: Refusal = "431 Request Header Fields Too Large";
@@ -81,13 +90,14 @@ fn line(post: &str) -> String {
     line
 }
 
-/// Listens until it has accepted no request for as long as `idle`, or until a line cannot be printed.
+/// Listens until it has accepted no request and held no poll for as long as `idle`, or until a line cannot be printed.
+/// The threads that answer only end with the process, so the caller has to exit then.
 ///
 /// Prints one line of JSON with the port and the token, and one for each post.
 pub fn serve(
     origin: &str,
     idle: Duration,
-    print: impl Fn(&str) -> ExitCode,
+    print: impl Fn(&str) -> ExitCode + Send + Sync + 'static,
 ) -> io::Result<ExitCode> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let port = listener.local_addr()?.port();
@@ -95,7 +105,7 @@ pub fn serve(
     File::open("/dev/urandom")?.read_exact(&mut random)?;
     let token = format!("{:032x}", u128::from_ne_bytes(random));
     let session = Session {
-        origin,
+        origin: origin.to_owned(),
         hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
         query: format!("token={token}"),
     };
@@ -104,52 +114,128 @@ pub fn serve(
         return Ok(started);
     }
 
-    // The standard library cannot stop waiting for a connection, so a thread waits for them and this one keeps the time.
-    let (sender, receiver) = mpsc::sync_channel(0);
-    std::thread::spawn(move || {
-        listener
-            .incoming()
-            .flatten()
-            .try_for_each(|connection| sender.send(connection))
+    let (stop, stopped) = mpsc::channel();
+    let server = Arc::new(Server {
+        session,
+        print,
+        stop,
+        polling: Mutex::new(()),
+        state: Mutex::new(State {
+            kept: VecDeque::new(),
+            contact: Instant::now(),
+        }),
     });
-    let mut accepted = Instant::now();
-    while let Some(left) = idle.checked_sub(accepted.elapsed())
-        && let Ok(connection) = receiver.recv_timeout(left)
-    {
+    let listener = Arc::new(listener);
+    for _ in 0..CONNECTIONS {
+        let (listener, server) = (listener.clone(), server.clone());
+        std::thread::spawn(move || {
+            for connection in listener.incoming().flatten() {
+                server.answer(&connection);
+            }
+        });
+    }
+    loop {
+        let contact = server.state.lock().unwrap().contact;
+        let Some(left) = idle.checked_sub(contact.elapsed()) else {
+            return Ok(ExitCode::SUCCESS);
+        };
+        if let Ok(exit) = stopped.recv_timeout(left) {
+            return Ok(exit);
+        }
+    }
+}
+
+/// What the threads that answer share.
+struct Server<P> {
+    session: Session,
+    print: P,
+    stop: mpsc::Sender<ExitCode>,
+    /// Locked by the poll that is held.
+    polling: Mutex<()>,
+    state: Mutex<State>,
+}
+
+struct State {
+    /// The lines of the posts no poll has taken, oldest first.
+    kept: VecDeque<String>,
+    /// When a request was last accepted, or a held poll's client was last there.
+    contact: Instant,
+}
+
+impl<P: Fn(&str) -> ExitCode> Server<P> {
+    fn answer(&self, connection: &TcpStream) {
         let mut client = BufReader::new(Client {
-            connection: &connection,
+            connection,
             deadline: Instant::now() + CONNECTION_TIME,
         });
-        let request = session.read(&mut client);
+        let request = self.session.read(&mut client);
         if request.is_ok() {
-            accepted = Instant::now();
+            self.state.lock().unwrap().contact = Instant::now();
         }
-        let (status, fields, body) = match request {
-            Ok(Request::Script) => (
+        let answer = match request {
+            Ok(Request::Script) => Ok((
                 "200 OK",
                 "Content-Type: text/javascript\r\nCache-Control: no-store\r\n".to_owned(),
-                SCRIPT,
-            ),
+                SCRIPT.to_owned(),
+            )),
             Ok(Request::Post(text)) => {
-                let printed = print(&line(&text));
+                let printed = self.post(line(&text));
                 if printed != ExitCode::SUCCESS {
-                    return Ok(printed);
+                    let _ = self.stop.send(printed);
+                    return;
                 }
-                let fields = format!("Access-Control-Allow-Origin: {origin}\r\n");
-                ("204 No Content", fields, "")
+                let fields = format!("Access-Control-Allow-Origin: {}\r\n", self.session.origin);
+                Ok(("204 No Content", fields, String::new()))
             }
-            Err(refusal) => (refusal, String::new(), ""),
+            Ok(Request::Poll) => self.poll(connection).map(|line| {
+                let fields = "Content-Type: application/json\r\n".to_owned();
+                ("200 OK", fields, line + "\n")
+            }),
+            Err(refusal) => Err(refusal),
         };
+        let (status, fields, body) =
+            answer.unwrap_or_else(|refusal| (refusal, String::new(), String::new()));
         let answer = format!("HTTP/1.1 {status}\r\nConnection: close\r\n{fields}\r\n{body}");
         // A client that has gone away is no concern of the next one.
         let _ = connection
             .set_write_timeout(Some(CONNECTION_TIME))
-            .and_then(|()| (&connection).write_all(answer.as_bytes()))
+            .and_then(|()| (&*connection).write_all(answer.as_bytes()))
             .and_then(|()| connection.shutdown(Shutdown::Write));
         // Closing with something unread would discard the answer before the client reads it.
         let _ = io::copy(&mut client.take(LARGEST_BODY), &mut io::sink());
     }
-    Ok(ExitCode::SUCCESS)
+
+    /// Prints a post's line and keeps it for a poll, under one lock, so that both have the posts in the same order.
+    fn post(&self, line: String) -> ExitCode {
+        let mut state = self.state.lock().unwrap();
+        let printed = (self.print)(&line);
+        if state.kept.len() == KEPT {
+            state.kept.pop_front();
+        }
+        state.kept.push_back(line);
+        printed
+    }
+
+    /// Waits for as long as the client does, and takes the oldest line that is kept.
+    fn poll(&self, mut connection: &TcpStream) -> Result<String, Refusal> {
+        let _held = self.polling.try_lock().map_err(|_| TAKEN)?;
+        connection
+            .set_read_timeout(Some(LOOK))
+            .map_err(|_| MALFORMED)?;
+        loop {
+            // Before each look, so that no line is spent on a client that has gone away. A client has nothing to add to
+            // a poll, so anything but silence ends it.
+            match connection.read(&mut [0]) {
+                Err(error) if matches!(error.kind(), WouldBlock | TimedOut) => {}
+                _ => return Err(MALFORMED),
+            }
+            let mut state = self.state.lock().unwrap();
+            state.contact = Instant::now();
+            if let Some(line) = state.kept.pop_front() {
+                return Ok(line);
+            }
+        }
+    }
 }
 
 /// A connection whose reads all count against one deadline, so that a client that sends a byte at a time gains nothing.
@@ -171,16 +257,17 @@ impl Read for Client<'_> {
 enum Request {
     Script,
     Post(String),
+    Poll,
 }
 
 /// What a request has to carry.
-struct Session<'a> {
-    origin: &'a str,
+struct Session {
+    origin: String,
     hosts: [String; 2],
     query: String,
 }
 
-impl Session<'_> {
+impl Session {
     fn read(&self, client: &mut impl BufRead) -> Result<Request, Refusal> {
         let mut head = Vec::new();
         let mut lines = client.by_ref().take(LARGEST_HEAD);
@@ -223,6 +310,14 @@ impl Session<'_> {
         match (method, path) {
             ("GET", "/page.js") => return Ok(Request::Script),
             ("POST", "/post") => {}
+            // A browser sends an origin with every POST, so only the agent can take a post, never a page.
+            ("POST", "/poll") => {
+                return match (origin, length) {
+                    (None, None | Some("0")) => Ok(Request::Poll),
+                    (None, _) => Err(MALFORMED),
+                    _ => Err(FORBIDDEN),
+                };
+            }
             _ => return Err(NOT_FOUND),
         }
         if origin.is_none() {
