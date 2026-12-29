@@ -265,7 +265,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).enumerate().collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 497);
+    assert_eq!(rows.len(), 534);
     let wrong: Vec<String> = std::thread::scope(|scope| {
         let parts: Vec<_> = rows
             .chunks(rows.len().div_ceil(8))

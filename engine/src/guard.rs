@@ -29,7 +29,7 @@ const CLEAN: &str = "git clean";
 const CHECKOUT: &str = "git checkout -- <paths>";
 
 /// Subcommands that leave no work at risk that was not at risk before.
-/// `config` is not one: it can drop the need for force that `git clean` has.
+/// `config` is one only when it reads: a setting may change what a later command does.
 const HARMLESS: [&str; 16] = [
     "status",
     "log",
@@ -260,7 +260,7 @@ fn find(command: &str) -> Option<Vec<Listed>> {
         if PRINTERS.contains(&first.as_str()) {
             continue;
         }
-        // A setting may let `git clean` run without force.
+        // A setting may let `git clean` run without force, or change which files a command takes.
         let unforced = command.settings || configured;
         // `xargs` adds arguments that only it knows.
         let feeder = words.iter().position(|word| word.program() == "xargs");
@@ -302,12 +302,13 @@ fn find(command: &str) -> Option<Vec<Listed>> {
                     && call.arguments.iter().any(|word| {
                         ["pop", "apply", "branch"].contains(word) || word.contains(UNKNOWN)
                     });
-                configured |= call.subcommand == "config";
+                let reads = call.reads_settings(at > 0);
+                configured |= call.subcommand == "config" && !reads;
                 let fetched = call.fetches();
                 if fetched > before.fetched {
                     before.fetched = fetched;
                 }
-                if !HARMLESS.contains(&call.subcommand) {
+                if !reads && !HARMLESS.contains(&call.subcommand) {
                     let moves = MOVERS.contains(&call.subcommand);
                     before.changed = true;
                     before.moved |= moves;
@@ -383,7 +384,7 @@ fn find(command: &str) -> Option<Vec<Listed>> {
             Some("another program runs it")
         } else if command.elsewhere || call.elsewhere || (switches && folder.is_none()) {
             Some("the command changes the folder or names another repository first")
-        } else if command.settings || call.settings {
+        } else if command.settings || call.settings || configured {
             Some("it changes git's settings, or how git matches paths")
         } else if unstashed {
             Some("the command takes work out of the stash first")
@@ -550,6 +551,38 @@ impl<'a> Call<'a> {
             // `<from>:<to>` names the branch it moves.
             Fetched::Local
         }
+    }
+
+    /// Whether it is a `git config` that only reads. It is not when it is `fed` arguments, or when the shell may put
+    /// others in the place of those it has: a second one is a value to write.
+    fn reads_settings(&self, fed: bool) -> bool {
+        const READS: [&str; 8] = [
+            "--get",
+            "--get-all",
+            "--get-regexp",
+            "--get-urlmatch",
+            "--list",
+            "-l",
+            "get",
+            "list",
+        ];
+        let scopes = ["--global", "--system", "--local", "--worktree"];
+        let scoped = self
+            .arguments
+            .iter()
+            .take_while(|word| scopes.contains(word));
+        let rest = &self.arguments[scoped.count()..];
+        self.subcommand == "config"
+            && !fed
+            && match rest {
+                [first, ..] if READS.contains(first) => true,
+                // Alone, the name of a setting prints it.
+                [name] => {
+                    let plain = |next: char| next.is_ascii_alphanumeric() || ".-_".contains(next);
+                    name.contains('.') && !name.starts_with('-') && name.chars().all(plain)
+                }
+                _ => false,
+            }
     }
 
     /// Whether it is `git add` with force, which stages files that git ignores.

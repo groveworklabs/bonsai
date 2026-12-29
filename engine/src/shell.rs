@@ -481,8 +481,18 @@ impl<'a> Reader<'a> {
             self.shell.values.push(' ');
             self.spend(self.chars.len());
         }
+        // `command` and `builtin` run what follows them in this shell.
+        let run = words
+            .iter()
+            .skip_while(|word| {
+                ["command", "builtin"].contains(&word.program().as_str())
+                    || word.text.starts_with('-')
+            })
+            .map(Word::program)
+            .next();
         // What a substitution or a nested shell does to the folder ends with it.
-        self.shell.moved |= !nested && MOVES.contains(&program);
+        self.shell.moved |= !nested && run.is_some_and(|run| MOVES.contains(&run.as_str()));
+        let words = split_texts(words);
 
         let own = text_it_runs(&words);
         self.shell.fed |= own.is_some_and(|(own, _)| reads_input(&words, own));
@@ -1027,6 +1037,40 @@ fn target(words: &[Word]) -> Option<&str> {
 pub fn literal(word: &Word) -> Option<&str> {
     (!word.unknown() && !word.text.is_empty() && !word.text.starts_with('~'))
         .then_some(word.text.as_str())
+}
+
+/// Splits each text of `su` and `fish` off the option it is joined to, as in `-c'text'` and `--command='text'`.
+fn split_texts(words: Vec<Word>) -> Vec<Word> {
+    if !runs(&words, &["su", "fish"]) {
+        return words;
+    }
+    let mut split = Vec::with_capacity(words.len());
+    for mut word in words {
+        if let Some(text) = joined_text(&word.text).map(str::to_owned) {
+            split.push(Word {
+                text: "-c".to_owned(),
+                raw: String::new(),
+                hidden: String::new(),
+                variable: false,
+                rewritten: false,
+            });
+            word.text = text;
+        }
+        split.push(word);
+    }
+    split
+}
+
+/// The text that is joined to the option before it. Only options that take no value may stand before the `c`.
+fn joined_text(word: &str) -> Option<&str> {
+    let long = word
+        .strip_prefix("--command=")
+        .or_else(|| word.strip_prefix("--session-command="));
+    long.or_else(|| {
+        let (before, text) = word.strip_prefix('-')?.split_once('c')?;
+        let plain = before.chars().all(|letter| "filmnpPTN".contains(letter));
+        (plain && !text.is_empty()).then_some(text)
+    })
 }
 
 /// The words that hold the text a command runs, when it is one that runs text, and how it takes them.

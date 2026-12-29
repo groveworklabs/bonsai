@@ -21,8 +21,8 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **An unknown word.** The program, the subcommand or an option is in a substitution, a pattern, braces, an array, an escape such as `$'\x67'`, or a variable that the command does not set, sets twice, or splits with `IFS`. A program it cannot name counts only when the command also mentions a form.
 - **An unsure place.** The command mentions a form, and also holds quotes inside `${…}`, a quote with no end, a `case` inside a substitution, a `<<` that may be a shift, or a `#` in parentheses or right after one, which zsh may read as part of a pattern.
 - **A shell that is fed.** The command mentions a form, and a shell in it reads its commands from a pipe, a here-document or a file under `/dev`.
-- **Another folder.** The command changes the folder first, or names another repository. Only for `git checkout` with a single word does it follow the change, because the word may be a branch in one repository and a file in another: it asks the repository in the folder the command writes out, as in `cd app` or `git -C app`. It asks the user when the folder is not written out, or when the command may not get there, as after `if` or in a loop.
-- **Other settings.** The command carries `-c`, `--config-env` or one of git's `--…-pathspecs` options, or sets the same through a variable such as `GIT_CONFIG_COUNT`, `GIT_ICASE_PATHSPECS` or `HOME`.
+- **Another folder.** The command changes the folder first, also behind `command` or `builtin`, or names another repository. Only for `git checkout` with a single word does it follow the change, because the word may be a branch in one repository and a file in another: it asks the repository in the folder the command writes out, as in `cd app` or `git -C app`. It asks the user when the folder is not written out, or when the command may not get there, as after `if` or in a loop.
+- **Other settings.** The command carries `-c`, `--config-env` or one of git's `--…-pathspecs` options, or sets the same through a variable such as `GIT_CONFIG_COUNT`, `GIT_ICASE_PATHSPECS` or `HOME`. An earlier `git config` in the same command counts too, unless it plainly only reads.
 - **An exclusion it cannot read.** A pattern given to `git clean` with `-e` is in a variable, a substitution or a pattern of the shell.
 - **A repository that defines a filter.** Its own configuration has a `filter.*` setting. Comparing files would run that program, so the guard asks without reading the files. A filter in the user's own configuration, such as that of git-lfs, still runs.
 - **A long listing.** Git lists more than 1 MiB of names, so the guard would not see them all.
@@ -574,3 +574,40 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git checkout other` | own filter | main | nothing |
 | `cd subrepo && git status && (git checkout trunk)` | nested repository | main | nothing |
 | `bash -c 'cd subrepo && ls'; git checkout main` | nested repository | main | nothing |
+| `command cd sub && git reset --hard` | clean | main | ask |
+| `builtin cd sub && git clean -fd` | clean | main | ask |
+| `command -p cd sub; git checkout -- .` | clean | main | ask |
+| `builtin pushd sub && git reset --hard` | clean | main | ask |
+| `command popd; git reset --hard` | clean | main | ask |
+| `command builtin cd sub && git reset --hard` | clean | main | ask |
+| `command cd sub && git reset --hard` | clean | subagent | deny |
+| `git config core.excludesFile /dev/null && git clean -fd` | excluded by a setting | main | ask |
+| `git config --global core.excludesFile /dev/null && git clean -fd` | excluded by a setting | main | ask |
+| `git -C sub config core.excludesFile /dev/null; git clean -fd` | excluded by a setting | main | ask |
+| `git config set core.excludesFile /dev/null && git clean -fd` | excluded by a setting | main | ask |
+| `git config --unset core.excludesFile && git clean -fd` | excluded by a setting | main | ask |
+| `git config unset core.excludesFile && git clean -fd` | excluded by a setting | main | ask |
+| `git config -e && git clean -fd` | excluded by a setting | main | ask |
+| `git config core.excludesFile $X && git clean -fd` | excluded by a setting | main | ask |
+| `echo /dev/null \| xargs git config core.excludesFile; git clean -fd` | excluded by a setting | main | ask |
+| `bash -c 'git config core.excludesFile /dev/null' && git clean -fd` | excluded by a setting | main | ask |
+| `git config edit; git clean -fd` | excluded by a setting | main | ask |
+| `git config core.{excludesFile,x} && git clean -fd` | excluded by a setting | main | ask |
+| `git config core.excludesFile /dev/null && git clean -fd` | excluded by a setting | subagent | deny |
+| `git config core.autocrlf true && git reset --hard` | clean | main | ask |
+| `git config core.ignoreCase true; git checkout -- .` | clean | main | ask |
+| `su root -c'git reset --hard'` | unstaged | main | ask |
+| `su -c'git reset --hard' root --soft` | unstaged | main | ask |
+| `su - root -lc'git reset --hard'` | unstaged | main | ask |
+| `su root --command='git reset --hard'` | unstaged | main | ask |
+| `su root --session-command='git reset --hard'` | unstaged | main | ask |
+| `fish -c'git reset --hard'` | unstaged | main | ask |
+| `su root -c'git reset --hard'` | unstaged | subagent | deny |
+| `git config core.excludesFile && git clean -fd` | excluded by a setting | main | nothing |
+| `git config --get core.excludesFile && git clean -fd` | excluded by a setting | main | nothing |
+| `git config --global --list; git clean -fd` | excluded by a setting | main | nothing |
+| `git config get core.excludesFile; git clean -fd` | excluded by a setting | main | nothing |
+| `git config user.name; git clean -d` | untracked | main | nothing |
+| `git config user.name Test && git checkout other` | clean | main | nothing |
+| `su root -c'git status'` | unstaged | main | nothing |
+| `fish -c'true' -c'git reset --hard'` | unstaged | main | ask |
