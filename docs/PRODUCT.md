@@ -269,7 +269,7 @@ Constraints that enforce the guarantees:
 - Documents and settings live in the user's repository; the record of picks lives on the user's machine; nothing lives on a server. Uninstalling Bonsai loses no project data (guarantees 1 and 4).
 - A skill does not overwrite a document that has uncommitted changes without showing the difference and asking (guarantee 1).
 - While a live session is open, the guard asks before a commit and `commit` refuses, so that a wrap or the script tag does not reach the project's history unnoticed (guarantee 1).
-- The engine pin, its checksums and the plugin's version change together in one commit, and every commit on the main branch is installable (guarantee 2).
+- The engine pin, its checksums and the plugin's version change together in one commit, and every commit on the main branch is installable (guarantee 2). That means each commit `main` points at, from the first epic's merge on, because that is what a user installs. It does not mean the commits a merge brings in with it.
 
 ## Non-Goals for `v1.0.0`
 
