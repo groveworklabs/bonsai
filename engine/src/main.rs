@@ -4,7 +4,7 @@ use std::os::fd::AsFd;
 use std::process::ExitCode;
 use std::time::Duration;
 
-/// How long the helper server waits for a request before it stops.
+/// How long the helper server goes on with no request and no poll before it stops.
 const IDLE: Duration = Duration::from_secs(5 * 60);
 
 fn main() -> ExitCode {

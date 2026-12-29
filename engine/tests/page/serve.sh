@@ -1,6 +1,7 @@
 #!/bin/sh
 # Serves pages that load the helper server's script and post back to it, to try in a browser by hand. There is one page
-# for each content-security policy. What the helper server prints is shown, and Ctrl-C stops everything.
+# for each content-security policy, and picture.html, of which a picture shows what area it covers. What the helper
+# server prints is shown, and Ctrl-C stops everything.
 # Usage: engine/tests/page/serve.sh [<origin>], where the origin is http://localhost:5173 or http://127.0.0.1:5173.
 
 origin=${1:-http://localhost:5173}
@@ -27,6 +28,8 @@ page() {
     -e "s|@HELPER@|$helper|g" -e "s|@TOKEN@|$token|g" "$here/page.html" >"$pages/$1.html"
 }
 
+cp "$here/picture.html" "$pages/" || exit 1
+
 target/debug/bonsai serve "$origin" | {
   IFS= read -r started || exit 1
   echo "$started"
@@ -41,7 +44,7 @@ target/debug/bonsai serve "$origin" | {
   page allows 'Allows the helper' "script-src $helper; connect-src $helper" "$posted"
   page script-only 'Allows only its script' "script-src $helper; connect-src 'self'" \
     'the script loaded and its post was not accepted'
-  echo "Open $origin/ in a browser. Ctrl-C stops."
+  echo "Open $origin/ or $origin/picture.html in a browser. Ctrl-C stops."
   cat
   echo 'The helper server has stopped.'
 }
