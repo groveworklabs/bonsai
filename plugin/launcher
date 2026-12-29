@@ -1,6 +1,6 @@
 #!/bin/sh
-# Prints the standing rules for a hook, and says when the engine cannot be run.
-# A hook never fails a session, so both hooks exit with success whatever happened.
+# Prints the standing rules for a hook, says when the engine cannot be run, and hands a hook's input to the engine's
+# guard. A hook never fails a session, so all three hooks exit with success whatever happened.
 # `install` downloads the engine. Nothing else here may touch the network.
 
 dir=$(dirname "$0")
@@ -35,37 +35,38 @@ read_pin() {
   esac
 }
 
-# first_line <input file> <command> [<argument>...]: prints the first line of what a command prints within two seconds,
-# and kills the command after that.
-# Only the first line is read, so a child of the command that keeps the pipe open cannot hold the hook.
-# The last echo gives `read` a line when the command printed none.
+# answer <command> [<argument>...] 3<input: prints the line a command prints, when that is all it prints and it succeeds
+# within two seconds. Kills the command after that.
+# The input is a descriptor and not a file's name, because Linux cannot open a socket by its name in /dev/fd.
+# Only two lines are read, so a child of the command that keeps the pipe open cannot hold the hook. The second one says
+# whether the command succeeded, and the empty ones stand in for lines that were not printed.
 # The timer's `sleep` outlives a quick command by up to two seconds, and holds nothing the hook waits for.
-first_line() {
-  input=$1
-  shift
+answer() {
   {
-    "$@" <"$input" &
+    "$@" <&3 &
     pid=$!
     {
       sleep 2
       kill -9 "$pid"
-    } &
+    } 3<&- &
     timer=$!
-    wait "$pid"
+    wait "$pid" && echo succeeded
     kill "$timer"
+    echo
     echo
   } </dev/null 2>/dev/null | {
     IFS= read -r line
-    printf '%s' "$line"
+    IFS= read -r result
+    [ "$result" != succeeded ] || printf '%s' "$line"
   }
 }
 
 # Prints a line that starts with the SHA-256 of a file, or nothing when no tool can compute it in time.
 sha256() {
   if command -v sha256sum >/dev/null; then
-    first_line "$1" sha256sum
+    answer sha256sum 3<"$1"
   elif command -v shasum >/dev/null; then
-    first_line "$1" shasum -a 256
+    answer shasum -a 256 3<"$1"
   fi
 }
 
@@ -101,7 +102,7 @@ find_engine() {
 # Succeeds when the engine reports the version in engine-pin within two seconds.
 engine_ready() {
   find_engine || return 1
-  case $(first_line /dev/null "$engine" health) in
+  case $(answer "$engine" health 3</dev/null) in
     "bonsai $version "*) return 0 ;;
     *) return 1 ;;
   esac
@@ -116,7 +117,7 @@ case $1 in
   session-start)
     cat "$dir/standing-rules.md"
     if ! engine_ready; then
-      printf '\n%s\n' "Bonsai's engine is not installed or is out of date, so its checks are off."
+      printf '\n%s\n' "Bonsai's engine is not installed or is out of date, so its guard is off: nothing asks before a git command destroys uncommitted work."
       # Installing helps only when the installed engine is the one that would run.
       case $source in
         variable) echo "BONSAI_ENGINE names the engine to run, so the user must correct it or unset it." ;;
@@ -135,6 +136,15 @@ case $1 in
     printf '{"hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":"'
     sed -e 's/[\\"]/\\&/g' -e 's/$/\\n/' "$dir/standing-rules.md" | tr -d '\n'
     printf '"}}\n'
+    exit 0
+    ;;
+  guard)
+    # The checksum and the guard have two seconds each, inside the hook's five. The engine's exit code goes no further:
+    # its usage error is 2, which would block the command.
+    if find_engine; then
+      decision=$(answer "$engine" guard 3<&0)
+      [ -z "$decision" ] || printf '%s\n' "$decision"
+    fi
     exit 0
     ;;
   install)
@@ -167,7 +177,7 @@ case $1 in
     echo "Bonsai's engine $version is installed in $cache."
     ;;
   *)
-    echo "usage: launcher session-start | subagent-start | install" >&2
+    echo "usage: launcher session-start | subagent-start | guard | install" >&2
     # Not 2, which tells Claude Code to block what the hook runs before.
     exit 1
     ;;

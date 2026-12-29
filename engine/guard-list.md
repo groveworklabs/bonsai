@@ -1,0 +1,478 @@
+# The guard's list
+
+The commands Bonsai's guard knows, each with the answer it must give. The engine's tests run every row of the table, so a change to the guard changes this file too. It is the published list until the documentation holds it.
+
+The guard knows three forms:
+
+- `git reset --hard` destroys staged and unstaged changes to tracked files, and what is only in the index. When it moves to another commit, it also overwrites an untracked file that stands where that commit has one.
+- `git clean` with force destroys untracked files, and ignored ones when it is told to take them. `-i` counts as force, because another command may answer its questions, and so does any setting that may drop the need for it.
+- `git checkout -- <paths>` destroys unstaged changes in those paths. When it takes the paths from a commit, it destroys staged changes too, and overwrites untracked files as above. `git checkout <paths>` is the same command: the guard asks git whether the first word names a commit, and with none it is a path. A single word that names a branch or a commit switches to it and keeps the changes, unless `-f` is given, and is not on the list.
+
+## The answers
+
+- **ask:** Claude Code asks the user, and the question says what would be destroyed, or why the guard cannot tell.
+- **deny:** a subagent runs the command, so it is refused, whatever the repository holds. An in-process teammate counts as a subagent.
+- **nothing:** the command runs as it would without the guard.
+
+## What it asks about without following
+
+The guard models little of the shell. Where it is not sure what the shell would run, it asks, even when nothing would be lost:
+
+- **An unknown word.** The program, the subcommand or an option is in a substitution, a pattern, braces, an array, an escape such as `$'\x67'`, or a variable that the command does not set, sets twice, or splits with `IFS`. A program it cannot name counts only when the command also mentions a form.
+- **An unsure place.** The command mentions a form, and also holds quotes inside `${…}`, a quote with no end, a `case` inside a substitution, a `<<` that may be a shift, or a `#` in parentheses or right after one, which zsh may read as part of a pattern.
+- **A shell that is fed.** The command mentions a form, and a shell in it reads its commands from a pipe, a here-document or a file under `/dev`.
+- **Another folder.** The command changes the folder first, or names another repository.
+- **A commit that is fetched first.** The command fetches, and then resets to or checks out from a name the fetch can move, such as `origin/main`. The guard asks when there is any untracked file, because the new commit may have one in its place. `HEAD` and a local branch stay known, unless the fetch names a branch to move. It does not count ignored files here.
+- **A long command.** It is over 64 KiB, nests too deep or takes too long to follow.
+
+## What it does not promise
+
+- **The guard fails open.** When the engine is missing, crashes, takes longer than two seconds or cannot write its answer, the command runs unasked.
+- It reads the command, not what the command starts: a script, an alias or a `Makefile` that holds a listed form is not seen.
+- Text that another program runs is seen only for `eval`, `trap`, `source`, `sh`, `bash`, `dash`, `zsh`, `ksh`, `fish`, `su`, `ssh`, `watch` and the commands of git that run a shell. It is not seen for `ash`, `csh`, `tcsh` or `mksh`, for `env -S`, `flock -c`, `tmux` or `parallel`, for a language such as Python, Perl or AWK, or in a variable or setting that names a program, such as `PROMPT_COMMAND` or `core.editor`.
+- It does not see a form that the command takes apart and only running it would put together, such as encoded text, a function that prints the command another part runs, or a script that the command writes first.
+- It reads the text of the PowerShell tool as a POSIX shell's, so what PowerShell writes in its own way is not seen.
+- It reads the repository before the command runs, so it does not see a file that an earlier part of the same command writes.
+- It does not see which commits an earlier part of the same command makes, so an untracked file that stands in the way of one is not named.
+- It reads where a name points before the command runs. A branch that an earlier part of the same command moves without a fetch, as `git branch -f` does, is judged by where it pointed before, and so is `origin/main` after a `git push` to it.
+- It does not know every command that destroys work. `git checkout -f`, with a branch or without one, `git switch -f` and `git reset --merge` are among those it does not list yet.
+- It does not see a change to a file git was told to assume unchanged.
+- It does not count commits that a reset leaves without a branch.
+
+## The states
+
+Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitignore` that ignores `*.log`. Its branch `other` also has `new.txt`.
+
+| State | What is in it |
+| :--- | :--- |
+| clean | nothing more |
+| unstaged | a change to `a.txt` |
+| staged | a change to `a.txt`, staged |
+| staged only | a change to `a.txt`, staged, and then undone in the folder |
+| new file staged only | a new file `draft.txt`, staged, and then removed from the folder |
+| untracked | a new file `new.txt` |
+| unrelated untracked | a new file `notes.txt` |
+| clone | `main` follows `origin/main`, and both name the same commit |
+| clone with notes | the same, and a new file `notes.txt` |
+| untracked folder | a new file `fresh/d.txt` |
+| ignored | a new file `x.log` |
+| stash | a change to `a.txt`, stashed |
+| unstaged, in sub | a change to `a.txt`, and the command runs in `sub` |
+| untracked, in sub | a new file `new.txt`, and the command runs in `sub` |
+| submodule | a change to a file in the submodule `lib`, which `diff.ignoreSubmodules` hides |
+| outside | `a.txt` and `b.txt`, and no repository |
+| broken | a repository whose `HEAD` cannot be read |
+
+## The list
+
+`⏎` stands for a new line and `␍` for a carriage return. "Main" is the main agent.
+
+| Command | State | Run by | Answer |
+| :--- | :--- | :--- | :--- |
+| `git reset --hard` | clean | main | nothing |
+| `git reset --hard` | unstaged | main | ask |
+| `git reset --hard` | staged | main | ask |
+| `git reset --hard` | unstaged, in sub | main | ask |
+| `git reset --hard` | untracked | main | nothing |
+| `git reset --hard` | ignored | main | nothing |
+| `git reset --hard` | outside | main | ask |
+| `git reset --hard` | broken | main | ask |
+| `git reset --hard` | clean | subagent | deny |
+| `git reset --hard` | unstaged | subagent | deny |
+| `git reset --hard` | outside | subagent | deny |
+| `git reset --hard HEAD~0` | clean | main | nothing |
+| `git reset --hard other` | clean | main | nothing |
+| `git reset --hard other` | untracked | main | ask |
+| `git reset --hard other` | untracked folder | main | nothing |
+| `git reset --hard no-such-commit` | clean | main | ask |
+| `git reset --hard "$COMMIT"` | clean | main | nothing |
+| `git reset --hard "$COMMIT"` | untracked | main | ask |
+| `git reset -q --hard HEAD` | unstaged | main | ask |
+| `git reset --har` | unstaged | main | ask |
+| `git reset --hard >/dev/null 2>&1` | unstaged | main | ask |
+| `git reset --hard 2>&1` | clean | main | nothing |
+| `git clean -fd` | clean | main | nothing |
+| `git clean -fd` | untracked | main | ask |
+| `git clean -fd` | untracked folder | main | ask |
+| `git clean -fd` | untracked, in sub | main | nothing |
+| `git clean -fd` | unstaged | main | nothing |
+| `git clean -fd` | ignored | main | nothing |
+| `git clean -fd` | outside | main | ask |
+| `git clean -fd` | broken | main | ask |
+| `git clean -fd` | clean | subagent | deny |
+| `git clean -fd` | untracked | subagent | deny |
+| `git clean -f` | untracked | main | ask |
+| `git clean -f` | untracked folder | main | nothing |
+| `git clean -d --force` | untracked folder | main | ask |
+| `git clean -fdx` | ignored | main | ask |
+| `git clean -fX` | ignored | main | ask |
+| `git clean -fX` | untracked | main | nothing |
+| `git clean -fd -e new.txt` | untracked | main | nothing |
+| `git clean -fd -e other.txt` | untracked | main | ask |
+| `git clean -fd -- sub` | untracked | main | nothing |
+| `git clean -fd {new,old}.txt` | untracked | main | ask |
+| `git clean $OPTIONS` | ignored | main | ask |
+| `git -c clean.requireForce=false clean -d` | untracked | main | ask |
+| `git checkout -- .` | clean | main | nothing |
+| `git checkout -- .` | unstaged | main | ask |
+| `git checkout -- .` | staged | main | nothing |
+| `git checkout -- .` | untracked | main | nothing |
+| `git checkout -- .` | unstaged, in sub | main | nothing |
+| `git checkout -- .` | outside | main | ask |
+| `git checkout -- a.txt b.txt` | outside | main | ask |
+| `git checkout -- .` | broken | main | ask |
+| `git checkout -- .` | clean | subagent | deny |
+| `git checkout -- .` | unstaged | subagent | deny |
+| `git checkout -- a.txt` | unstaged | main | ask |
+| `git checkout -- b.txt sub` | unstaged | main | nothing |
+| `git checkout -- *.txt` | unstaged | main | ask |
+| `git checkout -- {a,b}.txt` | unstaged | main | ask |
+| `git checkout -- "$FILE"` | unstaged | main | ask |
+| `git checkout -- "$FILE"` | clean | main | nothing |
+| `git checkout HEAD -- a.txt` | staged | main | ask |
+| `git checkout other -- .` | untracked | main | ask |
+| `git checkout .` | unstaged | main | ask |
+| `git checkout HEAD ./a.txt` | staged | main | ask |
+| `/usr/bin/git reset --hard` | unstaged | main | ask |
+| `git --no-pager reset --hard` | unstaged | main | ask |
+| `git status && git reset --hard` | unstaged | main | ask |
+| `git status; git clean -fd` | clean | main | nothing |
+| `git reset --hard && git clean -fd` | clean | main | nothing |
+| `git reset --hard && git clean -fd` | untracked | main | ask |
+| `if true; then git reset --hard; fi` | unstaged | main | ask |
+| `(git reset --hard)` | unstaged | main | ask |
+| `git status⏎git \⏎  reset --hard` | unstaged | main | ask |
+| `echo $((1 << 2))⏎git reset --hard` | unstaged | main | ask |
+| `((X = 1 << 2))⏎git reset --hard` | unstaged | main | ask |
+| `echo it # isn't⏎git reset --hard` | unstaged | main | ask |
+| `git reset --hard&` | unstaged | main | ask |
+| `{ git reset --hard; }` | unstaged | main | ask |
+| `f() { git reset --hard; }; f` | unstaged | main | ask |
+| `case $1 in undo) git reset --hard;; esac` | unstaged | main | ask |
+| `for f in a.txt b.txt; do git checkout -- "$f"; done` | unstaged | main | ask |
+| `! 'git' "reset" --"hard"` | unstaged | main | ask |
+| `\git reset --hard` | unstaged | main | ask |
+| `C=(git reset --hard); "${C[@]}"` | unstaged | main | ask |
+| `echo "don't" && git reset --hard` | unstaged | main | ask |
+| `echo $'it\'s' && git reset --hard` | unstaged | main | ask |
+| `echo ${X:-a b} "${X%\"}"; git reset --hard` | unstaged | main | ask |
+| `cat <<A <<B⏎1⏎A⏎2⏎B⏎git reset --hard` | unstaged | main | ask |
+| `cat <<-'EOF'⏎it's⏎EOF⏎git reset --hard` | unstaged | main | ask |
+| `git reset --hard "$(git rev-parse HEAD)"` | unstaged | main | ask |
+| `git checkout -f -- ./a.txt new.txt` | unstaged | main | ask |
+| `git checkout -- ':(top)a.txt'` | unstaged, in sub | main | ask |
+| `git checkout -- ..` | unstaged, in sub | main | ask |
+| `git clean -xdff ..` | untracked, in sub | main | ask |
+| `git diff > a.patch && git checkout -- .` | unstaged | main | ask |
+| `git add -A && git reset --hard` | untracked | main | ask |
+| `git reset && git checkout -- .` | staged | main | ask |
+| `git fetch && git reset --hard other` | clean | main | nothing |
+| `git stash pop && git reset --hard` | stash | main | ask |
+| `cd sub && git reset --hard` | clean | main | ask |
+| `cd sub && git reset --hard` | clean | subagent | deny |
+| `git -C sub clean -fd` | clean | main | ask |
+| `git --git-dir=.git reset --hard` | clean | main | ask |
+| `GIT_DIR=.git git reset --hard` | clean | main | ask |
+| `export GIT_WORK_TREE=sub; git reset --hard` | clean | main | ask |
+| `C="git reset --hard"; $C` | clean | main | ask |
+| `C="git reset --hard"; $C` | clean | subagent | deny |
+| `MODE=--hard; git reset $MODE` | clean | main | ask |
+| `git reset $MODE` | unstaged | main | ask |
+| `git $SUBCOMMAND` | clean | main | ask |
+| `$GIT reset --hard` | clean | main | ask |
+| `eval "git reset --hard"` | clean | main | ask |
+| `eval "git reset --hard"` | clean | subagent | deny |
+| `eval git clean -fd` | clean | main | ask |
+| `C="git clean -fd"; eval "$C"` | clean | main | ask |
+| `echo "$(git reset --hard)"` | clean | main | ask |
+| ``echo `git clean -fd` `` | clean | main | ask |
+| `diff <(git reset --hard) a.txt` | clean | main | ask |
+| `bash -c "git checkout -- ."` | clean | main | ask |
+| `sudo sh -c 'git reset --hard'` | clean | main | ask |
+| `bash <<'EOF'⏎git reset --hard⏎EOF` | clean | main | ask |
+| `cat <<EOF⏎$(git reset --hard)⏎EOF` | clean | main | ask |
+| `echo "git reset --hard" \| sh` | clean | main | ask |
+| `timeout 5 git reset --hard` | clean | main | ask |
+| `git ls-files \| xargs git checkout --` | clean | main | ask |
+| `find . -name a.txt -exec git checkout -- {} \;` | clean | main | ask |
+| `git submodule foreach 'git clean -fd'` | clean | main | ask |
+| `git reset --hard` | staged only | main | ask |
+| `git reset --hard` | new file staged only | main | ask |
+| `git checkout HEAD -- .` | staged only | main | ask |
+| `MODE=--hard; [ -n "$KEEP" ] && MODE=--soft; git reset $MODE` | unstaged | main | ask |
+| `X="reset --hard"; f() { X=status; }; git $X` | unstaged | main | ask |
+| `X=status; f() { git $X; }; X="reset --hard"; f` | unstaged | main | ask |
+| `trap 'git reset --hard' EXIT` | unstaged | main | ask |
+| `trap "git checkout -- ." EXIT; true` | unstaged | main | ask |
+| `git checkout a.txt` | unstaged | main | ask |
+| `git checkout HEAD a.txt` | unstaged | main | ask |
+| `git checkout '*.txt'` | unstaged | main | ask |
+| `git checkout :/` | unstaged | main | ask |
+| `git checkout sub/../a.txt` | unstaged | main | ask |
+| `git checkout "$PWD/a.txt"` | unstaged | main | ask |
+| `echo c \| git clean -i` | untracked | main | ask |
+| `printf '1\n' \| git clean --interactive` | untracked | main | ask |
+| `echo c \| git clean -di` | untracked folder | main | ask |
+| `X=false git --config-env=clean.requireForce=X clean -d` | untracked | main | ask |
+| `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=clean.requireForce GIT_CONFIG_VALUE_0=false git clean` | untracked | main | ask |
+| `export GIT_CONFIG_PARAMETERS="'clean.requireForce=false'"; git clean` | untracked | main | ask |
+| `git clean -n --no-dry-run -f` | untracked | main | ask |
+| `git reset --hard --merge` | staged | main | ask |
+| `git reset --hard --recurse-submodules` | submodule | main | ask |
+| `GIT reset --hard` | unstaged | main | ask |
+| `{git,reset,--hard}` | unstaged | main | ask |
+| `git {reset,--hard}` | unstaged | main | ask |
+| `git reset --{hard,}` | unstaged | main | ask |
+| `/usr/bin/g?t reset --hard` | unstaged | main | ask |
+| `$'\x67it' reset --hard` | unstaged | main | ask |
+| `git reset $'--h\x61rd'` | unstaged | main | ask |
+| `IFS=:; X=reset:--hard; git $X` | unstaged | main | ask |
+| `"$(git --exec-path)"/git-reset --hard` | unstaged | main | ask |
+| `{git reset --hard}` | unstaged | main | ask |
+| `f() {git reset --hard}; f` | unstaged | main | ask |
+| `C=(reset --hard); git $C` | unstaged | main | ask |
+| `C='git reset --hard'; ${=C}` | unstaged | main | ask |
+| `C='git reset --hard'; $=C` | unstaged | main | ask |
+| `echo ${X:-'{"k": "v"}'}; git reset --hard` | unstaged | main | ask |
+| `echo ${x:-"}"}; git reset --hard` | unstaged | main | ask |
+| `cat <<"END OF"⏎text⏎END OF⏎git reset --hard` | unstaged | main | ask |
+| `echo a␍#b; git reset --hard` | unstaged | main | ask |
+| `((X = 1 << 2))⏎git reset --hard⏎2` | unstaged | main | ask |
+| `echo "$(case x in x) echo '"';; esac)"; git reset --hard` | unstaged | main | ask |
+| `git config clean.requireForce false; git clean -d` | untracked | main | ask |
+| `$GIT clean -fd` | clean | main | ask |
+| `C=(git reset); $C --hard` | unstaged | main | ask |
+| `C="git reset"; C+=" --hard"; $C` | unstaged | main | ask |
+| `C="git status"; C="git reset --hard"; $C` | unstaged | main | ask |
+| `IFS=:; X=git:reset:--hard; $X` | unstaged | main | ask |
+| `X=C; C="git reset --hard"; ${!X}` | unstaged | main | ask |
+| `for c in "git reset --hard"; do $c; done` | unstaged | main | ask |
+| `echo "git reset --hard" \| while read -r c; do $c; done` | unstaged | main | ask |
+| `printf -v c '%s' "git reset --hard"; $c` | unstaged | main | ask |
+| `declare -n R=X; X="git reset --hard"; $R` | unstaged | main | ask |
+| `declare -l X=RESET; git $X --hard` | unstaged | main | ask |
+| `C=$(echo git reset --hard); $C` | unstaged | main | ask |
+| `$(echo git reset --hard)` | unstaged | main | ask |
+| `eval "$(echo git reset --hard)"` | unstaged | main | ask |
+| `. /dev/stdin <<'EOF'⏎git reset --hard⏎EOF` | unstaged | main | ask |
+| `${X:-git reset --hard}` | unstaged | main | ask |
+| `eval $'git reset\x20--hard'` | unstaged | main | ask |
+| `echo -e 'git\x20reset --hard' \| sh` | unstaged | main | ask |
+| `awk '{print "git reset --hard"}' f \| sh` | unstaged | main | ask |
+| `{ echo git; echo reset --hard; } \| tr '\n' ' ' \| sh` | unstaged | main | ask |
+| `echo git reset --hard \| (sh)` | unstaged | main | ask |
+| `echo git reset --hard \| tee >(sh)` | unstaged | main | ask |
+| `f() { sh; }⏎f <<EOF⏎git reset --hard⏎EOF` | unstaged | main | ask |
+| `cat <<EOF \|⏎git reset --hard⏎EOF⏎bash` | unstaged | main | ask |
+| `echo reset --hard \| xargs git` | unstaged | main | ask |
+| `printf '%s' reset \| xargs -I@ git @ --hard` | unstaged | main | ask |
+| `/bin/b?sh -c "git reset --hard"` | unstaged | main | ask |
+| `exec $SHELL -c 'git reset --hard'` | unstaged | main | ask |
+| `env X="git reset --hard" bash -c '$X'` | unstaged | main | ask |
+| `set -- reset --hard; git "$@"` | unstaged | main | ask |
+| `g{i,}t reset --hard` | unstaged | main | ask |
+| `git reset ""{--hard,}` | unstaged | main | ask |
+| `git -c alias.x='reset --hard' x` | unstaged | main | ask |
+| `=git reset --hard` | unstaged | main | ask |
+| `{ git reset --hard}` | unstaged | main | ask |
+| `{eval "git reset --hard"}` | unstaged | main | ask |
+| `function f {eval "git reset --hard"}; f` | unstaged | main | ask |
+| `for f (a.txt) git checkout $f` | unstaged | main | ask |
+| `() { git reset --hard }` | unstaged | main | ask |
+| `"${(@s: :)${:-git reset --hard}}"` | unstaged | main | ask |
+| `echo "${X%'"'}"; git reset --hard; echo "}"` | unstaged | main | ask |
+| `echo "${X:-it's}"; git reset --hard; echo 'b'` | unstaged | main | ask |
+| `let x=1<<2⏎git reset --hard⏎2` | unstaged | main | ask |
+| `declare -i x=1<<2⏎git reset --hard⏎2` | unstaged | main | ask |
+| `a[1<<2]=x⏎git reset --hard⏎2]=x` | unstaged | main | ask |
+| `cat <<EOF⏎a⏎E\⏎OF⏎git reset --hard⏎EOF` | unstaged | main | ask |
+| `cat <<E\⏎F⏎x⏎EF⏎git reset --hard⏎E` | unstaged | main | ask |
+| `[[ a =~ ^[\(\"]$ ]]; git reset --hard` | unstaged | main | ask |
+| `git reset --hard <<< '` | unstaged | main | ask |
+| `git checkout -p` | unstaged | main | ask |
+| `echo a.txt \| git checkout --pathspec-from-file=-` | unstaged | main | ask |
+| `git checkout main...other -- a.txt` | unstaged | main | ask |
+| `git checkout "$F"` | unstaged | main | ask |
+| `git checkout ':(glob)*.txt'` | unstaged | main | ask |
+| `git checkout --ours a.txt` | unstaged | main | ask |
+| `cd sub && git checkout c.txt` | clean | main | ask |
+| `git ls-files -m \| xargs -n1 git checkout` | unstaged | main | ask |
+| `git clean -f -e new.txt --no-exclude` | untracked | main | ask |
+| `git clean -{f,d}` | untracked | main | ask |
+| `git clean -n$X` | untracked | main | ask |
+| `HOME=/tmp/h git clean -d` | untracked | main | ask |
+| `git --shallow-file x reset --hard` | unstaged | main | ask |
+| `bash -c "cd $D && git checkout main"` | unstaged | main | ask |
+| `git checkout a.txt` | clean | subagent | deny |
+| `trap 'git reset --hard' EXIT` | clean | subagent | deny |
+| `GIT reset --hard` | clean | subagent | deny |
+| `$(echo git reset --hard)` | clean | subagent | deny |
+| `ls (#i)*.TXT; git reset --hard` | unstaged | main | ask |
+| `ls *(#q.); git reset --hard` | unstaged | main | ask |
+| `ls (a\|#b); git reset --hard` | unstaged | main | ask |
+| `git checkout main && git reset --hard other` | untracked | main | ask |
+| `git restore --staged --source=other notes.txt && git reset --hard` | unrelated untracked | main | ask |
+| `git restore -SWs other . && git reset --hard` | unrelated untracked | main | ask |
+| `git switch other && git reset --hard HEAD~0` | unrelated untracked | main | ask |
+| `git add . && git reset --hard` | unrelated untracked | main | ask |
+| `git rebase -x 'git add -A' main && git reset --hard` | unrelated untracked | main | ask |
+| `git stash; git add -A; git reset --hard` | unrelated untracked | main | ask |
+| `git switch other; git st; git reset --hard` | unrelated untracked | main | ask |
+| `git stash $X; git reset --hard` | clean | main | ask |
+| `git reset --soft other && git reset --hard` | untracked | main | ask |
+| `git stash && git reset --hard` | unstaged | main | ask |
+| `git checkout "$BRANCH"` | unstaged | main | ask |
+| `git checkout "$(git branch --show-current)"` | unstaged | main | ask |
+| `git checkout $(git rev-parse --abbrev-ref HEAD)` | unstaged | main | ask |
+| `git checkout "${1:-main}"` | unstaged | main | ask |
+| `git reset $(git merge-base main HEAD)` | unstaged | main | ask |
+| `git reset "$SHA"` | unstaged | main | ask |
+| `env -u git git reset --hard` | unstaged | main | ask |
+| `env -u git git clean -fd` | clean | main | ask |
+| `sudo -u git git reset --hard` | unstaged | main | ask |
+| `echo reset \| xargs -I X git X --hard` | unstaged | main | ask |
+| `echo reset \| xargs -IX git X --hard` | unstaged | main | ask |
+| `echo reset \| xargs --replace=X git X --hard` | unstaged | main | ask |
+| `echo reset \| xargs -i git {} --hard` | unstaged | main | ask |
+| `echo reset \| xargs --replace git {} --hard` | unstaged | main | ask |
+| `echo reset \| xargs -n1 -0I X git X --hard` | unstaged | main | ask |
+| `echo git \| xargs -I X X reset --hard` | unstaged | main | ask |
+| `echo reset \| xargs -I X sh -c 'git X --hard'` | unstaged | main | ask |
+| `echo reset \| sudo xargs -I X git X --hard` | unstaged | main | ask |
+| `git ls-files \| sudo xargs git checkout --` | unstaged | main | ask |
+| `echo git-reset --hard \| sh` | unstaged | main | ask |
+| `X="git-reset --hard"; ${X}` | unstaged | main | ask |
+| `(echo git-checkout a.txt) \| sh` | unstaged | main | ask |
+| `env -u git git reset --hard` | clean | subagent | deny |
+| `git fetch && git reset --hard origin/main` | clone with notes | main | ask |
+| `git fetch && git reset --hard origin/main` | unstaged | main | ask |
+| `git fetch && git reset --hard origin/main` | staged only | main | ask |
+| `git fetch origin && git reset --hard origin/main` | clone with notes | main | ask |
+| `git pull && git reset --hard origin/main` | clone with notes | main | ask |
+| `git remote update && git reset --hard origin/main` | clone with notes | main | ask |
+| `git remote set-head origin -a && git reset --hard origin` | clone with notes | main | ask |
+| `git remote add -f o ../x && git reset --hard o/main` | clone with notes | main | ask |
+| `git fetch origin main && git reset --hard FETCH_HEAD` | clone with notes | main | ask |
+| `git fetch && git reset --hard @{u}` | clone with notes | main | ask |
+| `git fetch && git reset --hard @{upstream}` | clone with notes | main | ask |
+| `git fetch && git reset --hard other@{push}` | clone with notes | main | ask |
+| `git fetch --tags && git reset --hard v2` | clone with notes | main | ask |
+| `git fetch origin main:other && git reset --hard other` | clone with notes | main | ask |
+| `git fetch -u origin main:main && git reset --hard` | clone with notes | main | ask |
+| `git fetch && git checkout origin/main -- .` | clone with notes | main | ask |
+| `git fetch && git checkout origin/main notes.txt` | clone with notes | main | ask |
+| `git fetch && git checkout origin/main .` | unstaged | main | ask |
+| `bash -c 'git fetch' && git reset --hard origin/main` | clone with notes | main | ask |
+| `git fetch; git status; git reset --hard origin/main` | clone with notes | main | ask |
+| `git fetch && git reset --hard other` | untracked | main | ask |
+| `git fetch && git reset --hard origin/main` | clone | subagent | deny |
+| `git fetch && git reset --hard main@{u}` | clone with notes | main | ask |
+| `git fetch && git checkout origin/new notes.txt` | clone with notes | main | ask |
+| `git status` | unstaged | main | nothing |
+| `git status` | unstaged | subagent | nothing |
+| `git reset` | staged | main | nothing |
+| `git reset --soft HEAD~0` | unstaged | main | nothing |
+| `git reset --soft "$(git merge-base HEAD other)"` | unstaged | main | nothing |
+| `git reset HEAD a.txt` | staged | main | nothing |
+| `git reset -- --hard` | unstaged | main | nothing |
+| `git clean -n` | untracked | main | nothing |
+| `git clean -nfd` | untracked | main | nothing |
+| `git clean --dry-run -fd` | untracked | subagent | nothing |
+| `git clean -d` | untracked | main | nothing |
+| `git checkout other` | unstaged | main | nothing |
+| `git checkout -b topic` | unstaged | main | nothing |
+| `git checkout other --` | unstaged | main | nothing |
+| `git restore --staged .` | staged | main | nothing |
+| `git commit -m "never run git reset --hard"` | unstaged | main | nothing |
+| `git commit -m "$(cat <<'EOF'⏎Stop using git clean -fd⏎EOF⏎)"` | unstaged | main | nothing |
+| `git log --grep='git checkout -- .'` | unstaged | subagent | nothing |
+| `cat > notes.md <<'EOF'⏎git reset --hard⏎EOF` | unstaged | main | nothing |
+| `grep -rn "git reset --hard" .` | unstaged | main | nothing |
+| `rg 'git clean -fd\|git reset --hard' .` | unstaged | main | nothing |
+| `sed -i '' 's/git reset --hard/x/' a.txt` | unstaged | main | nothing |
+| `echo '$(git reset --hard)' "\$(git reset --hard)"` | unstaged | main | nothing |
+| `cat <<EOF > notes.md⏎it's git reset --hard⏎EOF⏎git status` | unstaged | main | nothing |
+| `git commit -m "eval" -m "git reset --hard"` | unstaged | main | nothing |
+| `git remote \| xargs git fetch` | unstaged | main | nothing |
+| `$PYTHON -m http` | unstaged | main | nothing |
+| `git reset HEAD~$N` | unstaged | main | nothing |
+| `cd sub && git log && ls` | unstaged | main | nothing |
+| `echo git reset --hard` | unstaged | main | nothing |
+| `echo "$(git status)"` | unstaged | main | nothing |
+| `ls # git reset --hard` | unstaged | main | nothing |
+| `M="git clean -fd"; echo "$M"` | untracked | main | nothing |
+| `cd sub && ls` | unstaged | subagent | nothing |
+| `make clean -f Makefile` | untracked | main | nothing |
+| `bash -c "git status"` | unstaged | main | nothing |
+| `npm test` | outside | main | nothing |
+| `git fetch && git reset --hard other` | unrelated untracked | main | nothing |
+| `git pull; git clean -fd sub` | untracked | main | nothing |
+| `git commit -m b && git checkout -- b.txt` | unstaged | main | nothing |
+| `git commit -m x && git reset --hard other` | unrelated untracked | main | nothing |
+| `git tag x && git push && git reset --hard` | untracked | main | nothing |
+| `$MAKE clean` | clean | main | nothing |
+| `${CARGO:-cargo} clean` | clean | main | nothing |
+| `"$GRADLE" clean build` | clean | main | nothing |
+| `$SVN checkout trunk` | unstaged | main | nothing |
+| `git checkout -` | unstaged | main | nothing |
+| `git checkout b.txt` | unstaged | main | nothing |
+| `git checkout "$BRANCH"` | clean | main | nothing |
+| `git checkout -B x origin/main` | unstaged | main | nothing |
+| `git checkout feature-of-a-remote` | unstaged | main | nothing |
+| `cd sub && git checkout main` | unstaged | main | nothing |
+| `bash -c 'git checkout other'` | unstaged | main | nothing |
+| `bash script.sh && git checkout main` | unstaged | main | nothing |
+| `git rebase main && git checkout other` | unstaged | main | nothing |
+| `"$PY" x.py && git checkout main` | unstaged | main | nothing |
+| `env GH_TOKEN="$T" git checkout main` | unstaged | main | nothing |
+| `git reset HEAD@{1}` | unstaged | main | nothing |
+| `git -c user.name="$N" commit -m x` | unstaged | main | nothing |
+| `awk '{print $1}' a.txt \| sh` | unstaged | main | nothing |
+| `curl x \| sh` | unstaged | main | nothing |
+| `eval "$(ssh-agent -s)"` | unstaged | main | nothing |
+| `gh pr create --body "$(cat <<'EOF'⏎Don't run git reset --hard⏎EOF⏎)"` | unstaged | main | nothing |
+| `cat <<EOF \| grep x⏎git reset --hard⏎EOF` | unstaged | main | nothing |
+| `trap 'rm -rf "$t"' EXIT; t=$(mktemp -d)` | unstaged | main | nothing |
+| `IFS=, read -r a b <<< "x,y"; echo "$a"` | unstaged | main | nothing |
+| `cp {a,b}.txt sub` | unstaged | main | nothing |
+| `cp -r git ./x` | unstaged | main | nothing |
+| `git checkout other` | unstaged | subagent | nothing |
+| `git fetch && git push` | unstaged | subagent | nothing |
+| `( # why⏎npm test )` | unstaged | main | nothing |
+| `git checkout main && git reset --hard other` | unrelated untracked | main | nothing |
+| `git switch main && git reset --hard other` | unrelated untracked | main | nothing |
+| `git pull && git reset --hard` | unrelated untracked | main | nothing |
+| `git merge --abort; git reset --hard` | unrelated untracked | main | nothing |
+| `git stash && git reset --hard` | unrelated untracked | main | nothing |
+| `git rebase --abort; git checkout -- .` | unrelated untracked | main | nothing |
+| `git restore . && git reset --hard` | unrelated untracked | main | nothing |
+| `git cherry-pick --abort; git reset --hard` | unrelated untracked | main | nothing |
+| `git revert HEAD; git reset --hard` | unrelated untracked | main | nothing |
+| `git checkout -b x && git reset --hard other` | unrelated untracked | main | nothing |
+| `sudo -u git git status` | unstaged | main | nothing |
+| `sudo chown git a.txt` | unstaged | main | nothing |
+| `git log -- git reset --hard` | unstaged | main | nothing |
+| `git branch \| xargs -I{} git log {}` | unstaged | main | nothing |
+| `git branch --merged \| xargs -I X git branch -d X` | unstaged | main | nothing |
+| `echo a \| xargs -I X cp X b` | unstaged | main | nothing |
+| `git fetch && git reset --hard origin/main` | clone | main | nothing |
+| `git fetch origin && git reset --hard origin/main` | clone | main | nothing |
+| `git pull && git reset --hard origin/main` | clone | main | nothing |
+| `git fetch origin main && git reset --hard FETCH_HEAD` | clone | main | nothing |
+| `git fetch -u origin main:main && git reset --hard` | clone | main | nothing |
+| `git fetch && git checkout origin/main -- .` | clone | main | nothing |
+| `git fetch && git checkout origin/main -- sub` | clone with notes | main | nothing |
+| `git fetch && git reset --hard` | unrelated untracked | main | nothing |
+| `git fetch && git reset --hard` | clean | main | nothing |
+| `git fetch && git reset --hard HEAD~0` | unrelated untracked | main | nothing |
+| `git fetch && git reset --hard other~0` | unrelated untracked | main | nothing |
+| `git pull && git reset --hard other` | unrelated untracked | main | nothing |
+| `git pull; git reset --hard other` | unrelated untracked | main | nothing |
+| `git remote -v && git reset --hard other` | unrelated untracked | main | nothing |
+| `git fetch && git checkout origin/main` | clone with notes | main | nothing |
+| `git fetch && git checkout -- b.txt` | unrelated untracked | main | nothing |
+| `git fetch && git checkout a.txt b.txt` | unrelated untracked | main | nothing |
+| `git fetch && git clean -fd sub` | unrelated untracked | main | nothing |
+| `git remote set-head origin -a && git reset --hard origin` | clone | main | nothing |
+| `git remote add -f o ../x && git reset --hard o/main` | clone | main | nothing |
+| `git fetch && git checkout a.txt .` | clone with notes | main | nothing |
