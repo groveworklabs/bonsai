@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::ErrorKind::{TimedOut, WouldBlock};
+use std::io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
 use std::process::ExitCode;
@@ -224,9 +224,10 @@ impl<P: Fn(&str) -> ExitCode> Server<P> {
             .map_err(|_| MALFORMED)?;
         loop {
             // Before each look, so that no line is spent on a client that has gone away. A client has nothing to add to
-            // a poll, so anything but silence ends it.
+            // a poll, so anything but silence ends it. Linux interrupts this read when the machine or the process has been
+            // suspended and goes on.
             match connection.read(&mut [0]) {
-                Err(error) if matches!(error.kind(), WouldBlock | TimedOut) => {}
+                Err(error) if matches!(error.kind(), WouldBlock | TimedOut | Interrupted) => {}
                 _ => return Err(MALFORMED),
             }
             let mut state = self.state.lock().unwrap();

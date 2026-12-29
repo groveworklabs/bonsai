@@ -5,7 +5,7 @@
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream, UdpSocket};
-use std::process::{Child, ChildStdout, ExitCode, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitCode, Stdio};
 use std::sync::mpsc;
 use std::thread::{JoinHandle, sleep};
 use std::time::{Duration, Instant};
@@ -144,6 +144,13 @@ impl Helper {
 
     fn ask(&self, request: impl AsRef<[u8]>) -> String {
         ask(self.port, request)
+    }
+
+    fn signal(&self, signal: &str) {
+        let _guard = super::SPAWN.lock().unwrap();
+        let process = self.process.id().to_string();
+        let sent = Command::new("kill").args([signal, &process]).status();
+        assert!(sent.unwrap().success());
     }
 
     fn next_line(&mut self) -> String {
@@ -447,17 +454,30 @@ fn silent_and_slow_clients_do_not_stop_the_next_one() {
 fn only_so_many_connections_are_open_at_once() {
     let helper = Helper::start();
     let connect = || TcpStream::connect((Ipv4Addr::LOCALHOST, helper.port)).unwrap();
-    let silent: Vec<_> = std::iter::repeat_with(connect).take(16).collect();
+    let mut silent: Vec<_> = std::iter::repeat_with(connect).take(15).collect();
     let answer = helper.ask(helper.script());
     assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
-    // It had to wait until the time of one of the others was up.
+    // It did not have to wait until the time of one of the others was up, and with one more of them it does.
+    assert!(!silent.iter().any(is_answered));
+    silent.push(connect());
+    let answer = helper.ask(helper.script());
+    assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
     assert!(silent.iter().any(is_answered));
 }
 
 #[test]
 fn a_poll_waits_for_the_next_post_and_gets_the_line_that_is_printed() {
     let mut helper = Helper::start();
-    let poll = send(helper.port, helper.poll());
+    // As `curl -d ''` sends it.
+    let poll = helper
+        .poll()
+        .replace("\r\n\r\n", "\r\nContent-Length: 0\r\n\r\n");
+    let poll = send(helper.port, poll);
+    sleep(Duration::from_millis(500));
+    // As when the machine sleeps. On Linux this interrupts the read that the poll is held in.
+    helper.signal("-STOP");
+    sleep(Duration::from_millis(100));
+    helper.signal("-CONT");
     sleep(Duration::from_millis(500));
     assert!(!is_answered(&poll));
     let posted = helper.ask(helper.post("caf\u{e9}\n"));
@@ -560,6 +580,8 @@ fn stops_by_itself_when_nothing_it_accepts_has_come() {
     while start.elapsed() < idle + idle / 2 {
         let answer = ask(port, good_script(port, &token));
         assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
+        // Without it, the closed connections use up most of the machine's ports for a while.
+        sleep(Duration::from_millis(10));
     }
     let start = Instant::now();
     while !server.is_finished() {
@@ -570,6 +592,7 @@ fn stops_by_itself_when_nothing_it_accepts_has_come() {
             let _ = connection.write_all(good_script(port, "wrong").as_bytes());
             let _ = connection.read_to_string(&mut String::new());
         }
+        sleep(Duration::from_millis(10));
     }
     assert_eq!(server.join().unwrap().unwrap(), ExitCode::SUCCESS);
 }
