@@ -336,7 +336,7 @@ fn what_the_guard_cannot_read_is_asked_about() {
     let fill = |part: &str| part.repeat((64 << 10) / part.len());
     let nested = ["$(", "\"$(", "${a:-", "<(", "eval ", "a=(", "read a;"].map(fill);
     // Not too deep, but every depth copies what is inside it.
-    let copied = "$(".repeat(31) + &" ".repeat(60_000) + &")".repeat(31);
+    let copied = "echo $(".repeat(31) + &" ".repeat(60_000) + &")".repeat(31);
     // The budget counts steps, so the answer is the same on a slow machine, and no clock is needed.
     for costly in nested.into_iter().chain([doubled, heredocs, copied]) {
         let (decision, reason) = ask(&folder.0, &costly).unwrap();
