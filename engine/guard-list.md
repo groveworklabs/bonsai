@@ -37,7 +37,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | stash | a change to `a.txt`, stashed |
 | unstaged, in sub | a change to `a.txt`, and the command runs in `sub` |
 | untracked, in sub | a new file `new.txt`, and the command runs in `sub` |
-| outside | no repository |
+| outside | `a.txt` and `b.txt`, and no repository |
 | broken | a repository whose `HEAD` cannot be read |
 
 ## The list
@@ -96,6 +96,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git checkout -- .` | untracked | main | nothing |
 | `git checkout -- .` | unstaged, in sub | main | nothing |
 | `git checkout -- .` | outside | main | ask |
+| `git checkout -- a.txt b.txt` | outside | main | ask |
 | `git checkout -- .` | broken | main | ask |
 | `git checkout -- .` | clean | subagent | deny |
 | `git checkout -- .` | unstaged | subagent | deny |
@@ -119,6 +120,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `(git reset --hard)` | unstaged | main | ask |
 | `git status⏎git \⏎  reset --hard` | unstaged | main | ask |
 | `echo $((1 << 2))⏎git reset --hard` | unstaged | main | ask |
+| `((X = 1 << 2))⏎git reset --hard` | unstaged | main | ask |
 | `echo it # isn't⏎git reset --hard` | unstaged | main | ask |
 | `git reset --hard&` | unstaged | main | ask |
 | `{ git reset --hard; }` | unstaged | main | ask |

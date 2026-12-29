@@ -57,10 +57,13 @@ fn git(folder: &Path, arguments: &str) -> String {
 
 /// Puts a new repository in a folder into a state of the list, and gives the folder the command runs in.
 fn repository(folder: &Path, state: &str) -> PathBuf {
+    let write = |name: &str, text: &str| fs::write(folder.join(name), text).unwrap();
     if state == "outside" {
+        // The same, because outside a repository `git diff` compares two files.
+        write("a.txt", "work\n");
+        write("b.txt", "work\n");
         return folder.to_owned();
     }
-    let write = |name: &str, text: &str| fs::write(folder.join(name), text).unwrap();
     git(folder, "init -q -b main");
     fs::create_dir(folder.join("sub")).unwrap();
     for name in ["a.txt", "b.txt", "sub/c.txt"] {
