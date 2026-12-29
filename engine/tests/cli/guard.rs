@@ -109,18 +109,12 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
                 write("notes.txt", "work\n");
             }
         }
-        "submodule" => {
-            let lib = folder.join("lib");
-            fs::create_dir(&lib).unwrap();
-            git(&lib, "init -q");
-            write("lib/l.txt", "committed\n");
-            git(&lib, "add .");
-            git(&lib, "commit -q -m first");
-            git(folder, "-c advice.addEmbeddedRepo=false add lib");
-            git(folder, "commit -q -m third");
-            git(folder, "config diff.ignoreSubmodules all");
-            write("lib/l.txt", "work\n");
-        }
+        "submodule"
+        | "recursing submodule"
+        | "staged submodule"
+        | "moved submodule"
+        | "deep submodule"
+        | "empty submodule" => submodule(folder, state),
         "untracked folder" => {
             fs::create_dir(folder.join("fresh")).unwrap();
             write("fresh/d.txt", "work\n");
@@ -175,6 +169,55 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
         _ => panic!("the list names a state no test makes: {state}"),
     }
     inside
+}
+
+/// Gives a repository a submodule `lib` with a change in it, and branches that put something else in its place.
+fn submodule(folder: &Path, state: &str) {
+    let write = |name: &str, text: &str| fs::write(folder.join(name), text).unwrap();
+    let (place, instead) = match state {
+        "deep submodule" => ("vendor/lib", "vendor"),
+        _ => ("lib", "lib"),
+    };
+    let lib = folder.join(place);
+    let file = lib.join("l.txt");
+    git(folder, "checkout -q -b file");
+    write(instead, "a file\n");
+    git(folder, "add .");
+    git(folder, "commit -q -m file");
+    git(folder, "checkout -q -b folder main");
+    fs::create_dir_all(&lib).unwrap();
+    fs::write(&file, "of a folder\n").unwrap();
+    git(folder, "add .");
+    git(folder, "commit -q -m folder");
+    git(folder, "checkout -q main");
+
+    fs::create_dir_all(&lib).unwrap();
+    git(&lib, "init -q");
+    fs::write(&file, "committed\n").unwrap();
+    git(&lib, "add .");
+    git(&lib, "commit -q -m first");
+    let config = "config -f .gitmodules submodule.lib";
+    git(folder, &format!("{config}.path {place}"));
+    git(folder, &format!("{config}.url ./lib"));
+    git(folder, "-c advice.addEmbeddedRepo=false add .");
+    git(folder, "submodule -q init");
+    git(folder, "submodule --quiet absorbgitdirs");
+    if state != "staged submodule" {
+        git(folder, "commit -q -m third");
+    }
+    // `other` has the submodule too.
+    git(folder, "branch -q -f other");
+    if state == "empty submodule" {
+        git(folder, "submodule --quiet deinit -f lib");
+        return;
+    }
+    if state == "recursing submodule" {
+        git(folder, "config submodule.recurse true");
+    }
+    fs::write(&file, "work\n").unwrap();
+    if state == "moved submodule" {
+        git(&lib, "commit -q -a -m second");
+    }
 }
 
 /// Runs the guard on a hook's input, from a file so that nothing waits on a pipe.
@@ -265,7 +308,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).enumerate().collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 534);
+    assert_eq!(rows.len(), 591);
     let wrong: Vec<String> = std::thread::scope(|scope| {
         let parts: Vec<_> = rows
             .chunks(rows.len().div_ceil(8))
@@ -614,4 +657,64 @@ fn a_filter_of_the_repository_does_not_run() {
     assert!(reason.contains("\"a.txt\""), "{reason}");
     assert!(mark.exists(), "the user's filter did not run");
     fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn a_program_of_a_submodule_does_not_run() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = Folder::new("submodule program");
+    repository(&folder.0, "submodule");
+    let lib = folder.0.join("lib");
+    fs::write(lib.join(".gitattributes"), "*.txt filter=own diff=own\n").unwrap();
+    // The same size as before, so that git has to read it.
+    fs::write(lib.join("l.txt"), "Committed\n").unwrap();
+    // One program for everything, in a place that git reads as one word.
+    let programs = Folder(std::env::temp_dir().join(format!("bonsai-{}-own", std::process::id())));
+    fs::create_dir(&programs.0).unwrap();
+    let mark = programs.0.join("mark");
+    program(&programs.0, &format!("echo x >'{}'\ncat\n", mark.display()));
+    let own = programs.0.join("git");
+    // A hook git may run when it writes the index.
+    fs::copy(&own, programs.0.join("post-index-change")).unwrap();
+    let mode = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(programs.0.join("post-index-change"), mode).unwrap();
+    for name in [
+        "filter.own.clean",
+        "filter.own.process",
+        "core.fsmonitor",
+        "diff.external",
+        "diff.own.command",
+        "diff.own.textconv",
+    ] {
+        git(&lib, &format!("config {name} {}", own.display()));
+    }
+    git(
+        &lib,
+        &format!("config core.hooksPath {}", programs.0.display()),
+    );
+    for command in [
+        "git reset --hard",
+        "git reset --hard --recurse-submodules",
+        "git reset --hard file",
+        "git reset --hard other",
+        r#"git reset --hard "$COMMIT""#,
+        "git checkout -- .",
+        "git checkout HEAD -- lib",
+        "git checkout file",
+        "git checkout lib",
+        "git add . && git reset --hard",
+        "git add -f . && git reset --hard",
+        "git checkout other && git clean -ffdx",
+        "git clean -ffdx",
+    ] {
+        ask(&folder.0, command);
+        assert!(!mark.exists(), "{command} ran a program of the submodule");
+    }
+    // The filter runs when git looks inside, also with the settings of the guard's own reads.
+    let mut diff = Command::new("git");
+    diff.args(["-c", "core.fsmonitor=false", "diff", "--name-only", "HEAD"])
+        .current_dir(&folder.0);
+    super::run(isolated(&mut diff), piped);
+    assert!(mark.exists(), "git has not run the submodule's program");
 }

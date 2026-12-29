@@ -481,11 +481,11 @@ impl<'a> Reader<'a> {
             self.shell.values.push(' ');
             self.spend(self.chars.len());
         }
-        // `command` and `builtin` run what follows them in this shell.
+        // These run what follows them in this shell.
         let run = words
             .iter()
             .skip_while(|word| {
-                ["command", "builtin"].contains(&word.program().as_str())
+                ["command", "builtin", "noglob", "nocorrect"].contains(&word.program().as_str())
                     || word.text.starts_with('-')
             })
             .map(Word::program)

@@ -2,10 +2,10 @@
 //! to each, are in `engine/guard-list.md`; the two change together.
 
 use std::collections::BTreeSet;
-use std::io::Read;
+use std::io::{BufRead, Read};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{ChildStdout, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,8 @@ const LARGEST_INPUT: u64 = 4 << 20;
 const LONGEST_COMMAND: usize = 64 << 10;
 /// Enough to name what would be lost; the rest is only counted.
 const LARGEST_LISTING: u64 = 1 << 20;
+/// The index is read whole and hardly any of it is kept.
+const LARGEST_INDEX: u64 = 64 << 20;
 /// For reading the command and everything the guard asks git. The launcher stops the engine after two seconds.
 const GIT_TIME: Duration = Duration::from_millis(1500);
 const NAMES_SHOWN: usize = 5;
@@ -70,16 +72,18 @@ const MATCHING: [&str; 4] = [
     "--literal-pathspecs",
 ];
 
+const IN_SUBMODULE: &str = "it may reach into a submodule, which the guard does not read";
 const IN_VARIABLE: &str = "part of the command is in a variable, a substitution or a pattern";
 
 /// More words named `git` than this in one command are not tried one by one.
 const MOST_GITS: usize = 8;
 
-/// What the guard's own differences share. A setting may hide a submodule's changes.
+/// What the guard's own differences share. They tell which commit a submodule is at, and never look inside one, where git
+/// would run what the submodule's own settings name.
 const NAMES: [&str; 5] = [
     "diff",
     "--no-relative",
-    "--ignore-submodules=none",
+    "--ignore-submodules=dirty",
     "--name-only",
     "-z",
 ];
@@ -192,6 +196,8 @@ struct Listed {
     unclear: Option<&'static str>,
     /// Only text the guard cannot see says whether it is the form, or which files it takes.
     maybe: bool,
+    /// It tells git to go into submodules, or holds a word before any `--` that only the shell knows and that may.
+    recurses: bool,
     before: Before,
     /// The folder it runs in, from the one the command starts in, when the command says which.
     folder: Option<PathBuf>,
@@ -401,6 +407,7 @@ fn find(command: &str) -> Option<Vec<Listed>> {
             destroys,
             unclear,
             maybe,
+            recurses: call.recurses(),
             before,
             folder,
         });
@@ -421,6 +428,7 @@ fn unnamed(why: &'static str) -> Listed {
         },
         unclear: Some(why),
         maybe: false,
+        recurses: false,
         before: Before::default(),
         folder: None,
     }
@@ -583,6 +591,15 @@ impl<'a> Call<'a> {
                 }
                 _ => false,
             }
+    }
+
+    /// Whether it may tell git to go into submodules.
+    fn recurses(&self) -> bool {
+        let mut options = self.arguments.iter().take_while(|word| **word != "--");
+        options.any(|word| {
+            let name = word.split('=').next().unwrap_or_default();
+            is(name, "--recurse-submodules") || hides_word(word)
+        })
     }
 
     /// Whether it is `git add` with force, which stages files that git ignores.
@@ -855,11 +872,7 @@ const SLOW: Failure = "git did not answer in time";
 impl Repository<'_> {
     /// What a listed form would destroy, and what it may if a commit that is not here yet has a file in its place.
     fn at_risk(&self, listed: &Listed) -> Result<(Work, Work), Failure> {
-        // Fails outside a work tree, where `git diff` would compare two folders.
-        let top = self
-            .git(&["rev-parse", "--show-toplevel"])
-            .map_err(|why| instead(why, "it cannot read a git repository in this folder"))?;
-        let top = Path::new(top.trim_end_matches('\n'));
+        let top = self.top()?;
         let mut work = Work::default();
         let mut in_its_way = Work::default();
         let within = match &listed.destroys {
@@ -875,24 +888,45 @@ impl Repository<'_> {
                     (tree.clone(), pathspecs(paths))
                 };
                 if *undecided && paths.is_empty() {
+                    let replaces = tree.map(|tree| self.replaces_submodule(&tree, &paths));
+                    if replaces.transpose()?.unwrap_or_default() {
+                        return Err(IN_SUBMODULE);
+                    }
                     return Ok((work, in_its_way));
                 }
                 self.names_no_filter()?;
-                let ignored = listed.before.ignored;
+                let before = &listed.before;
+                let ignored = before.ignored;
+                let relative = |tree: &str| tree.contains(['@', '~', '^']) || tree.contains("HEAD");
+                let named = tree.as_deref().filter(|tree| *tree != "HEAD");
+                let relocated = before.moved && named.is_some_and(relative);
+                let unknown = tree.as_deref().is_some_and(|tree| tree.contains(UNKNOWN));
+                let fetches = match tree.as_deref() {
+                    Some(tree) if !unknown => self.may_move(tree, fetched)?,
+                    _ => false,
+                };
+                // What was staged may have put something else in a submodule's place.
+                let reaches = listed.recurses || unknown || fetches || relocated || before.staged;
+                if (reaches || self.recurses()?) && !self.submodules(&paths)?.is_empty() {
+                    return Err(IN_SUBMODULE);
+                }
                 match tree.as_deref() {
                     None => work.changed = self.names(&NAMES, None, &paths)?,
-                    Some(tree) if !tree.contains(UNKNOWN) && self.may_move(tree, fetched)? => {
+                    Some(_) if fetches => {
                         work.changed = self.uncommitted(&paths)?;
                         in_its_way.untracked = self.untracked(&paths, ignored)?;
                     }
                     Some("HEAD") => work.changed = self.uncommitted(&paths)?,
-                    Some(tree) if tree.contains(UNKNOWN) => {
+                    Some(_) if unknown => {
                         work.changed = self.uncommitted(&paths)?;
                         work.untracked = self.untracked(&paths, ignored)?;
                     }
                     Some(tree) => {
                         if !self.is_tree(tree)? {
                             return Err("the commit or branch it names is not in this repository");
+                        }
+                        if self.replaces_submodule(tree, &paths)? {
+                            return Err(IN_SUBMODULE);
                         }
                         work.changed = self.uncommitted(&paths)?;
                         let mut added = NAMES.to_vec();
@@ -901,10 +935,7 @@ impl Repository<'_> {
                         work.untracked.retain(|name| in_the_way(&top.join(name)));
                     }
                 }
-                let before = &listed.before;
-                let named = tree.as_deref().filter(|tree| *tree != "HEAD");
-                let relative = |tree: &str| tree.contains(['@', '~', '^']) || tree.contains("HEAD");
-                if before.staged || (before.moved && named.is_some_and(relative)) {
+                if before.staged || relocated {
                     in_its_way = Work::default();
                     work.untracked.extend(self.untracked(&paths, ignored)?);
                 }
@@ -925,6 +956,14 @@ impl Repository<'_> {
                     return Ok((work, in_its_way));
                 }
                 self.names_no_filter()?;
+                // With force given twice, it removes a submodule that an earlier part took out of the index.
+                let twice = options.iter().filter(|option| *option == "-f").count() > 1;
+                if listed.before.changed
+                    && (twice || listed.recurses)
+                    && !self.submodules(&[])?.is_empty()
+                {
+                    return Err(IN_SUBMODULE);
+                }
                 // The dry run comes first and nothing in `options` undoes it: `clean` builds them, one by one.
                 let mut dry_run = vec!["clean", "--dry-run"];
                 dry_run.extend(options.iter().map(String::as_str));
@@ -961,8 +1000,88 @@ impl Repository<'_> {
         Ok(())
     }
 
-    /// Whether `git checkout` with one word and no `--` only switches to a branch, which destroys nothing. That is for
-    /// the repository to say in which it runs, so with a folder the command does not name, it may be a file.
+    /// The folder of the work tree. Fails outside one, where `git diff` would compare two folders.
+    fn top(&self) -> Result<PathBuf, Failure> {
+        let top = self
+            .git(&["rev-parse", "--show-toplevel"])
+            .map_err(|why| instead(why, "it cannot read a git repository in this folder"))?;
+        Ok(PathBuf::from(top.trim_end_matches('\n')))
+    }
+
+    /// Whether a setting tells git to go into submodules.
+    fn recurses(&self) -> Result<bool, Failure> {
+        let setting = [
+            "config",
+            "--type=bool",
+            "--default=false",
+            "submodule.recurse",
+        ];
+        Ok(self.git(&setting)? == "true\n")
+    }
+
+    /// The submodules in these paths, or all when there are none. One with no files in it is not checked out, and has
+    /// nothing to lose.
+    fn submodules(&self, paths: &[String]) -> Result<Vec<String>, Failure> {
+        let everything = [":/".to_owned()];
+        let paths = if paths.is_empty() { &everything } else { paths };
+        let mut arguments = vec!["ls-files", "--stage", "--full-name", "-z", "--"];
+        arguments.extend(paths.iter().map(String::as_str));
+        let entries = self.read(&arguments, |stdout| {
+            let mut index = std::io::BufReader::new(stdout.take(LARGEST_INDEX));
+            let mut kept = Vec::new();
+            let mut entry = Vec::new();
+            let mut length = 0;
+            while index.read_until(b'\0', &mut entry)? > 0 {
+                length += entry.len() as u64;
+                if entry.starts_with(b"160000 ") {
+                    kept.extend_from_slice(&entry);
+                }
+                entry.clear();
+            }
+            Ok((length < LARGEST_INDEX).then_some(kept))
+        })?;
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let top = self.top()?;
+        let holds_files = |name: &&str| match top.join(name).read_dir() {
+            Ok(mut files) => files.next().is_some(),
+            Err(error) => in_place(&error),
+        };
+        let names = entries
+            .split_terminator('\0')
+            .filter_map(|entry| Some(entry.split_once('\t')?.1));
+        Ok(names.filter(holds_files).map(str::to_owned).collect())
+    }
+
+    /// Whether a tree has a file where a submodule stands, or in place of a folder above it. Git then removes the
+    /// submodule's files. Those the tree has inside its folder are found as any others in the way. The submodules are
+    /// those of the index, which may hold one that `HEAD` does not have yet.
+    fn replaces_submodule(&self, tree: &str, paths: &[String]) -> Result<bool, Failure> {
+        let submodules = self.submodules(paths)?;
+        if submodules.is_empty() {
+            return Ok(false);
+        }
+        let mut arguments = vec![
+            "ls-tree",
+            "--full-tree",
+            "-z",
+            "--end-of-options",
+            tree,
+            "--",
+        ];
+        for name in &submodules {
+            arguments.extend(name.match_indices('/').map(|(end, _)| &name[..end]));
+            arguments.push(name);
+        }
+        let entries = self.git(&arguments)?;
+        let mut entries = entries.split_terminator('\0');
+        Ok(entries.any(|entry| entry.split(' ').nth(1) == Some("blob")))
+    }
+
+    /// Whether `git checkout` with one word and no `--` only switches to a branch, which destroys nothing unless the
+    /// branch has something else in a submodule's place. That is for the repository to say in which it runs, so with a
+    /// folder the command does not name, the word may be a file.
     fn switches(&self, listed: &Listed) -> bool {
         let Destroys::Changes {
             paths,
@@ -986,9 +1105,12 @@ impl Repository<'_> {
             folder: folder.to_str(),
             deadline: self.deadline,
         };
-        // A name git knows neither as a commit nor as a file may be a branch of a remote.
-        there.is_tree(word) == Ok(true)
-            || (listed.unclear.is_none() && self.is_tracked(word) == Ok(false))
+        match there.is_tree(word) {
+            Ok(true) => there.replaces_submodule(word, &[]) == Ok(false),
+            // A name git knows neither as a commit nor as a file may be a branch of a remote.
+            Ok(false) => listed.unclear.is_none() && self.is_tracked(word) == Ok(false),
+            Err(_) => false,
+        }
     }
 
     /// Tells the tree from the paths where no `--` does, as git does. With no paths, it switches to a branch.
@@ -1087,6 +1209,19 @@ impl Repository<'_> {
 
     /// What a git command prints. A listing longer than the guard reads is a failure, because what is cut off may matter.
     fn git(&self, arguments: &[&str]) -> Result<String, Failure> {
+        self.read(arguments, |stdout| {
+            let mut listing = Vec::new();
+            stdout.take(LARGEST_LISTING).read_to_end(&mut listing)?;
+            Ok(((listing.len() as u64) < LARGEST_LISTING).then_some(listing))
+        })
+    }
+
+    /// Runs git, and gives what `listing` keeps of its output, which is nothing when there is more than it reads.
+    fn read(
+        &self,
+        arguments: &[&str],
+        listing: fn(ChildStdout) -> std::io::Result<Option<Vec<u8>>>,
+    ) -> Result<String, Failure> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(SLOW);
@@ -1112,10 +1247,9 @@ impl Repository<'_> {
         let (sender, receiver) = mpsc::channel();
         // Git may end its output and stay, so the wait for it has the same deadline.
         std::thread::spawn(move || {
-            let mut listing = Vec::new();
-            let read = stdout.take(LARGEST_LISTING).read_to_end(&mut listing);
+            let listing = listing(stdout);
             let status = child.wait();
-            let _ = sender.send(read.and(status).map(|status| (listing, status)));
+            let _ = sender.send(listing.and_then(|listing| Ok((listing, status?))));
         });
         let Ok(Ok((listing, status))) = receiver.recv_timeout(left) else {
             // The standard library stops one process, and a shell's own `kill` a group.
@@ -1126,12 +1260,10 @@ impl Repository<'_> {
                 .status();
             return Err(SLOW);
         };
-        if listing.len() as u64 == LARGEST_LISTING {
-            Err("git lists more here than the guard reads")
-        } else if status.success() {
-            Ok(String::from_utf8_lossy(&listing).into_owned())
-        } else {
-            Err(FAILED)
+        match listing {
+            None => Err("git lists more here than the guard reads"),
+            Some(listing) if status.success() => Ok(String::from_utf8_lossy(&listing).into_owned()),
+            Some(_) => Err(FAILED),
         }
     }
 }
@@ -1143,8 +1275,11 @@ fn instead(why: Failure, words: Failure) -> Failure {
 
 /// Whether anything stands where git would put a file, a file in place of one of its folders included.
 fn in_the_way(path: &Path) -> bool {
-    path.symlink_metadata().map_or_else(
-        |error| error.kind() != std::io::ErrorKind::NotFound,
-        |_| true,
-    )
+    path.symlink_metadata()
+        .map_or_else(|error| in_place(&error), |_| true)
+}
+
+/// Whether a file or a folder may be there although it cannot be read.
+fn in_place(error: &std::io::Error) -> bool {
+    error.kind() != std::io::ErrorKind::NotFound
 }

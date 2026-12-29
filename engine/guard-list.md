@@ -6,7 +6,7 @@ The guard knows three forms:
 
 - `git reset --hard` destroys staged and unstaged changes to tracked files, and what is only in the index. When it moves to another commit, it also overwrites an untracked file that stands where that commit has one.
 - `git clean` with force destroys untracked files, and ignored ones when it is told to take them. `-i` counts as force, because another command may answer its questions, and so does any setting that may drop the need for it.
-- `git checkout -- <paths>` destroys unstaged changes in those paths. When it takes the paths from a commit, it destroys staged changes too, and overwrites untracked files as above. `git checkout <paths>` is the same command: the guard asks git whether the first word names a commit, and with none it is a path. A single word that names a branch or a commit switches to it and keeps the changes, unless `-f` is given, and is not on the list.
+- `git checkout -- <paths>` destroys unstaged changes in those paths. When it takes the paths from a commit, it destroys staged changes too, and overwrites untracked files as above. `git checkout <paths>` is the same command: the guard asks git whether the first word names a commit, and with none it is a path. A single word that names a branch or a commit switches to it and keeps the changes, unless `-f` is given, and is not on the list. It is when the branch has something else where a submodule stands, because git then removes the submodule's files.
 
 ## The answers
 
@@ -21,10 +21,11 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **An unknown word.** The program, the subcommand or an option is in a substitution, a pattern, braces, an array, an escape such as `$'\x67'`, or a variable that the command does not set, sets twice, or splits with `IFS`. A program it cannot name counts only when the command also mentions a form.
 - **An unsure place.** The command mentions a form, and also holds quotes inside `${…}`, a quote with no end, a `case` inside a substitution, a `<<` that may be a shift, or a `#` in parentheses or right after one, which zsh may read as part of a pattern.
 - **A shell that is fed.** The command mentions a form, and a shell in it reads its commands from a pipe, a here-document or a file under `/dev`.
-- **Another folder.** The command changes the folder first, also behind `command` or `builtin`, or names another repository. Only for `git checkout` with a single word does it follow the change, because the word may be a branch in one repository and a file in another: it asks the repository in the folder the command writes out, as in `cd app` or `git -C app`. It asks the user when the folder is not written out, or when the command may not get there, as after `if` or in a loop.
+- **Another folder.** The command changes the folder first, also behind `command`, `builtin`, `noglob` or `nocorrect`, or names another repository. Only for `git checkout` with a single word does it follow the change, because the word may be a branch in one repository and a file in another: it asks the repository in the folder the command writes out, as in `cd app` or `git -C app`. It asks the user when the folder is not written out, or when the command may not get there, as after `if` or in a loop.
 - **Other settings.** The command carries `-c`, `--config-env` or one of git's `--…-pathspecs` options, or sets the same through a variable such as `GIT_CONFIG_COUNT`, `GIT_ICASE_PATHSPECS` or `HOME`. An earlier `git config` in the same command counts too, unless it plainly only reads.
 - **An exclusion it cannot read.** A pattern given to `git clean` with `-e` is in a variable, a substitution or a pattern of the shell.
 - **A repository that defines a filter.** Its own configuration has a `filter.*` setting. Comparing files would run that program, so the guard asks without reading the files. A filter in the user's own configuration, such as that of git-lfs, still runs.
+- **A submodule.** The guard never looks inside one, because git would run what the submodule's own configuration names. Where a submodule is checked out, it asks when the command may reach into it: with `--recurse-submodules` or `submodule.recurse`, with a word it cannot read that may be that option, with a commit that has something else in the submodule's place, with a commit it does not know or that an earlier part of the command may have moved, and after an earlier part that may have staged something else there. Any other listed command leaves the files in a submodule alone, so a change to them is no reason to ask.
 - **A long listing.** Git lists more than 1 MiB of names, so the guard would not see them all.
 - **A commit that is fetched first.** The command fetches, and then resets to or checks out from a name the fetch can move, such as `origin/main`. The guard asks when there is any untracked file, because the new commit may have one in its place. `HEAD` and a local branch stay known, unless the fetch names a branch to move. It does not count ignored files here.
 - **A long command.** It is over 64 KiB, nests too deep or takes too long to follow.
@@ -39,7 +40,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - It reads the repository before the command runs, so it does not see a file that an earlier part of the same command writes.
 - It does not see which commits an earlier part of the same command makes, so an untracked file that stands in the way of one is not named.
 - It reads where a name points before the command runs. A branch that an earlier part of the same command moves without a fetch, as `git branch -f` does, is judged by where it pointed before, and so is `origin/main` after a `git push` to it.
-- It does not know every command that destroys work. `git checkout -f`, with a branch or without one, `git switch -f` and `git reset --merge` are among those it does not list yet.
+- It does not know every command that destroys work. `git checkout -f`, with a branch or without one, `git switch -f` and `git reset --merge` are among those it does not list yet. So is a switch to a branch that has something else where a submodule stands, when it is written any other way than `git checkout <branch>`, as with `git switch`.
 - It does not see a change to a file git was told to assume unchanged.
 - It does not count commits that a reset leaves without a branch.
 
@@ -63,7 +64,12 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | stash | a change to `a.txt`, stashed |
 | unstaged, in sub | a change to `a.txt`, and the command runs in `sub` |
 | untracked, in sub | a new file `new.txt`, and the command runs in `sub` |
-| submodule | a change to a file in the submodule `lib`, which `diff.ignoreSubmodules` hides |
+| submodule | a submodule `lib`, named in `.gitmodules` and checked out, with a change to a file in it; the branch `file` has a file `lib` in its place, and the branch `folder` a file `lib/l.txt` |
+| recursing submodule | the same, and `submodule.recurse` is set |
+| staged submodule | the same as "submodule", but `lib` is staged and in no commit of `main` |
+| moved submodule | the same as "submodule", but its change is committed in it, and not in the repository |
+| deep submodule | the same as "submodule", but it stands at `vendor/lib`, and the branch `file` has a file `vendor` |
+| empty submodule | the same as "submodule", but `lib` is not checked out |
 | outside | `a.txt` and `b.txt`, and no repository |
 | broken | a repository whose `HEAD` cannot be read |
 | long listing | a branch `many` with 6,000 files of long names and a file `scratch`, and an untracked file `scratch` |
@@ -611,3 +617,60 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git config user.name Test && git checkout other` | clean | main | nothing |
 | `su root -c'git status'` | unstaged | main | nothing |
 | `fish -c'true' -c'git reset --hard'` | unstaged | main | ask |
+| `git checkout --recurse-submodules -- .` | submodule | main | ask |
+| `git reset --recurse --hard` | submodule | main | ask |
+| `git -c submodule.recurse=true reset --hard` | submodule | main | ask |
+| `git reset --hard file` | submodule | main | ask |
+| `git checkout file -- lib` | submodule | main | ask |
+| `git checkout file -- .` | submodule | main | ask |
+| `git checkout file .` | submodule | main | ask |
+| `git checkout file` | submodule | main | ask |
+| `git -C . checkout file` | submodule | main | ask |
+| `git reset --hard folder` | submodule | main | ask |
+| `git reset --hard "$COMMIT"` | submodule | main | ask |
+| `git reset --hard HEAD~$N` | submodule | main | ask |
+| `git checkout "$BRANCH"` | submodule | main | ask |
+| `git reset --hard $OPTIONS HEAD` | submodule | main | ask |
+| `git checkout $OPTIONS -- .` | submodule | main | ask |
+| `git fetch && git reset --hard v2` | submodule | main | ask |
+| `git fetch -u . file:main && git reset --hard` | submodule | main | ask |
+| `git checkout other && git reset --hard HEAD~0` | submodule | main | ask |
+| `git reset --soft file && git reset --hard` | submodule | main | ask |
+| `git reset file; git checkout -- .` | submodule | main | ask |
+| `git checkout other && git clean -ffd` | submodule | main | ask |
+| `git reset --hard --recurse-submodules` | submodule | subagent | deny |
+| `git reset --hard file` | submodule | subagent | deny |
+| `git checkout file` | submodule | subagent | deny |
+| `git reset --hard` | recursing submodule | main | ask |
+| `git checkout -- .` | recursing submodule | main | ask |
+| `git checkout HEAD -- lib` | recursing submodule | main | ask |
+| `git reset --hard file` | staged submodule | main | ask |
+| `git checkout file -- .` | staged submodule | main | ask |
+| `git checkout file -- lib` | staged submodule | main | ask |
+| `git checkout file` | staged submodule | main | ask |
+| `git reset --hard` | moved submodule | main | ask |
+| `time cd sub && git reset --hard` | clean | main | ask |
+| `time -p cd sub && git reset --hard` | clean | main | ask |
+| `! cd sub && git reset --hard` | clean | main | ask |
+| `noglob cd sub && git reset --hard` | clean | main | ask |
+| `nocorrect cd sub && git reset --hard` | clean | main | ask |
+| `git reset --hard` | submodule | main | nothing |
+| `git checkout -- .` | submodule | main | nothing |
+| `git clean -ffdx` | submodule | main | nothing |
+| `git reset --hard HEAD~0` | submodule | main | nothing |
+| `git reset --hard other` | submodule | main | nothing |
+| `git checkout other -- .` | submodule | main | nothing |
+| `git checkout other` | submodule | main | nothing |
+| `git checkout -- "$FILE"` | submodule | main | nothing |
+| `git pull; git clean -fd` | submodule | main | nothing |
+| `git checkout -- a.txt` | recursing submodule | main | nothing |
+| `git clean -ffdx` | recursing submodule | main | nothing |
+| `git reset --hard --recurse-submodules` | empty submodule | main | nothing |
+| `git reset --hard file` | empty submodule | main | nothing |
+| `git checkout file` | empty submodule | main | nothing |
+| `git reset --hard "$COMMIT"` | empty submodule | main | nothing |
+| `git checkout file` | deep submodule | main | ask |
+| `git reset --hard file` | deep submodule | main | ask |
+| `git checkout file -- .` | deep submodule | main | ask |
+| `git checkout other` | deep submodule | main | nothing |
+| `git reset --hard other` | deep submodule | main | nothing |
