@@ -37,13 +37,20 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **The guard fails open.** When the engine is missing, is of another version than the plugin expects, crashes, takes longer than two seconds or cannot write its answer, the command runs unasked.
 - It reads the command, not what the command starts: a script, an alias or a `Makefile` that holds a listed form is not seen.
 - Text that another program runs is seen only for `eval`, `trap`, `source`, `sh`, `bash`, `dash`, `zsh`, `ksh`, `fish`, `su`, `ssh`, `watch` and the commands of git that run a shell. It is not seen for `ash`, `csh`, `tcsh` or `mksh`, for `env -S`, `flock -c`, `tmux` or `parallel`, for a language such as Python, Perl or AWK, or in a variable or setting that names a program, such as `PROMPT_COMMAND` or `core.editor`.
-- It does not see a form that the command takes apart and only running it would put together, such as encoded text, a function that prints the command another part runs, or a script that the command writes first.
+- It does not see a form that the command takes apart and only running it would put together, such as encoded text, a function that prints the command another part runs, or a script that the command writes first. Nor does it see that a function runs in the folder that the substitution around it moved to.
 - It does not see that a program other than `env`, `sudo`, `find`, `su` and `ssh` runs git in another folder or on another machine, as a container's does.
 - It reads the text of the PowerShell tool as a POSIX shell's, so what PowerShell writes in its own way is not seen.
 - It reads the repository before the command runs, so it does not see a file that an earlier part of the same command writes.
 - It does not see which commits an earlier part of the same command makes, so an untracked file that stands in the way of one is not named.
 - It reads where a name points before the command runs. A branch that an earlier part of the same command moves without a fetch, as `git branch -f` does, is judged by where it pointed before, and so is `origin/main` after a `git push` to it.
 - It does not know every command that destroys work. `git checkout -f`, with a branch or without one, `git switch -f` and `git reset --merge` are among those it does not list yet. So is a switch to a branch that has something else where a submodule stands, when it is written any other way than `git checkout <branch>`, as with `git switch`.
+- Before `git checkout <branch>` it looks for a file in a submodule's place only on a commit it can already read. It does not see one:
+  - when the name is only a branch of a remote;
+  - when an earlier part of the same command moves what the name points to, a fetch included;
+  - when a setting changes what a commit holds, as `core.useReplaceRefs` does;
+  - when the file's name differs from the submodule's only by case, on a file system that ignores case;
+  - when the branch has a folder there, and the repository ignores a file in the submodule that the branch also has.
+- It does not see that a pattern after `git reset` or `git clean` expands to an option, because a file is named like one.
 - It does not see a change to a file git was told to assume unchanged, or a change to one git was told to skip when a checkout takes that file from another commit.
 - It does not count commits that a reset leaves without a branch.
 
