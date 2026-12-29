@@ -1,4 +1,4 @@
-//! The engine of the Bonsai plugin. The binary only reads arguments and standard input, and prints.
+//! The engine of the Bonsai plugin. The binary only reads its arguments, calls this library and prints.
 
 mod guard;
 mod server;

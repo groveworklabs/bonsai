@@ -7,9 +7,19 @@ origin=${1:-http://localhost:5173}
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
 cd "$here/../../.." || exit 1
 cargo build --quiet --locked || exit 1
+
+# Asked by name, because `localhost` is two addresses and another app may hold either. 7 is "could not connect".
+curl -s -o /dev/null --noproxy '*' --max-time 2 http://localhost:5173/
+[ $? -eq 7 ] || { echo 'Port 5173 is taken. Stop what uses it, then run this again.' >&2; exit 1; }
+
 pages=$(mktemp -d) || exit 1
-trap 'rm -rf "$pages"' EXIT
+python3 -m http.server --bind 127.0.0.1 --directory "$pages" 5173 >/dev/null 2>"$pages/log" &
+web=$!
+# In this shell and not in the pipeline below, where some shells never run it.
+trap 'kill "$web" 2>/dev/null; wait "$web" 2>/dev/null; rm -rf "$pages"' EXIT
 trap 'exit 1' HUP INT TERM
+curl -s -o /dev/null --noproxy '*' --retry 5 --retry-delay 1 --retry-connrefused http://127.0.0.1:5173/ ||
+  { cat "$pages/log" >&2; exit 1; }
 
 # page <file> <name> <policy> <what should be seen>
 page() {
@@ -31,12 +41,6 @@ target/debug/bonsai serve "$origin" | {
   page allows 'Allows the helper' "script-src $helper; connect-src $helper" "$posted"
   page script-only 'Allows only its script' "script-src $helper; connect-src 'self'" \
     'the script loaded and its post was not accepted'
-  python3 -m http.server --bind 127.0.0.1 --directory "$pages" 5173 >/dev/null 2>"$pages/log" &
-  web=$!
-  trap 'kill "$web" 2>/dev/null' EXIT
-  trap 'exit 1' HUP INT TERM
-  sleep 1
-  kill -0 "$web" 2>/dev/null || { cat "$pages/log"; exit 1; }
   echo "Open $origin/ in a browser. Ctrl-C stops."
   cat
   echo 'The helper server has stopped.'

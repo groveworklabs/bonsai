@@ -5,8 +5,9 @@
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
 use std::process::ExitCode;
+use std::str::FromStr;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -35,11 +36,49 @@ const HEAD_TOO_LARGE: Refusal = "431 Request Header Fields Too Large";
 /// with no address of its own sends, would match every such page.
 pub fn origin(argument: &OsStr) -> Option<&str> {
     let origin = argument.to_str()?;
-    let host = origin
-        .strip_prefix("http://")
-        .or_else(|| origin.strip_prefix("https://"))?;
-    let known = |byte: u8| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b':' | b'[' | b']');
-    (!host.is_empty() && host.bytes().all(known)).then_some(origin)
+    // A browser leaves the scheme's own port out.
+    let (address, own_port) = match origin.strip_prefix("http://") {
+        Some(address) => (address, 80),
+        None => (origin.strip_prefix("https://")?, 443),
+    };
+    // The other colons of an IPv6 address are inside its brackets.
+    let (host, port) = match address.rsplit_once(':') {
+        Some((host, port)) if !port.ends_with(']') => (host, Some(port)),
+        _ => (address, None),
+    };
+    let port_fits =
+        port.is_none_or(|port| exactly::<u16>(port).is_some_and(|port| port != own_port));
+    let host_fits = match host.strip_prefix('[') {
+        Some(rest) => exactly::<Ipv6Addr>(rest.strip_suffix(']')?).is_some(),
+        None => {
+            let known = |byte: u8| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.');
+            !host.is_empty() && host.bytes().all(known)
+        }
+    };
+    (port_fits && host_fits).then_some(origin)
+}
+
+/// Reads a number or an address, if it is written in the one way a browser writes it.
+fn exactly<T: FromStr + ToString>(text: &str) -> Option<T> {
+    let value: T = text.parse().ok()?;
+    (value.to_string() == text).then_some(value)
+}
+
+/// The line of JSON for a post, in printable ASCII only, so that nothing in a page's text can end the line or change how
+/// it is shown.
+fn line(post: &str) -> String {
+    let mut line = String::new();
+    for character in json!({ "post": post }).to_string().chars() {
+        if matches!(character, ' '..='~') {
+            line.push(character);
+        } else {
+            // Two for a character JSON writes as a surrogate pair.
+            for unit in character.encode_utf16(&mut [0; 2]) {
+                line += &format!("\\u{unit:04x}");
+            }
+        }
+    }
+    line
 }
 
 /// Listens until it has accepted no request for as long as `idle`, or until a line cannot be printed.
@@ -92,7 +131,7 @@ pub fn serve(
                 SCRIPT,
             ),
             Ok(Request::Post(text)) => {
-                let printed = print(&json!({ "post": text }).to_string());
+                let printed = print(&line(&text));
                 if printed != ExitCode::SUCCESS {
                     return Ok(printed);
                 }
@@ -153,7 +192,8 @@ impl Session<'_> {
                 Err(_) => return Err(TOO_SLOW),
             }
         }
-        let head = str::from_utf8(&head).map_err(|_| MALFORMED)?;
+        // A cookie of another app may hold any byte. The fields that count are compared whole, and no replaced byte matches.
+        let head = String::from_utf8_lossy(&head);
         let (request, fields) = head.split_once("\r\n").ok_or(MALFORMED)?;
         let [method, target, "HTTP/1.1"] = request.split(' ').collect::<Vec<_>>()[..] else {
             return Err(MALFORMED);

@@ -1,5 +1,6 @@
 # `print` in engine/src/main.rs is the only code that writes to standard output.
 disallowed-macros = ["std::print", "std::println"]
-disallowed-methods = ["std::io::stdout"]
+# Nothing looks a name up, because that would ask a name server.
+disallowed-methods = ["std::io::stdout", "std::net::ToSocketAddrs::to_socket_addrs"]
 # engine/src/server.rs is the only code that opens a socket.
 disallowed-types = ["std::net::TcpListener", "std::net::TcpStream", "std::net::UdpSocket"]
