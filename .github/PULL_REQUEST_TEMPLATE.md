@@ -18,6 +18,7 @@ Closes #
 <!-- Describe how you tested these changes (unit tests, integration tests, manual verification). -->
 - [ ] Added/updated automated tests
 - [ ] Verified locally
+- [ ] If this changes how a skill behaves: the summary table `make eval` printed is above
 - [ ] A fresh subagent reviewed the diff, and its findings are triaged
 
 ## Project Invariants (check all that apply)
