@@ -59,9 +59,9 @@ These are the rules of the chosen stack: Markdown skills, a POSIX shell launcher
 - **Generated files:** there are none. Skills have no build step, and the overlay and the collector are embedded in the binary from their source at build time. `Cargo.lock` is written by Cargo and committed; change it through Cargo, not by hand.
 - **Migrations:** there is no database, so there are none. The files Bonsai writes on a user's machine have formats that users depend on; `CONTRIBUTING.md` section 6 says which stay stable.
 - **Engine hygiene:** each call is one short process that reads its input, prints and exits. Only the helper server stays up, and it exits by itself when nothing has talked to it. Give every read a size cap. An error prints nothing a hook would pass on to the agent as a finding.
-- **Launcher hygiene:** POSIX `sh` only, clean under ShellCheck, and tested under more than one shell. In hook mode it prints only the standing rules, the line that says the engine cannot be run, or what the engine printed.
+- **Launcher hygiene:** POSIX `sh` only, clean under ShellCheck, and tested under more than one shell. In hook mode it prints only the standing rules, the lines that say the engine cannot be run, or what the engine printed.
 - **Fixtures are written by hand.** There is no earlier implementation to record them from, so a fixture states what the output should be, not what it happened to be.
-- **Before changing a skill, a hook or the manifest, read Claude Code's plugin documentation.** `docs/platform-findings.md` says which of the platform behaviour ADR-0001 rests on holds, under which conditions, and what has not been tried.
+- **Before changing a skill, a hook or the manifest, read Claude Code's plugin documentation.** `docs/platform-findings.md` says which of the platform behaviours ADR-0001 rests on hold, under which conditions, and what has not been tried.
 - **Verification before pushing:** run `make lint`, `make test` and `make build`. Between them they run every check of the CI workflow. `make fmt` applies the formatting that `make lint` checks. `CONTRIBUTING.md` section 7 lists the tools they need.
 
 ## 4. Git, Branch and Pull Request Workflow

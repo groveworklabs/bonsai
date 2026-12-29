@@ -19,9 +19,9 @@ A verdict does not cover what stands under "Not tried".
 | 7 | A page loads a script from the helper server and posts back | Held with a condition | The page's policy lists the helper in `script-src` and in `connect-src`, and the page is not opened from disk | Safari and Firefox; a framework's dev server | [#81] |
 | 8 | The helper server listens and a command reaches it, with shell sandboxing on | Held with a condition on macOS, **not run on Linux** | macOS needs `sandbox.network.allowLocalBinding` | `sandbox.excludedCommands`, the documented way on Linux | [#81] |
 | 9 | A long poll is held for minutes and its event reaches the agent | Held | Live mode waits with a background command, not with the Monitor tool | An interactive session; longer than six minutes | [#82] |
-| 10 | Which browser saves a picture, of what area, size and density | Held: both do | The window only, below the screen's density; the Browser pane also changes colours | A second window size | [#82] |
+| 10 | Which browser saves a picture, of what area, size and density | Held: both do | The window only, with fewer pixels than the screen; the Browser pane also changes colours | Any pixel density but 2; a second window size | [#82] |
 
-Every run was made on 2026-12-28 or 2026-12-29 and on macOS, whose version was not recorded. No Claude Code session was run on Linux. "Headless" means `claude -p`. A "scripted model" is a local stand-in for the model API: it records what Claude Code sends and returns prepared replies, while Claude Code, its hooks and its permission handling are real.
+Every run was made on 2026-12-28 or 2026-12-29 and on macOS; the machine runs 27.3 (build 26C62), read on 2026-12-29 after the runs. No Claude Code session was run on Linux. "Headless" means `claude -p`. A "scripted model" is a local stand-in for the model API: it records what Claude Code sends and returns prepared replies, while Claude Code, its hooks and its permission handling are real.
 
 ## 1. The front door
 
@@ -44,14 +44,13 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS, whose version was n
 **Held, except where not tried.** Claude Code 2.1.336, with a scripted model, and the engine named by `BONSAI_ENGINE`. Evidence: [#77].
 
 - **How it was run:** in each of the modes `default`, `acceptEdits`, `auto`, `bypassPermissions` and `dontAsk`, the agent ran `git reset --hard` over uncommitted work while a rule allowed git commands.
-  - With nobody to answer, `ask` stopped the command in all five. With a host program answering, the question reached it in all five: no kept the work, and yes ran the command.
+  - With nobody to answer, `ask` stopped the command in all five, and the agent got the question's text as an error. With a host program answering, the question reached it in all five: no kept the work, and yes ran the command.
   - `ask` appeared on screen, in a scripted terminal, in `default`, `acceptEdits` and `auto`.
   - `deny` stopped a subagent in the four modes other than `auto`.
 - **What to know:**
-  - With nobody to answer, the command does not run, and the agent gets the question's text as an error.
   - A subagent is recognised by `agent_id` in the hook's input. `agent_type` is no sign of one, because a main session started with `--agent` has it too.
-  - The hook's working folder follows a `cd` from an earlier shell call.
-- **Not tried:** `deny` for a subagent in `auto`, which would not start against a scripted model; `auto` with its own classifier deciding, because an allow rule was in place; `ask` on screen in `bypassPermissions` and `dontAsk`; a real model. [#79] has changed the guard since, and reports no new run of this.
+  - The hook's working folder follows a `cd` from an earlier shell call, by [a comment on #12](https://github.com/groveworklabs/bonsai/issues/12#issuecomment-8173495535).
+- **Not tried:** `deny` for a subagent in `auto`, which would not start against a scripted model; `auto` with its own classifier deciding, because an allow rule was in place; `ask` on screen in `bypassPermissions` and `dontAsk`; a real model. The guard has changed since, in the review of #77 and in [#79], and neither reports a new run.
 
 ## 4. After compaction
 
@@ -76,20 +75,24 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS, whose version was n
 - **The condition:** the runner passes hooks only a short list of variables and those named `EVAL_*`, so `BONSAI_ENGINE` does not arrive. The engine has to sit beside the launcher, and `make eval` puts it there in a copy of the plugin.
 - **What to know:**
   - The cases can sit beside `plugin/` and so stay out of what a user installs.
-  - The runner answers no prompt, so an eval cannot show the guard's question reaching a user. With Bash allowed, its trace does show the guard refusing a listed command, by the review of #80.
-- **Not tried:** a case that calls the guard, an engine that `install` put in the cache, Linux, and any model but Haiku.
+  - The runner answers no prompt, so an eval cannot show the guard's question reaching a user. With Bash allowed, its trace can show the guard refusing a listed command, by the review of #80.
+- **Not tried:** a case in the suite that calls the guard, an engine that `install` put in the cache, Linux, and any model but Haiku.
 
 ## 7. A page and the helper server
 
 **Held with a condition.** The desktop app 20.3155.2 and Chrome 159.0.8154.113, both run by the owner, and headless Chrome 159. The version of Claude Code was not recorded. Evidence: [#81].
 
-- **How it was run:** `engine/tests/page/serve.sh` served a test page under four content-security policies. In the Browser pane and in Chrome every page did what was expected, and no permission prompt was reported. Further cases ran in headless Chrome only.
+- **How it was run:** `engine/tests/page/serve.sh` served one test page with no content-security policy and three with one. In the Browser pane and in Chrome every page did what was expected, and no permission prompt was reported. Further cases ran in headless Chrome only.
 - **The conditions:**
-  - A page with a content-security policy must list `http://127.0.0.1:<port>` in `script-src` and in `connect-src`. #81 lists the policies for which that is not enough.
+  - A page with a content-security policy must list `http://127.0.0.1:<port>` in `script-src` and in `connect-src`.
+  - Even then the script is blocked by `'strict-dynamic'`, unless the tag carries the page's nonce, by a `script-src-elem` that leaves the helper out, and by `Cross-Origin-Embedder-Policy: require-corp`. It is also blocked with `crossorigin` or `type="module"` on the tag, because the server's answer names no allowed origin. Under `sandbox allow-scripts` it loads, and its post is refused.
   - The server must be given the origin in the address bar. `localhost` and `127.0.0.1` are two origins.
   - The page must be served. One opened from disk has the origin `null`, which the server cannot accept, so its post is refused. The owner decided on 2026-12-29 that the helper server serves a plain HTML file and the project's files it needs ([#54]).
-- **What to know:** text outside ASCII reaches the agent as `\uXXXX`, so live mode has to decode what a user types.
-- **Not tried:** Safari and Firefox. By WebKit's own tracker, Safari is expected to block an `https` page from calling the helper. The pages came from Python's static file server, not from a framework's dev server, and what they posted was their address, not a snapshot.
+- **Local-network rules:** by the documentation, a page on `localhost` gets no prompt in Chrome. On a page that headless Chrome was told is on a public address the script was blocked, because headless Chrome denies the prompt. Firefox has asked before a website connects to an app on the device since version 153. The specification exempts a page on `localhost`, and nothing was found that says whether Firefox does.
+- **What to know:**
+  - The server refuses a post over 64 KiB, and nothing longer than the page's address was ever posted from a browser ([#50], [#52]).
+  - Text outside ASCII reaches the agent as `\uXXXX`, so live mode has to decode what a user types.
+- **Not tried:** Safari and Firefox. By WebKit's own tracker, Safari is expected to block an `https` page from calling the helper. The pages came from Python's static file server, not from a framework's dev server, and no snapshot was posted.
 
 ## 8. With shell sandboxing on
 
@@ -97,9 +100,9 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS, whose version was n
 
 - **How it was run:** the server ran in one background command and `curl` in another, with the sandbox on and no way out of it.
 - **On macOS:** without a setting the server cannot listen, and `curl` cannot reach a server outside the sandbox. With `sandbox.network.allowLocalBinding` both work. The setting opens more than Bonsai needs: sandboxed commands may then listen on any local address and reach every port on `localhost`.
-- **On Linux and WSL2, by the documentation only:** that setting has no effect, because each sandboxed command has a loopback interface of its own. The documented way is `sandbox.excludedCommands`. Its reference says that a call by a full path can stay sandboxed, and Bonsai calls its launcher by a full path, so the exact entry has to be found by trying.
+- **On Linux and WSL2, by the documentation only:** that setting has no effect, because each sandboxed command has a loopback interface of its own: neither another command nor a browser can reach a server in it. The documented way is `sandbox.excludedCommands`. Its reference says that a call by a full path can stay sandboxed, and Bonsai calls its launcher by a full path, so the exact entry has to be found by trying.
 - **What to know:** a headless session does not end while a server it started is running, which was about five minutes.
-- **Not tried:** Linux, WSL2 and `sandbox.excludedCommands`.
+- **Not tried:** Linux, WSL2, `sandbox.excludedCommands`, and a browser reaching a sandboxed server on macOS, where only `curl` did.
 
 ## 9. The long poll
 
@@ -107,9 +110,10 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS, whose version was n
 
 - **How it was run:** two sessions waited for a text they had never seen, one by each route. The page posted after six minutes, and each agent reported the text one or two seconds later without being asked. An earlier pair of runs gave the same result.
 - **What to know:**
-  - Live mode waits with the poll, as a background command. By the documentation it has no time limit in a session the user works in, and a held poll tells the server that the agent is there. A Monitor watch ends after 30 minutes at most, and does not keep the server going.
-  - In an unattended session a background command ends after 10 or 30 minutes by default. The agent is told, and can start another.
-  - The server's idle time runs while the agent works on an event, because no poll is held then. #54 lists this and what else live mode has to allow for.
+  - Live mode waits with the poll, as a background command. A held poll tells the server that the agent is there, and a Monitor watch does not.
+  - The time limits, by the documentation: in a session the user works in, a background command has none, though critical memory pressure can end it after 30 idle minutes. In an unattended one it ends after 10 or 30 minutes by default. A Monitor watch ends after 30 minutes at most.
+  - An event has to say what it is. One agent quoted the address it was sent and took it for a link to the text.
+  - The server's idle time, five minutes, runs while the agent works on an event, because no poll is held then. #54 lists this and what else live mode has to allow for.
 - **Not tried:** an interactive session, a session on Linux, and a poll held for longer than six minutes.
 
 ## 10. A picture of the page
@@ -126,12 +130,13 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS, whose version was n
 | `#b00020` on the page | `#a01f27` | `#b00020` |
 
 - **What to know:**
-  - A picture cannot stand in for the snapshot. Colours have to come from the snapshot, and a line one screen pixel wide cannot be measured from a picture.
+  - A picture cannot stand in for the snapshot. Colours have to come from the snapshot, and at density 2 a line one screen pixel wide cannot be measured from a picture. All four of the page's marks changed colour in the pane; in Chrome they were within 1 of 255.
   - The pane's scale is not in the file. It has to be worked out from the window's width.
   - The same should be expected of a mock that is a photograph of a page: taken in the pane, it does not keep the page's colours ([#52]).
-  - The documentation promises a saved picture for Chrome only.
+  - The documentation promises a saved picture for Chrome only, where Claude's extension has to be installed and signed in first.
 - **Not tried:** another window size, another pixel density, Linux, and a Chromium browser other than Chrome.
 
+[#50]: https://github.com/groveworklabs/bonsai/issues/50
 [#52]: https://github.com/groveworklabs/bonsai/issues/52
 [#54]: https://github.com/groveworklabs/bonsai/issues/54
 [#73]: https://github.com/groveworklabs/bonsai/pull/73
