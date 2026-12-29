@@ -14,7 +14,8 @@ Where GitHub offers rulesets to this repository, three active GitHub Repository 
 - **Merge methods:** An epic pull request lands on `main` as a merge commit, and a branch that addresses a security advisory as a squash. The owner makes both.
 - **Up to date:** A pull request must contain the tip of `main` before it merges.
 - **Force pushes & deletions blocked:** `main` cannot be force-pushed or deleted.
-- **Required status checks:** `PR Conventions`, `Secret scan`, the CI workflow's `Engine (Linux)`, `Engine (macOS)`, `Plugin` and `Dependencies`, CodeQL's `Analyze (actions)` and `Analyze (rust)`, which show that each analysis ran, and `CodeQL`, which reports the alerts.
+- **Required status checks:** `PR Conventions`, `Secret scan`, the CI workflow's `Engine (Linux)`, `Engine (macOS)`, `Plugin` and `Dependencies`, CodeQL's `Analyze (actions)`, `Analyze (javascript-typescript)` and `Analyze (rust)`, which show that each analysis ran, and `CodeQL`, which reports the alerts.
+- **Code scanning results required:** a pull request waits until CodeQL has finished, and does not merge with an error or with a security alert rated high or critical. The `CodeQL` check alone is not enough, because it finishes with the first language's result.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
 - **Auto-delete head branches:** Merged PR branches are deleted automatically on GitHub.
 
@@ -22,10 +23,12 @@ Where GitHub offers rulesets to this repository, three active GitHub Repository 
 
 - **Pull Requests required:** Direct pushes to an epic's branch are blocked. A task pull request is squash-merged, using the PR title as the commit subject; a merge commit is only for bringing `main` into an epic's branch.
 - **Force pushes blocked:** An epic's branch cannot be force-pushed. It can be deleted, so that GitHub deletes it once its epic has merged.
-- **Required status checks:** The checks `main` requires. A pull request need not be brought up to date with the epic's branch before it merges, so a merge does not re-run CI on every other open pull request; the next task pull request and the epic pull request test the combined state.
+- **Required status checks and code scanning results:** The same as `main`. A pull request need not be brought up to date with the epic's branch before it merges, so a merge does not re-run CI on every other open pull request; the next task pull request and the epic pull request test the combined state.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
 
 To keep GitHub Actions time down, nothing runs on a push to an epic's branch, and the epic pull request is opened only when the epic's sub-issues are done.
+
+That includes CodeQL, so a task pull request has no analysis of its base to be compared with. Its `CodeQL` check needs none: it reports the alerts inside the lines the pull request changes. The epic pull request is analysed too, and its lines are the whole epic's. Analysing each push would add about three minutes of runner time to every merge, only to show earlier what the epic pull request shows.
 
 ---
 
@@ -194,7 +197,7 @@ The owner pushes the tag and publishes. A published binary is never replaced: a 
 
 **The first engine, `0.1.0`.** The pin already names `0.1.0`, with no checksum, so no engine can be installed from `main` until the last step. Until then an install from `main` gives the skills and the standing rules, and no guard.
 
-1. Add the checks section 1 lists to `Protect main`, then open the epic pull request. It is an exception to section 4: it opens with #7 and #12 unfinished, because both need a published engine, and so it uses `Refs #3`. Once the owner has merged it, tag its merge commit and push the tag: `git tag engine-v0.1.0 <commit>`, then `git push origin engine-v0.1.0`.
+1. Add the checks and the code scanning rule that section 1 lists to `Protect main`, then open the epic pull request. It is an exception to section 4: it opens with #7 and #12 unfinished, because both need a published engine, and so it uses `Refs #3`. Once the owner has merged it, tag its merge commit and push the tag: `git tag engine-v0.1.0 <commit>`, then `git push origin engine-v0.1.0`.
 2. The `Release engine` workflow checks the tag against the workspace's version, builds and runs the three binaries, and puts them in a draft release. The run's summary and the draft's notes hold the commit they were built from and their checksum lines.
 3. Check the draft as described below, and publish it.
 4. Cut `epic/v0.1.0` from `main` again; GitHub deleted it at the merge. A task pull request into it adds the three checksum lines, copied from the run's summary, to `plugin/engine-pin`, runs the downloaded engine on macOS, and records platform behaviour 5 in the findings document. #7 and #12 can then be closed.
