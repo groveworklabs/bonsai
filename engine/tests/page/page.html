@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="@POLICY@">
+    <title>Helper server: @NAME@</title>
+    <style>
+      html:not([data-bonsai]) .ran,
+      html[data-bonsai="posted"] :is(.nothing, .not-posted),
+      html[data-bonsai="not-posted"] :is(.nothing, .posted) {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>@NAME@</h1>
+    <p>Policy: <code>@POLICY@</code></p>
+    <p>Expected: @EXPECTED@</p>
+    <p>
+      Seen:
+      <strong class="nothing">the script did not load</strong>
+      <strong class="ran posted">the script loaded and its post was accepted</strong>
+      <strong class="ran not-posted">the script loaded and its post was not accepted</strong>
+    </p>
+    <p>
+      <a href="index.html">No policy</a> |
+      <a href="blocks.html">Blocks the helper</a> |
+      <a href="allows.html">Allows the helper</a> |
+      <a href="script-only.html">Allows only its script</a>
+    </p>
+    <script src="@HELPER@/page.js?token=@TOKEN@"></script>
+  </body>
+</html>

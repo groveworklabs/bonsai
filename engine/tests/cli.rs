@@ -4,6 +4,8 @@ use std::sync::Mutex;
 
 #[path = "cli/guard.rs"]
 mod guard;
+#[path = "cli/server.rs"]
+mod server;
 
 // A child spawned on another thread briefly inherits a pipe's reader, which keeps the pipe open.
 static SPAWN: Mutex<()> = Mutex::new(());
@@ -46,8 +48,8 @@ fn assert_usage_error(args: &[&str]) {
     assert_eq!(stderr.lines().count(), 1);
 }
 
-fn assert_failed_write(stdout: impl FnOnce() -> Stdio) {
-    let output = run(&mut engine(&["health"]), || (stdout(), Stdio::piped()));
+fn assert_failed_write(args: &[&str], stdout: impl FnOnce() -> Stdio) {
+    let output = run(&mut engine(args), || (stdout(), Stdio::piped()));
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(!stderr.contains("panicked"), "{stderr}");
     assert_eq!(output.status.code(), Some(1), "{stderr}");
@@ -91,12 +93,12 @@ fn no_verb_is_a_usage_error() {
 
 #[test]
 fn closed_pipe_is_a_quiet_failure() {
-    assert_failed_write(closed_pipe);
+    assert_failed_write(&["health"], closed_pipe);
 }
 
 #[test]
 fn read_only_standard_output_is_a_quiet_failure() {
-    assert_failed_write(|| File::open("/dev/null").unwrap().into());
+    assert_failed_write(&["health"], || File::open("/dev/null").unwrap().into());
 }
 
 #[test]

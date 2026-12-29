@@ -1,9 +1,11 @@
 //! The engine of the Bonsai plugin. The binary only reads arguments and standard input, and prints.
 
 mod guard;
+mod server;
 mod shell;
 
 pub use guard::guard;
+pub use server::{origin, serve};
 
 /// The line that `bonsai health` prints: the version and the platform.
 ///
