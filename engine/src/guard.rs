@@ -21,8 +21,10 @@ const LONGEST_COMMAND: usize = 64 << 10;
 const LARGEST_LISTING: u64 = 1 << 20;
 /// The index is read whole and hardly any of it is kept.
 const LARGEST_INDEX: u64 = 64 << 20;
-/// For reading the command and everything the guard asks git. The launcher stops the engine after two seconds.
+/// For reading the command and everything the guard asks git.
 const GIT_TIME: Duration = Duration::from_millis(1500);
+// The launcher stops the engine after two seconds, and the command would then run unasked.
+const _: () = assert!(GIT_TIME.as_millis() < 2000);
 const NAMES_SHOWN: usize = 5;
 const LONGEST_NAME: usize = 100;
 
@@ -64,12 +66,44 @@ const MOVERS: [&str; 8] = [
     "stash",
 ];
 
-/// Options of git that change which files a path matches.
-const MATCHING: [&str; 4] = [
+/// Options of git that change neither what a command reads nor what it destroys. The guard asks about any other.
+const NEUTRAL: [&str; 7] = [
+    "-p",
+    "--paginate",
+    "-P",
+    "--no-pager",
+    "--no-optional-locks",
+    "--no-lazy-fetch",
+    "--no-advice",
+];
+/// Options with which git prints something and runs no subcommand.
+const PRINTS: [&str; 8] = [
+    "-h",
+    "--help",
+    "-v",
+    "--version",
+    "--exec-path",
+    "--html-path",
+    "--man-path",
+    "--info-path",
+];
+/// The other options of git. Those that may take the next word as their value come first.
+const OTHERS: [&str; 15] = [
+    "-C",
+    "-c",
+    "--git-dir",
+    "--work-tree",
+    "--namespace",
+    "--config-env",
+    "--attr-source",
+    "--shallow-file",
+    "--exec-path",
+    "--bare",
+    "--no-replace-objects",
+    "--literal-pathspecs",
+    "--no-literal-pathspecs",
     "--glob-pathspecs",
     "--noglob-pathspecs",
-    "--icase-pathspecs",
-    "--literal-pathspecs",
 ];
 
 const IN_SUBMODULE: &str = "it may reach into a submodule, which the guard does not read";
@@ -78,14 +112,15 @@ const IN_VARIABLE: &str = "part of the command is in a variable, a substitution 
 /// More words named `git` than this in one command are not tried one by one.
 const MOST_GITS: usize = 8;
 
-/// What the guard's own differences share. They tell which commit a submodule is at, and never look inside one, where git
-/// would run what the submodule's own settings name.
-const NAMES: [&str; 5] = [
-    "diff",
-    "--no-relative",
-    "--ignore-submodules=dirty",
-    "--name-only",
+/// How the guard lists changes. Git compares the text of a file whose time alone changed, and writes no index. It tells
+/// which commit a submodule is at, and never looks inside one, where it would run what the submodule's own settings name.
+const STATUS: [&str; 6] = [
+    "status",
+    "--porcelain",
     "-z",
+    "--untracked-files=no",
+    "--no-renames",
+    "--ignore-submodules=dirty",
 ];
 
 /// Reads a hook's input and gives the hook's output, or nothing when the command may run unasked.
@@ -136,7 +171,11 @@ fn answer(command: &str, folder: Option<&str>, subagent: bool) -> Option<(&'stat
             return Some((if subagent { "deny" } else { "ask" }, reason));
         }
     };
-    let repository = Repository { folder, deadline };
+    let repository = Repository {
+        folder,
+        within: &[],
+        deadline,
+    };
     found.retain(|listed| !repository.switches(listed));
     if subagent {
         let form = found.first()?.form;
@@ -199,8 +238,8 @@ struct Listed {
     /// It tells git to go into submodules, or holds a word before any `--` that only the shell knows and that may.
     recurses: bool,
     before: Before,
-    /// The folder it runs in, from the one the command starts in, when the command says which.
-    folder: Option<PathBuf>,
+    /// The folders git is told to go to, one after the other, when the command says which repository it runs in.
+    within: Option<Vec<String>>,
 }
 
 /// What the git commands before a form may have done.
@@ -299,7 +338,8 @@ fn find(command: &str) -> Option<Vec<Listed>> {
             let form = call.form(fed(at), unforced);
             if call.unknown {
                 found.push(unnamed(
-                    "its subcommand is in a variable, a substitution, a pattern or a setting",
+                    "its subcommand is in a variable, a substitution, a pattern or a setting, or after an option the guard does not \
+                     know",
                 ));
                 continue;
             }
@@ -319,7 +359,7 @@ fn find(command: &str) -> Option<Vec<Listed>> {
                     before.changed = true;
                     before.moved |= moves;
                     before.staged |= !moves && !call.restores_from_head();
-                    before.ignored |= call.adds_ignored();
+                    before.ignored |= call.adds_ignored(at > 0);
                 }
             }
             (at, call, form)
@@ -366,14 +406,7 @@ fn find(command: &str) -> Option<Vec<Listed>> {
                         || word.program() == "git"
                         || word.text == call.subcommand)
             });
-        let folder = command.folder.as_ref().zip(call.folder.as_ref());
-        // Another program may run it in a folder of its own.
-        let placed = !words[..at].iter().any(|word| {
-            ["-C", "-D", "--chdir"]
-                .iter()
-                .any(|option| word.text.starts_with(option))
-        });
-        let folder = folder.filter(|_| placed).map(|(from, to)| from.join(to));
+        let within = call.within.clone().filter(|_| !command.elsewhere);
         // It may turn out to switch to a branch.
         let switches = matches!(
             destroys,
@@ -388,10 +421,10 @@ fn find(command: &str) -> Option<Vec<Listed>> {
             Some(IN_VARIABLE)
         } else if at > 0 {
             Some("another program runs it")
-        } else if command.elsewhere || call.elsewhere || (switches && folder.is_none()) {
+        } else if command.elsewhere || call.elsewhere || (switches && within.is_none()) {
             Some("the command changes the folder or names another repository first")
         } else if command.settings || call.settings || configured {
-            Some("it changes git's settings, or how git matches paths")
+            Some("it carries a setting or an option that may change what git does")
         } else if unstashed {
             Some("the command takes work out of the stash first")
         } else {
@@ -409,7 +442,7 @@ fn find(command: &str) -> Option<Vec<Listed>> {
             maybe,
             recurses: call.recurses(),
             before,
-            folder,
+            within,
         });
         before.changed |= switches;
         before.moved |= switches;
@@ -430,7 +463,7 @@ fn unnamed(why: &'static str) -> Listed {
         maybe: false,
         recurses: false,
         before: Before::default(),
-        folder: None,
+        within: None,
     }
 }
 
@@ -449,9 +482,9 @@ struct Call<'a> {
     unknown: bool,
     arguments: Vec<&'a str>,
     elsewhere: bool,
-    /// The folder it goes to, when the text says which.
-    folder: Option<PathBuf>,
-    /// It carries a setting, or an option that changes which files a path matches.
+    /// The folders it goes to, one after the other, when the text says which repository it runs in.
+    within: Option<Vec<String>>,
+    /// It carries a setting, or an option that may change what the command does.
     settings: bool,
 }
 
@@ -460,9 +493,10 @@ impl<'a> Call<'a> {
     fn new(words: &'a [Word]) -> Option<Self> {
         let (program, words) = words.split_first()?;
         let mut elsewhere = false;
-        let mut folder = Some(PathBuf::new());
+        let mut within = Some(Vec::new());
         let mut settings = false;
         let mut aliased = false;
+        let mut strange = false;
         let mut at = 0;
         let mut subcommand = dashed(program);
         let mut unknown = false;
@@ -479,28 +513,29 @@ impl<'a> Call<'a> {
                 subcommand = Some(option);
                 break;
             }
-            elsewhere |= ["-C", "--git-dir", "--work-tree"].contains(&name);
-            let takes_value = [
-                "-C",
-                "-c",
-                "--git-dir",
-                "--work-tree",
-                "--namespace",
-                "--config-env",
-                "--attr-source",
-                "--shallow-file",
-            ]
-            .contains(&name);
-            if name == "-C" {
-                let to = words.get(at).and_then(shell::literal);
-                folder = folder.zip(to).map(|(from, to)| from.join(to));
-            } else if ["--git-dir", "--work-tree"].contains(&name) {
-                folder = None;
+            if joined.is_none() && PRINTS.contains(&option) {
+                return None;
             }
-            settings |= MATCHING.contains(&name);
+            if NEUTRAL.contains(&option) {
+                continue;
+            }
+            // Git may know it, and the next word may be its value.
+            strange |= !OTHERS.contains(&name) && name != "--icase-pathspecs";
+            elsewhere |= ["-C", "--git-dir", "--work-tree"].contains(&name);
+            let takes_value = OTHERS[..8].contains(&name);
+            if option == "-C" {
+                let to = words.get(at).and_then(shell::literal);
+                within = within.zip(to).map(|(mut within, to)| {
+                    within.push(to.to_owned());
+                    within
+                });
+            } else {
+                settings = true;
+                // A setting does not change which commits there are.
+                within = within.filter(|_| ["-c", "--config-env"].contains(&name));
+            }
             let value = joined.or_else(|| words.get(at).map(|word| word.text.as_str()));
             if ["-c", "--config-env"].contains(&name) {
-                settings = true;
                 aliased |= value.is_some_and(|value| {
                     let name = value.split('=').next().unwrap_or_default();
                     name.to_ascii_lowercase().starts_with("alias") || name.contains(UNKNOWN)
@@ -511,10 +546,10 @@ impl<'a> Call<'a> {
         let subcommand = subcommand?;
         Some(Self {
             subcommand,
-            unknown: unknown || aliased,
+            unknown: unknown || aliased || strange,
             arguments: words.get(at..)?.iter().map(Word::argument).collect(),
             elsewhere,
-            folder,
+            within,
             settings,
         })
     }
@@ -602,14 +637,17 @@ impl<'a> Call<'a> {
         })
     }
 
-    /// Whether it is `git add` with force, which stages files that git ignores.
-    fn adds_ignored(&self) -> bool {
-        let options = self.arguments.iter().take_while(|word| **word != "--");
+    /// Whether it is a `git add` that may stage files git ignores: with force, or with arguments that only the shell or
+    /// another program knows and that may be it.
+    fn adds_ignored(&self, fed: bool) -> bool {
+        let mut options = self.arguments.iter().take_while(|word| **word != "--");
         ["add", "stage"].contains(&self.subcommand)
-            && options.into_iter().any(|word| {
-                let short = word.starts_with('-') && !word.starts_with("--") && word.contains('f');
-                short || is(word, "--force")
-            })
+            && (fed
+                || options.any(|word| {
+                    let short =
+                        word.starts_with('-') && !word.starts_with("--") && word.contains('f');
+                    short || is(word, "--force") || word.starts_with(UNKNOWN)
+                }))
     }
 
     /// Whether it is `git restore` without a source. With one, `--staged` can stage a path that git did not track.
@@ -861,6 +899,8 @@ fn quoted(name: &str) -> String {
 
 struct Repository<'a> {
     folder: Option<&'a str>,
+    /// The folders git goes to from there, resolved by git as it does for the command.
+    within: &'a [String],
     deadline: Instant,
 }
 
@@ -911,7 +951,7 @@ impl Repository<'_> {
                     return Err(IN_SUBMODULE);
                 }
                 match tree.as_deref() {
-                    None => work.changed = self.names(&NAMES, None, &paths)?,
+                    None => work.changed = self.changed(&paths, true)?,
                     Some(_) if fetches => {
                         work.changed = self.uncommitted(&paths)?;
                         in_its_way.untracked = self.untracked(&paths, ignored)?;
@@ -929,8 +969,16 @@ impl Repository<'_> {
                             return Err(IN_SUBMODULE);
                         }
                         work.changed = self.uncommitted(&paths)?;
-                        let mut added = NAMES.to_vec();
-                        added.extend(["--no-renames", "--diff-filter=A", "HEAD"]);
+                        let added = [
+                            "diff",
+                            "--no-relative",
+                            "--ignore-submodules=dirty",
+                            "--name-only",
+                            "-z",
+                            "--no-renames",
+                            "--diff-filter=A",
+                            "HEAD",
+                        ];
                         work.untracked = self.names(&added, Some(tree), &paths)?;
                         work.untracked.retain(|name| in_the_way(&top.join(name)));
                     }
@@ -1097,14 +1145,10 @@ impl Repository<'_> {
         if hides_word(word) || word.starts_with(':') {
             return false;
         }
-        let Some((start, folder)) = self.folder.zip(listed.folder.as_deref()) else {
+        let Some(within) = &listed.within else {
             return false;
         };
-        let folder = Path::new(start).join(folder);
-        let there = Repository {
-            folder: folder.to_str(),
-            deadline: self.deadline,
-        };
+        let there = Repository { within, ..*self };
         match there.is_tree(word) {
             Ok(true) => there.replaces_submodule(word, &[]) == Ok(false),
             // A name git knows neither as a commit nor as a file may be a branch of a remote.
@@ -1174,10 +1218,21 @@ impl Repository<'_> {
 
     /// The files whose text in the work tree or in the index is in no commit.
     fn uncommitted(&self, paths: &[String]) -> Result<BTreeSet<String>, Failure> {
-        let mut names = self.names(&NAMES, Some("HEAD"), paths)?;
-        let staged = [&NAMES[..], &["--cached"]].concat();
-        names.extend(self.names(&staged, Some("HEAD"), paths)?);
-        Ok(names)
+        self.changed(paths, false)
+    }
+
+    /// The tracked files that differ from the index in the work tree, and those the index has changed unless they are
+    /// left out.
+    fn changed(&self, paths: &[String], unstaged_only: bool) -> Result<BTreeSet<String>, Failure> {
+        let entries = self.names(&STATUS, None, paths)?;
+        // Each starts with a letter for the index, a letter for the work tree and a space.
+        let entries = entries
+            .iter()
+            .filter(|entry| !unstaged_only || entry.as_bytes().get(1) != Some(&b' '));
+        Ok(entries
+            .filter_map(|entry| entry.get(3..))
+            .map(str::to_owned)
+            .collect())
     }
 
     /// The files git does not track, with those it ignores only when the command may have staged them.
@@ -1229,6 +1284,9 @@ impl Repository<'_> {
         let mut child = Command::new("git")
             // The repository's own monitor is a program that would run, and one that git may leave running.
             .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"])
+            // Nor any of its hooks.
+            .args(["-c", "core.hooksPath=/dev/null"])
+            .args(self.within.iter().flat_map(|folder| ["-C", folder]))
             .args(arguments)
             .current_dir(self.folder.ok_or("Claude Code did not name the folder")?)
             // Read in one language, write nothing, fetch nothing.

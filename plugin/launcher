@@ -60,7 +60,8 @@ answer() {
     } | {
       IFS= read -r line
       IFS= read -r more
-      [ -n "$more" ] || printf '%s\n' "$line"
+      # A shell takes long to read such a line again, and an answer is far shorter.
+      [ -n "$more" ] || [ "${#line}" -gt 1000000 ] || printf '%s\n' "$line"
     }
   } 4>&1 </dev/null 2>/dev/null | {
     IFS= read -r result

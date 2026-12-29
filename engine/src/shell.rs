@@ -3,7 +3,6 @@
 //! the shell would run, it marks a word as unknown, or doubts the whole text, and the guard asks.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Component, Path, PathBuf};
 
 const HIDDEN: &str = "the command hides the program it runs";
 
@@ -29,8 +28,8 @@ const SHELLS: [&str; 11] = [
 ];
 /// Those of them that take one word as their text after `-c`, and the words after it as its arguments.
 const TAKE_ONE: [&str; 5] = ["sh", "bash", "dash", "zsh", "ksh"];
-/// Programs whose text runs in a folder, or at a time, that the reader does not follow.
-const RUN_ELSEWHERE: [&str; 4] = ["ssh", "su", "submodule", "trap"];
+/// Programs whose text runs in a folder that the reader does not know.
+const RUN_ELSEWHERE: [&str; 3] = ["ssh", "su", "submodule"];
 /// Programs that run the program they are given.
 pub const PREFIXES: [&str; 14] = [
     "sudo",
@@ -110,10 +109,8 @@ pub struct Command {
     pub words: Vec<Word>,
     /// It stands in a substitution, or in text that another shell runs.
     pub nested: bool,
-    /// A command before it changed the folder, or a variable names another repository.
+    /// A command may have changed the folder before it runs, or a variable names another repository.
     pub elsewhere: bool,
-    /// The folder it runs in, from the one the text starts in, when the text says which.
-    pub folder: Option<PathBuf>,
     /// A variable may lead git to other settings, or change which files a path matches.
     pub settings: bool,
 }
@@ -130,7 +127,7 @@ pub fn read(text: &str) -> Option<Reading> {
     let mut shell = Shell::default();
     Reader::new(&mut shell, &chars).list(0, false, false);
     if shell.variables.contains_key("IFS") {
-        shell.changed.extend(shell.variables.into_keys());
+        shell.changed.extend(shell.variables.keys().cloned());
     }
     // A function or a loop may use a variable before the text says what else it holds, so the text is read again.
     if !shell.changed.is_empty() {
@@ -142,12 +139,7 @@ pub fn read(text: &str) -> Option<Reading> {
         };
         Reader::new(&mut shell, &chars).list(0, false, false);
     }
-    // What a loop or a function holds may run after a change of folder that stands later in the text.
-    if let Some(from) = shell.repeats.filter(|_| shell.leaves) {
-        for command in &mut shell.commands[from..] {
-            command.folder = None;
-        }
-    }
+    shell.settle();
     // Whatever prints may turn an escape into any letter.
     if shell.fed && (mentions_form(text) || escapes(text)) {
         shell.doubt = Some("a shell in it reads commands from another part of it");
@@ -170,14 +162,10 @@ struct Shell {
     changed: HashSet<String>,
     /// Every text that was put in a variable, as it is written.
     values: String,
+    /// A command changed the folder.
     moved: bool,
-    place: Place,
-    /// Some command changes the folder.
-    leaves: bool,
     /// The first command that may run more than once, or later than it stands.
     repeats: Option<usize>,
-    /// The text holds a compound command, so a change of folder in it may not happen.
-    compound: bool,
     /// Some of the text may have been read as data that is not.
     unsure: bool,
     /// A shell reads commands from its standard input.
@@ -188,27 +176,16 @@ struct Shell {
     lost: bool,
 }
 
-/// Where the next command runs.
-#[derive(Clone, Default)]
-struct Place {
-    folder: PathBuf,
-    /// The text does not say which folder it is.
-    lost: bool,
-    /// The change of folder happens only when what stands before its `&&` succeeds.
-    maybe: bool,
-}
-
-/// What stands between two commands.
-#[derive(Clone, Copy, PartialEq)]
-enum Operator {
-    /// A `;`, a new line, or the start or the end of the text.
-    Then,
-    And,
-    Or,
-    Pipe,
-    Background,
-    /// The end of a subshell.
-    Close,
+impl Shell {
+    /// Marks what a loop or a function holds when the folder changes, because it may run after a change that stands
+    /// later in the text.
+    fn settle(&mut self) {
+        if let Some(from) = self.repeats.filter(|_| self.moved) {
+            for command in &mut self.commands[from..] {
+                command.elsewhere = true;
+            }
+        }
+    }
 }
 
 /// How a program takes the text it runs.
@@ -308,10 +285,6 @@ impl<'a> Reader<'a> {
         let mut arithmetic = false;
         // Where the commands of this line start.
         let mut line = self.shell.commands.len();
-        let mut last = Operator::Then;
-        // What a substitution, a nested shell or a subshell does to the folder ends with it.
-        let place = self.place();
-        let mut places = Vec::new();
         while let Some(next) = self.next() {
             match next {
                 ' ' | '\t' => {}
@@ -333,22 +306,7 @@ impl<'a> Reader<'a> {
                     self.shell.unsure |=
                         closes && words.iter().any(|word: &Word| word.text == "case");
                     let function = words.last().is_some_and(|word| !word.text.ends_with('='));
-                    let operator = match next {
-                        '&' if self.peek() == Some('&') => Operator::And,
-                        '|' if self.peek() == Some('|') => Operator::Or,
-                        '&' => Operator::Background,
-                        '|' => Operator::Pipe,
-                        ')' => Operator::Close,
-                        _ => Operator::Then,
-                    };
-                    // The second half of `&&`, or a new line after it, says nothing new.
-                    if !words.is_empty() || last == Operator::Close || matches!(next, '(' | ')') {
-                        self.end(&mut words, depth, nested, [last, operator]);
-                        last = operator;
-                        if next != '(' {
-                            self.pass(operator);
-                        }
-                    }
+                    self.end(&mut words, depth, nested);
                     // A word right before a `(` is the name of a function, unless it opens an array.
                     if next == '(' && function {
                         self.shell.repeats.get_or_insert(self.shell.commands.len());
@@ -360,27 +318,15 @@ impl<'a> Reader<'a> {
                             }
                             line = self.shell.commands.len();
                         }
-                        '(' => {
-                            open += 1;
-                            let place = self.place();
-                            places.push(place);
-                        }
-                        ')' if closes && open == 0 => {
-                            self.shell.place = place;
-                            return;
-                        }
-                        ')' => {
-                            open = open.saturating_sub(1);
-                            if let Some(place) = places.pop() {
-                                self.shell.place = place;
-                            }
-                        }
+                        '(' => open += 1,
+                        ')' if closes && open == 0 => return,
+                        ')' => open = open.saturating_sub(1),
                         _ => {}
                     }
                 }
                 '<' | '>' if self.eat('(') => {
                     let start = self.at;
-                    self.list(depth + 1, true, true);
+                    self.substitution(depth);
                     words.push(Word {
                         text: UNKNOWN.into(),
                         raw: String::new(),
@@ -416,8 +362,20 @@ impl<'a> Reader<'a> {
             }
         }
         self.shell.unsure |= closes;
-        self.end(&mut words, depth, nested, [last, Operator::Then]);
-        self.shell.place = place;
+        self.end(&mut words, depth, nested);
+    }
+
+    /// Reads up to the `)` that closes a substitution.
+    fn substitution(&mut self, depth: usize) {
+        self.apart(|reader| reader.list(depth + 1, true, true));
+    }
+
+    /// Reads what runs in a shell of its own, so that a change of folder in it ends with it.
+    fn apart(&mut self, read: impl FnOnce(&mut Self)) {
+        let outside = (self.shell.moved, self.shell.repeats.take());
+        read(self);
+        self.shell.settle();
+        (self.shell.moved, self.shell.repeats) = outside;
     }
 
     /// Notes the array that a parenthesis opens when a word such as `NAME=` stands right before it.
@@ -436,12 +394,10 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Records the command that these words make, and follows the text it runs when it is a shell. The operators are
-    /// those that stand before it and after it.
-    fn end(&mut self, words: &mut Vec<Word>, depth: usize, nested: bool, operators: [Operator; 2]) {
+    /// Records the command that these words make, and follows the text it runs when it is a shell.
+    fn end(&mut self, words: &mut Vec<Word>, depth: usize, nested: bool) {
         let mut words = std::mem::take(words).into_iter().peekable();
         while let Some(keyword) = words.next_if(|word| KEYWORDS.contains(&word.text.as_str())) {
-            self.shell.compound = true;
             if ["while", "until", "do", "{"].contains(&keyword.text.as_str()) {
                 self.shell.repeats.get_or_insert(self.shell.commands.len());
             }
@@ -482,16 +438,17 @@ impl<'a> Reader<'a> {
             self.spend(self.chars.len());
         }
         // These run what follows them in this shell.
-        let run = words
-            .iter()
-            .skip_while(|word| {
-                ["command", "builtin", "noglob", "nocorrect"].contains(&word.program().as_str())
-                    || word.text.starts_with('-')
-            })
-            .map(Word::program)
-            .next();
-        // What a substitution or a nested shell does to the folder ends with it.
-        self.shell.moved |= !nested && run.is_some_and(|run| MOVES.contains(&run.as_str()));
+        let run = words.iter().map(Word::program).find(|word| {
+            !["command", "builtin", "noglob", "nocorrect"].contains(&word.as_str())
+                && !word.starts_with('-')
+        });
+        let run = run.unwrap_or_default();
+        self.shell.moved |= MOVES.contains(&run.as_str())
+            // The first command of its body stands behind the name of a function.
+            || (run == "function" && runs(&words, &MOVES));
+        if ["trap", "function"].contains(&run.as_str()) {
+            self.shell.repeats.get_or_insert(self.shell.commands.len());
+        }
         let words = split_texts(words);
 
         let own = text_it_runs(&words);
@@ -513,79 +470,30 @@ impl<'a> Reader<'a> {
             let variables = &self.shell.variables;
             names.iter().any(|name| variables.contains_key(*name))
         };
-        let elsewhere = self.shell.moved || set(&REPOSITORY_VARIABLES);
+        let elsewhere = self.shell.moved || set(&REPOSITORY_VARIABLES) || changes_folder(&words);
         let mut variables = self.shell.variables.keys();
         let settings = set(&HOMES)
             || variables.any(|name| name.starts_with("GIT_CONFIG") || name.ends_with("_PATHSPECS"));
-        let place = &self.shell.place;
-        let place_length = place.folder.as_os_str().len();
-        let folder = (!place.lost && !set(&REPOSITORY_VARIABLES)).then(|| place.folder.clone());
-        self.spend(place_length);
-        let evaluates = runs(&words, &["eval"]);
-        if texts.is_some() && runs(&words, &["trap"]) {
-            self.shell.repeats.get_or_insert(self.shell.commands.len());
-        }
-        let inside = folder.clone().filter(|_| !runs(&words, &RUN_ELSEWHERE));
-        self.go(&words, operators);
+        // A call of git that names another repository runs its text there too.
+        let away = elsewhere
+            || runs(&words, &RUN_ELSEWHERE)
+            || (program == "git" && words.iter().any(names_repository));
         self.shell.commands.push(Command {
             words,
             nested,
             elsewhere,
-            folder,
             settings,
         });
         for text in texts.unwrap_or_default() {
-            self.nested_text(&text, depth, inside.clone());
-            // It runs in this shell, and a change of folder in it stays.
-            self.shell.place.lost |= evaluates && MOVES.iter().any(|name| text.contains(name));
-        }
-    }
-
-    /// A copy of where the next command runs, which takes steps like any other.
-    fn place(&mut self) -> Place {
-        self.spend(self.shell.place.folder.as_os_str().len());
-        self.shell.place.clone()
-    }
-
-    /// Notes where the commands after this one run.
-    fn go(&mut self, words: &[Word], [before, after]: [Operator; 2]) {
-        let program = words[0].program();
-        let moves = MOVES.contains(&program.as_str());
-        // Behind a program such as `builtin`, or in a function, it may be any word.
-        let hidden = !PRINTERS.contains(&program.as_str())
-            && words.iter().any(|word| MOVES.contains(&word.text.as_str()));
-        if ["case", "function"].contains(&program.as_str()) {
-            self.shell.compound = true;
-            self.shell.repeats.get_or_insert(self.shell.commands.len());
-        }
-        self.shell.leaves |= moves || hidden;
-        let place = &mut self.shell.place;
-        if let Some(target) = target(words).filter(|_| {
-            !self.shell.compound
-                && !self.shell.variables.contains_key("CDPATH")
-                && matches!(before, Operator::Then | Operator::And)
-                && !matches!(after, Operator::Pipe | Operator::Background)
-        }) {
-            // A shell takes `..` off the path it has, and does not look at where a link leads.
-            for part in Path::new(target).components() {
-                if part == Component::ParentDir && place.folder.file_name().is_some() {
-                    place.folder.pop();
-                } else {
-                    place.folder.push(part);
-                }
+            if run == "eval" {
+                self.nested_text(&text, depth);
+            } else {
+                self.apart(|reader| {
+                    reader.shell.moved |= away;
+                    reader.nested_text(&text, depth);
+                });
             }
-            place.maybe |= before == Operator::And;
-        } else {
-            place.lost |= moves || hidden;
         }
-    }
-
-    /// Notes what an operator between two commands means for where the next one runs.
-    fn pass(&mut self, operator: Operator) {
-        let place = &mut self.shell.place;
-        place.lost |= place.maybe && operator != Operator::And;
-        // The whole list before a `&` runs in a shell of its own.
-        place.lost |= operator == Operator::Background && !place.folder.as_os_str().is_empty();
     }
 
     /// Doubts the text when a program that the reader cannot name may be a form the text mentions.
@@ -648,18 +556,10 @@ impl<'a> Reader<'a> {
         valid
     }
 
-    /// Reads text that another shell runs, in a folder that may be unknown.
-    fn nested_text(&mut self, text: &str, depth: usize, folder: Option<PathBuf>) {
+    fn nested_text(&mut self, text: &str, depth: usize) {
         self.spend(text.len());
         let chars: Vec<char> = text.chars().collect();
-        let inside = Place {
-            lost: folder.is_none(),
-            folder: folder.unwrap_or_default(),
-            maybe: false,
-        };
-        let outside = std::mem::replace(&mut self.shell.place, inside);
         Reader::new(self.shell, &chars).list(depth + 1, true, false);
-        self.shell.place = outside;
     }
 
     fn blanks(&mut self) {
@@ -735,8 +635,7 @@ impl<'a> Reader<'a> {
             .iter()
             .any(|command| text_it_runs(&command.words).is_some())
         {
-            // The rest of its line is read before it, and may change the folder.
-            self.nested_text(&text, depth, None);
+            self.apart(|reader| reader.nested_text(&text, depth));
         }
     }
 
@@ -929,7 +828,7 @@ impl<'a> Reader<'a> {
         match self.peek() {
             Some('(') => {
                 self.at += 1;
-                self.list(depth + 1, true, true);
+                self.substitution(depth);
                 Expansion::Unknown
             }
             Some('{') => {
@@ -1004,8 +903,7 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        let place = self.place();
-        self.nested_text(&text, depth, (!place.lost).then_some(place.folder));
+        self.apart(|reader| reader.nested_text(&text, depth));
         self.hidden += &text;
     }
 }
@@ -1025,18 +923,46 @@ fn runs(words: &[Word], programs: &[&str]) -> bool {
     names.any(|name| programs.contains(&name.as_str()))
 }
 
-/// The folder that `cd` goes to, when the text says which.
-fn target(words: &[Word]) -> Option<&str> {
-    let [cd, target] = words else {
-        return None;
-    };
-    literal(target).filter(|target| cd.text == "cd" && !target.starts_with(['-', '+']))
+/// Whether a program before git or a shell runs it in another folder: `env -C`, `sudo -D`, a login with `sudo -i`, or
+/// `find -execdir`.
+fn changes_folder(words: &[Word]) -> bool {
+    let mut wrapper = String::new();
+    for word in words {
+        let program = word.program();
+        if program == "git" || SHELLS.contains(&program.as_str()) {
+            return false;
+        }
+        let option = word.text.as_str();
+        let short = |letters: &[char]| !option.starts_with("--") && option.contains(letters);
+        let found = option.starts_with('-')
+            && match wrapper.as_str() {
+                "env" => short(&['C']) || option.starts_with("--c"),
+                "sudo" => {
+                    short(&['D', 'i']) || option.starts_with("--ch") || option.starts_with("--l")
+                }
+                "find" => ["-execdir", "-okdir"].contains(&option),
+                _ => false,
+            };
+        if found {
+            return true;
+        }
+        if ["env", "sudo", "find"].contains(&program.as_str()) {
+            wrapper = program;
+        }
+    }
+    false
 }
 
-/// The path in a word, when the shell puts nothing else in its place.
+/// Whether a word is an option of git that names another repository.
+fn names_repository(word: &Word) -> bool {
+    let name = word.text.split('=').next().unwrap_or_default();
+    ["-C", "--git-dir", "--work-tree"].contains(&name)
+}
+
+/// The path in a word, when it is written out and the shell hands it on as it is. In zsh `=git` is git's path.
 pub fn literal(word: &Word) -> Option<&str> {
-    (!word.unknown() && !word.text.is_empty() && !word.text.starts_with('~'))
-        .then_some(word.text.as_str())
+    let plain = !word.unknown() && !word.variable && !word.text.starts_with(['~', '=']);
+    plain.then_some(word.text.as_str())
 }
 
 /// Splits each text of `su` and `fish` off the option it is joined to, as in `-c'text'` and `--command='text'`.

@@ -278,6 +278,22 @@ done
 rm "$plugin/bonsai"
 BONSAI_ENGINE=$named
 
+# A line that never ends, which a shell reads slowly and must not read again.
+answering "$BONSAI_ENGINE" <<'EOF'
+tr '\0' x </dev/zero
+EOF
+guard "engine that prints one endless line" ''
+# At the cap a line is passed on, and over it nothing is.
+for length in 1000000 1000001; do
+  answering "$BONSAI_ENGINE" <<EOF
+head -c $length /dev/zero | tr '\\0' x
+echo
+EOF
+  expected=''
+  [ "$length" -gt 1000000 ] || expected="$(head -c "$length" /dev/zero | tr '\0' x)$newline"
+  guard "engine that prints $length characters" "$expected"
+done
+
 printf '\177ELF\000\001\002 truncated' | engine "$BONSAI_ENGINE"
 guard "corrupt engine" ''
 rm "$BONSAI_ENGINE"
