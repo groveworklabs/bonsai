@@ -6,7 +6,8 @@ all-features = true
 yanked = "deny"
 
 [licenses]
-allow = ["Apache-2.0"]
+# MIT: memchr and zmij, which serde_json brings.
+allow = ["Apache-2.0", "MIT"]
 
 [sources]
 unknown-registry = "deny"

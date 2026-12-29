@@ -8,8 +8,12 @@ fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
         [verb] if verb == "health" => print(&bonsai::health()),
+        [verb] if verb == "guard" => match bonsai::guard(std::io::stdin()) {
+            Some(answer) => print(&answer),
+            None => ExitCode::SUCCESS,
+        },
         _ => {
-            eprintln!("usage: bonsai health");
+            eprintln!("usage: bonsai guard | health");
             ExitCode::from(2)
         }
     }

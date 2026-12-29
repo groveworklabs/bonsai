@@ -1,4 +1,9 @@
-//! The engine of the Bonsai plugin. The binary only reads arguments and prints.
+//! The engine of the Bonsai plugin. The binary only reads arguments and standard input, and prints.
+
+mod guard;
+mod shell;
+
+pub use guard::guard;
 
 /// The line that `bonsai health` prints: the version and the platform.
 ///
