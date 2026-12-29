@@ -1,4 +1,4 @@
-.PHONY: dev build test test-plugin lint lint-engine lint-plugin lint-markdown lint-dependencies verify-pin fmt
+.PHONY: dev build eval test test-plugin lint lint-engine lint-plugin lint-markdown lint-dependencies verify-pin fmt
 
 # Build the engine and start Claude Code with the plugin from this checkout.
 dev:
@@ -7,6 +7,17 @@ dev:
 
 build:
 	cargo build --release --locked
+
+# Run the behaviour evals, which spend model usage, so no other target and no workflow runs them.
+# The runner keeps BONSAI_ENGINE from the plugin's hooks, so the engine sits beside the launcher, in a copy of the plugin.
+eval: build
+	rm -rf target/eval
+	mkdir -p target/eval
+	cp -R plugin evals target/eval/
+	@# An engine of the user's own may be a link, and the next copy would write through it.
+	rm -f target/eval/plugin/bonsai
+	cp target/release/bonsai target/eval/plugin/bonsai
+	claude plugin eval target/eval --trust-plugin --no-publish
 
 test: test-plugin
 	cargo nextest run --locked

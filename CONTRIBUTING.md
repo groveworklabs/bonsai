@@ -227,7 +227,7 @@ The workflow refuses to touch a release that exists, and refuses to draft one wh
 
 ## 7. Development Setup
 
-Building needs [rustup](https://rustup.rs/), which fetches the Rust version `rust-toolchain.toml` pins, and `make dev` and `make lint` need Claude Code. The checks also need these tools:
+Building needs [rustup](https://rustup.rs/), which fetches the Rust version `rust-toolchain.toml` pins, and `make dev`, `make lint` and `make eval` need Claude Code, the last one 2.1.269 or later. The checks also need these tools:
 
 ```sh
 brew install cargo-nextest cargo-deny shellcheck biome markdownlint-cli2
@@ -240,8 +240,22 @@ brew install cargo-nextest cargo-deny shellcheck biome markdownlint-cli2
 | `make lint` | Runs CI's formatting, lint, plugin and dependency checks |
 | `make test` | Runs the plugin's shell tests, the engine's tests and the doc tests |
 | `make build` | Builds the engine for release |
+| `make eval` | Runs the behaviour evals, which spend model usage |
 | `make verify-pin` | Downloads every engine binary `plugin/engine-pin` names and verifies its checksum; `make lint` runs it too |
 
 `make dev` sets `BONSAI_ENGINE`, which `.env.example` documents.
 
 CI installs each tool at a version pinned in `.github/workflows/ci.yml`. Dependabot updates the actions and the crates; the tools and the Rust version are raised by hand.
+
+### Behaviour evals
+
+A pull request that changes how a skill behaves reports the result of `make eval`: the summary table it prints goes into the description. No other target and no workflow runs the evals, because each run is a real model call on your own account.
+
+`make eval` builds the engine and runs every case under `evals/` with `claude plugin eval`, three times with the plugin and three times without it. It fails when a case scores below 1.00 with the plugin. A case that passes without the plugin proves nothing, so `W/OUT` must be below 1.00 as well. The report stays on your machine, and the next run replaces it.
+
+With the one case there is, `make eval` costs about $0.01 at list price and takes a few seconds once the engine is built. The table gives the cost of each case.
+
+- `evals/` is outside `plugin/`, so no case is in the plugin a user installs. Each case names the plugin with `plugins: ["../../plugin"]`.
+- The runner gives a session few of the shell's variables, and `BONSAI_ENGINE` is not one of them. `make eval` therefore runs a copy of the plugin, in `target/eval`, with the engine beside the launcher. The `engine-present` grader fails when the session-start hook fails or says that the engine is not installed.
+- The runner answers no permission prompt, so an eval cannot show the guard's question reaching a user. The guard's answers are held by its own tests.
+- A new skill is added to the graders of `lists-the-skills`, which fails until it is. So is a change to the last line of `plugin/standing-rules.md`, which `engine-present` looks for.
