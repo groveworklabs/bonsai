@@ -216,7 +216,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).enumerate().collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 308);
+    assert_eq!(rows.len(), 363);
     let wrong: Vec<String> = std::thread::scope(|scope| {
         let parts: Vec<_> = rows
             .chunks(rows.len().div_ceil(8))
@@ -263,6 +263,21 @@ fn the_question_names_what_would_be_destroyed() {
     );
     assert!(both.contains("`git clean` would destroy files git does not track: "));
     assert!(both.contains(r#""1", "2", "3", "4""#), "{both}");
+    // Where the command only may destroy these, the question does not say that it would.
+    for unsure in [
+        r#"git checkout "$BRANCH""#,
+        r#"git checkout "${1:-main}""#,
+        "git checkout $(git rev-parse --abbrev-ref HEAD)",
+        "git reset $(git merge-base main HEAD)",
+        r#"git checkout -- "$FILE""#,
+        r#"git clean "$FOLDER""#,
+    ] {
+        let unsure = question(unsure);
+        let start = "Bonsai's guard cannot tell whether this would destroy ";
+        assert!(unsure.starts_with(start), "{unsure}");
+    }
+    let sure = question(r#"git reset --hard "$COMMIT""#);
+    assert!(sure.starts_with("`git reset --hard` would"), "{sure}");
     // Only the command's own paths, also after a command that may change what is at risk.
     let own = question("git stash && git checkout -- b.txt");
     assert!(own.ends_with(r#"uncommitted changes to "b.txt"."#), "{own}");
@@ -337,8 +352,20 @@ fn what_the_guard_cannot_read_is_asked_about() {
     let nested = ["$(", "\"$(", "${a:-", "<(", "eval ", "a=(", "read a;"].map(fill);
     // Not too deep, but every depth copies what is inside it.
     let copied = "echo $(".repeat(31) + &" ".repeat(60_000) + &")".repeat(31);
+    // Every here-document looks at every word of its line, and `a` makes the text be read twice.
+    let scanned = "a=1;a=2;".to_owned()
+        + &"x ".repeat(16_300)
+        + &"<<a".repeat(6_000)
+        + "\n"
+        + &"a\n".repeat(6_000)
+        + "git reset --hard";
+    // Each unknown word may be the program, with all that follows as its arguments.
+    let unknown = "sudo ".to_owned() + &"$x ".repeat(20_000);
     // The budget counts steps, so the answer is the same on a slow machine, and no clock is needed.
-    for costly in nested.into_iter().chain([doubled, heredocs, copied]) {
+    for costly in nested
+        .into_iter()
+        .chain([doubled, heredocs, copied, scanned, unknown])
+    {
         let (decision, reason) = ask(&folder.0, &costly).unwrap();
         assert_eq!(decision, "ask", "{costly:.20}");
         assert!(reason.contains("nests too deep"), "{reason}");

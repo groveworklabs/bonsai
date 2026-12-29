@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::shell::{self, PREFIXES, PRINTERS, UNKNOWN, Word};
+use crate::shell::{self, MOST_STEPS, PREFIXES, PRINTERS, UNKNOWN, Word};
 
 /// More than any system takes as one command, so what is over it is asked about unread.
 const LARGEST_INPUT: u64 = 4 << 20;
@@ -48,6 +48,24 @@ const HARMLESS: [&str; 16] = [
     "commit",
     "tag",
 ];
+
+/// Subcommands that may move `HEAD` and change tracked files, and never stage a file git does not track: where one stands
+/// in the way, they stop. `git restore` is one too, unless it has a source.
+const MOVERS: [&str; 8] = [
+    "checkout",
+    "switch",
+    "pull",
+    "merge",
+    "rebase",
+    "cherry-pick",
+    "revert",
+    "stash",
+];
+
+const IN_VARIABLE: &str = "part of the command is in a variable, a substitution or a pattern";
+
+/// More words named `git` than this in one command are not tried one by one.
+const MOST_GITS: usize = 8;
 
 /// What the guard's own differences share. A setting may hide a submodule's changes.
 const NAMES: [&str; 5] = [
@@ -130,6 +148,10 @@ fn answer(command: &str, folder: Option<&str>, subagent: bool) -> Option<(&'stat
                 format!("Bonsai's guard cannot tell what `{form}` would destroy here: {why}.")
             }
             Ok(work) if work.is_empty() => continue,
+            Ok(work) if listed.maybe => format!(
+                "Bonsai's guard cannot tell whether this would destroy {}: {IN_VARIABLE}.",
+                work.describe()
+            ),
             Ok(work) => format!("`{form}` would destroy {}.", work.describe()),
         };
         if !reasons.contains(&reason) {
@@ -145,8 +167,22 @@ struct Listed {
     destroys: Destroys,
     /// Why reading the repository would not tell what is lost.
     unclear: Option<&'static str>,
-    /// An earlier git command may turn one kind of work into another first, as `git add` does.
-    after_change: bool,
+    /// Only text the guard cannot see says whether it is the form, or which files it takes.
+    maybe: bool,
+    before: Before,
+}
+
+/// What the git commands before a form may have done.
+#[derive(Clone, Copy, Default)]
+struct Before {
+    /// Changed the index or the tracked files.
+    changed: bool,
+    /// Staged files that git did not track.
+    staged: bool,
+    /// Moved `HEAD`, so a commit named after it is another one by now.
+    moved: bool,
+    /// Brought commits, so any other name may be another commit too.
+    pulled: bool,
 }
 
 enum Destroys {
@@ -172,9 +208,10 @@ type Form = Option<(&'static str, Destroys)>;
 fn find(command: &str) -> Option<Vec<Listed>> {
     let reading = shell::read(command)?;
     let mut found = Vec::new();
-    let mut changed = false;
+    let mut before = Before::default();
     let mut configured = false;
     let mut unstashed = false;
+    let mut steps = 0;
     if let Some(doubt) = reading.doubt {
         found.push(unnamed(doubt));
     }
@@ -184,34 +221,37 @@ fn find(command: &str) -> Option<Vec<Listed>> {
         if PRINTERS.contains(&first.as_str()) {
             continue;
         }
-        let git = words
-            .iter()
-            .position(|word| word.program() == "git" || dashed(word).is_some());
         let unforced = command.settings || configured;
+        // `xargs` adds arguments that only it knows.
+        let feeder = words.iter().position(|word| word.program() == "xargs");
+        let fed = |at: usize| feeder.is_some_and(|feeder| feeder < at);
+        let mut gits = (0..words.len())
+            .filter(|at| words[*at].program() == "git" || dashed(&words[*at]).is_some());
+        let mut git = gits.next();
+        // Behind another program, any such word may be the one that runs.
+        if git.is_some_and(|at| at > 0) {
+            let listed = |at: &usize| {
+                Call::new(&words[*at..])
+                    .is_some_and(|call| call.unknown || call.form(fed(*at), unforced).is_some())
+            };
+            let tried: Vec<usize> = git
+                .into_iter()
+                .chain(gits.by_ref().take(MOST_GITS))
+                .collect();
+            git = tried.iter().copied().find(listed).or(git);
+            if gits.next().is_some() {
+                found.push(unnamed("it names git too often"));
+            }
+        }
         let (at, call, form) = if let Some(at) = git {
             let Some(call) = Call::new(&words[at..]) else {
-                if first == "xargs" {
+                if fed(at) {
                     found.push(unnamed("another program gives it its arguments"));
                 }
                 continue;
             };
-            let mut arguments = call.arguments.clone();
-            // It adds arguments that only it knows.
-            if first == "xargs" {
-                arguments.push("\0");
-            }
-            let form = match call.subcommand {
-                "reset" => reset(&arguments),
-                "clean" => clean(&arguments, call.unforced || unforced),
-                "checkout" => checkout(&arguments),
-                _ => None,
-            };
-            // No subcommand has such a name, but `xargs` may put one in its place.
-            let replaced = (at == 0 || first == "xargs")
-                && call
-                    .subcommand
-                    .contains(|next: char| !next.is_alphanumeric() && next != '-');
-            if call.unknown || replaced {
+            let form = call.form(fed(at), unforced);
+            if call.unknown {
                 found.push(unnamed(
                     "its subcommand is in a variable, a substitution, a pattern or a setting",
                 ));
@@ -219,11 +259,17 @@ fn find(command: &str) -> Option<Vec<Listed>> {
             }
             if form.is_none() {
                 unstashed |= call.subcommand == "stash"
-                    && ["pop", "apply", "branch"]
-                        .iter()
-                        .any(|word| arguments.contains(word));
+                    && call.arguments.iter().any(|word| {
+                        ["pop", "apply", "branch"].contains(word) || word.contains(UNKNOWN)
+                    });
                 configured |= call.subcommand == "config";
-                changed |= !HARMLESS.contains(&call.subcommand);
+                if !HARMLESS.contains(&call.subcommand) {
+                    let moves = MOVERS.contains(&call.subcommand);
+                    before.changed = true;
+                    before.moved |= moves;
+                    before.pulled |= call.subcommand == "pull";
+                    before.staged |= !moves && !call.restores_from_head();
+                }
             }
             (at, call, form)
         } else {
@@ -233,23 +279,27 @@ fn find(command: &str) -> Option<Vec<Listed>> {
             } else {
                 1
             };
-            let hidden = (0..places)
-                .filter(|at| words[*at].unknown())
-                .find_map(|at| {
-                    let call = Call::new(&words[at..])?;
-                    let form = match call.subcommand {
-                        "reset" => reset(&call.arguments),
-                        "clean" => clean(&call.arguments, false).filter(|(_, destroys)| {
-                            matches!(destroys, Destroys::Untracked { forced: true, .. })
-                        }),
-                        "checkout" => checkout(&call.arguments).filter(|(_, destroys)| {
-                            !matches!(destroys, Destroys::Changes { undecided: true, paths, .. }
+            let mut unknown = (0..places).filter(|at| words[*at].unknown());
+            // Each one is read up to the end of the command.
+            steps += unknown.clone().map(|at| words.len() - at).sum::<usize>();
+            if steps > MOST_STEPS {
+                return None;
+            }
+            let hidden = unknown.find_map(|at| {
+                let call = Call::new(&words[at..])?;
+                let form = match call.subcommand {
+                    "reset" => reset(&call.arguments),
+                    "clean" => clean(&call.arguments, false).filter(|(_, destroys)| {
+                        matches!(destroys, Destroys::Untracked { forced: true, .. })
+                    }),
+                    "checkout" => checkout(&call.arguments).filter(|(_, destroys)| {
+                        !matches!(destroys, Destroys::Changes { undecided: true, paths, .. }
                             if !paths.iter().any(|path| path.starts_with('.')))
-                        }),
-                        _ => None,
-                    };
-                    form.map(|form| (at, call, Some(form)))
-                });
+                    }),
+                    _ => None,
+                };
+                form.map(|form| (at, call, Some(form)))
+            });
             let Some(hidden) = hidden else {
                 continue;
             };
@@ -268,7 +318,7 @@ fn find(command: &str) -> Option<Vec<Listed>> {
         let unclear = if command.nested {
             Some("it is in a substitution, or in text that another shell runs")
         } else if from_variable {
-            Some("part of the command is in a variable, a substitution or a pattern")
+            Some(IN_VARIABLE)
         } else if at > 0 {
             Some("another program runs it")
         } else if command.elsewhere || call.elsewhere {
@@ -286,13 +336,20 @@ fn find(command: &str) -> Option<Vec<Listed>> {
                 ..
             }
         );
+        let maybe = match &destroys {
+            _ if form == RESET => !call.arguments.iter().any(|word| is(word, "--hard")),
+            Destroys::Changes { paths, .. } => paths.iter().any(|path| hides_word(path)),
+            Destroys::Untracked { .. } => call.arguments.iter().any(|word| hides(word)),
+        };
         found.push(Listed {
             form,
             destroys,
             unclear,
-            after_change: changed,
+            maybe,
+            before,
         });
-        changed |= switches;
+        before.changed |= switches;
+        before.moved |= switches;
     }
     Some(found)
 }
@@ -307,7 +364,8 @@ fn unnamed(why: &'static str) -> Listed {
             undecided: false,
         },
         unclear: Some(why),
-        after_change: false,
+        maybe: false,
+        before: Before::default(),
     }
 }
 
@@ -383,6 +441,30 @@ impl<'a> Call<'a> {
             elsewhere,
             unforced,
         })
+    }
+
+    /// The listed form this call is. It is `fed` when it gets more arguments than the text holds.
+    fn form(&self, fed: bool, unforced: bool) -> Form {
+        let mut arguments = self.arguments.clone();
+        if fed {
+            arguments.push("\0");
+        }
+        match self.subcommand {
+            "reset" => reset(&arguments),
+            "clean" => clean(&arguments, self.unforced || unforced),
+            "checkout" => checkout(&arguments),
+            _ => None,
+        }
+    }
+
+    /// Whether it is `git restore` without a source. With one, `--staged` can stage a path that git did not track.
+    fn restores_from_head(&self) -> bool {
+        self.subcommand == "restore"
+            && !self.arguments.iter().any(|word| {
+                let long = word.split('=').next().unwrap_or_default();
+                let short = word.starts_with('-') && !word.starts_with("--") && word.contains('s');
+                short || is(long, "--source") || word.contains(UNKNOWN)
+            })
     }
 }
 
@@ -654,7 +736,12 @@ impl Repository<'_> {
                         work.untracked.retain(|name| in_the_way(&top.join(name)));
                     }
                 }
-                if listed.after_change {
+                let before = &listed.before;
+                let named = tree.as_deref().filter(|tree| *tree != "HEAD");
+                let relative = |tree: &str| tree.contains(['@', '~', '^']) || tree.contains("HEAD");
+                let another =
+                    named.is_some_and(|tree| before.pulled || (before.moved && relative(tree)));
+                if before.staged || another {
                     work.untracked.extend(self.untracked(&paths)?);
                 }
                 paths
@@ -687,7 +774,7 @@ impl Repository<'_> {
                 paths.clone()
             }
         };
-        if listed.after_change {
+        if listed.before.changed {
             work.changed.extend(self.uncommitted(&within)?);
         }
         Ok(work)

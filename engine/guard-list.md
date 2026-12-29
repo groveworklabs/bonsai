@@ -6,7 +6,7 @@ The guard knows three forms:
 
 - `git reset --hard` destroys staged and unstaged changes to tracked files, and what is only in the index. When it moves to another commit, it also overwrites an untracked file that stands where that commit has one.
 - `git clean` with force destroys untracked files, and ignored ones when it is told to take them. `-i` counts as force, because another command may answer its questions, and so does any setting that may drop the need for it.
-- `git checkout -- <paths>` destroys unstaged changes in those paths. When it takes the paths from a commit, it destroys staged changes too, and overwrites untracked files as above. `git checkout <paths>` is the same command: the guard asks git whether the first word names a commit, and with none it is a path. A single word that names a branch or a commit only switches to it, and is not on the list.
+- `git checkout -- <paths>` destroys unstaged changes in those paths. When it takes the paths from a commit, it destroys staged changes too, and overwrites untracked files as above. `git checkout <paths>` is the same command: the guard asks git whether the first word names a commit, and with none it is a path. A single word that names a branch or a commit switches to it and keeps the changes, unless `-f` is given, and is not on the list.
 
 ## The answers
 
@@ -19,7 +19,7 @@ The guard knows three forms:
 The guard models little of the shell. Where it is not sure what the shell would run, it asks, even when nothing would be lost:
 
 - **An unknown word.** The program, the subcommand or an option is in a substitution, a pattern, braces, an array, an escape such as `$'\x67'`, or a variable that the command does not set, sets twice, or splits with `IFS`. A program it cannot name counts only when the command also mentions a form.
-- **An unsure place.** The command mentions a form, and also holds quotes inside `${…}`, a quote with no end, a `case` inside a substitution, or a `<<` that may be a shift.
+- **An unsure place.** The command mentions a form, and also holds quotes inside `${…}`, a quote with no end, a `case` inside a substitution, a `<<` that may be a shift, or a `#` in parentheses or right after one, which zsh may read as part of a pattern.
 - **A shell that is fed.** The command mentions a form, and a shell in it reads its commands from a pipe, a here-document or a file under `/dev`.
 - **Another folder.** The command changes the folder first, or names another repository.
 - **A long command.** It is over 64 KiB, nests too deep or takes too long to follow.
@@ -32,6 +32,8 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - It does not see a form that the command takes apart and only running it would put together, such as encoded text, a function that prints the command another part runs, or a script that the command writes first.
 - It reads the text of the PowerShell tool as a POSIX shell's, so what PowerShell writes in its own way is not seen.
 - It reads the repository before the command runs, so it does not see a file that an earlier part of the same command writes.
+- It does not see which commits an earlier part of the same command fetches or makes, so an untracked file that stands in the way of one is not named.
+- It does not know every command that destroys work. `git checkout -f`, with a branch or without one, `git switch -f` and `git reset --merge` are among those it does not list yet.
 - It does not see a change to a file git was told to assume unchanged.
 - It does not count commits that a reset leaves without a branch.
 
@@ -301,6 +303,44 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `trap 'git reset --hard' EXIT` | clean | subagent | deny |
 | `GIT reset --hard` | clean | subagent | deny |
 | `$(echo git reset --hard)` | clean | subagent | deny |
+| `ls (#i)*.TXT; git reset --hard` | unstaged | main | ask |
+| `ls *(#q.); git reset --hard` | unstaged | main | ask |
+| `ls (a\|#b); git reset --hard` | unstaged | main | ask |
+| `git checkout main && git reset --hard other` | untracked | main | ask |
+| `git restore --staged --source=other notes.txt && git reset --hard` | unrelated untracked | main | ask |
+| `git restore -SWs other . && git reset --hard` | unrelated untracked | main | ask |
+| `git switch other && git reset --hard HEAD~0` | unrelated untracked | main | ask |
+| `git pull; git reset --hard other` | unrelated untracked | main | ask |
+| `git add . && git reset --hard` | unrelated untracked | main | ask |
+| `git rebase -x 'git add -A' main && git reset --hard` | unrelated untracked | main | ask |
+| `git stash; git add -A; git reset --hard` | unrelated untracked | main | ask |
+| `git switch other; git st; git reset --hard` | unrelated untracked | main | ask |
+| `git stash $X; git reset --hard` | clean | main | ask |
+| `git reset --soft other && git reset --hard` | untracked | main | ask |
+| `git stash && git reset --hard` | unstaged | main | ask |
+| `git checkout "$BRANCH"` | unstaged | main | ask |
+| `git checkout "$(git branch --show-current)"` | unstaged | main | ask |
+| `git checkout $(git rev-parse --abbrev-ref HEAD)` | unstaged | main | ask |
+| `git checkout "${1:-main}"` | unstaged | main | ask |
+| `git reset $(git merge-base main HEAD)` | unstaged | main | ask |
+| `git reset "$SHA"` | unstaged | main | ask |
+| `env -u git git reset --hard` | unstaged | main | ask |
+| `env -u git git clean -fd` | clean | main | ask |
+| `sudo -u git git reset --hard` | unstaged | main | ask |
+| `echo reset \| xargs -I X git X --hard` | unstaged | main | ask |
+| `echo reset \| xargs -IX git X --hard` | unstaged | main | ask |
+| `echo reset \| xargs --replace=X git X --hard` | unstaged | main | ask |
+| `echo reset \| xargs -i git {} --hard` | unstaged | main | ask |
+| `echo reset \| xargs --replace git {} --hard` | unstaged | main | ask |
+| `echo reset \| xargs -n1 -0I X git X --hard` | unstaged | main | ask |
+| `echo git \| xargs -I X X reset --hard` | unstaged | main | ask |
+| `echo reset \| xargs -I X sh -c 'git X --hard'` | unstaged | main | ask |
+| `echo reset \| sudo xargs -I X git X --hard` | unstaged | main | ask |
+| `git ls-files \| sudo xargs git checkout --` | unstaged | main | ask |
+| `echo git-reset --hard \| sh` | unstaged | main | ask |
+| `X="git-reset --hard"; ${X}` | unstaged | main | ask |
+| `(echo git-checkout a.txt) \| sh` | unstaged | main | ask |
+| `env -u git git reset --hard` | clean | subagent | deny |
 | `git status` | unstaged | main | nothing |
 | `git status` | unstaged | subagent | nothing |
 | `git reset` | staged | main | nothing |
@@ -371,3 +411,20 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `cp -r git ./x` | unstaged | main | nothing |
 | `git checkout other` | unstaged | subagent | nothing |
 | `git fetch && git push` | unstaged | subagent | nothing |
+| `( # why⏎npm test )` | unstaged | main | nothing |
+| `git checkout main && git reset --hard other` | unrelated untracked | main | nothing |
+| `git switch main && git reset --hard other` | unrelated untracked | main | nothing |
+| `git pull && git reset --hard` | unrelated untracked | main | nothing |
+| `git merge --abort; git reset --hard` | unrelated untracked | main | nothing |
+| `git stash && git reset --hard` | unrelated untracked | main | nothing |
+| `git rebase --abort; git checkout -- .` | unrelated untracked | main | nothing |
+| `git restore . && git reset --hard` | unrelated untracked | main | nothing |
+| `git cherry-pick --abort; git reset --hard` | unrelated untracked | main | nothing |
+| `git revert HEAD; git reset --hard` | unrelated untracked | main | nothing |
+| `git checkout -b x && git reset --hard other` | unrelated untracked | main | nothing |
+| `sudo -u git git status` | unstaged | main | nothing |
+| `sudo chown git a.txt` | unstaged | main | nothing |
+| `git log -- git reset --hard` | unstaged | main | nothing |
+| `git branch \| xargs -I{} git log {}` | unstaged | main | nothing |
+| `git branch --merged \| xargs -I X git branch -d X` | unstaged | main | nothing |
+| `echo a \| xargs -I X cp X b` | unstaged | main | nothing |

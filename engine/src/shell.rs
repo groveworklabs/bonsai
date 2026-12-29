@@ -13,7 +13,7 @@ pub const UNKNOWN: char = '\0';
 const DEEPEST: usize = 32;
 
 /// How many steps the reading of one command may take, so that it ends well inside the launcher's two seconds.
-const MOST_STEPS: usize = 1_000_000;
+pub const MOST_STEPS: usize = 1_000_000;
 
 /// What ends a word. `list` consumes every one of them.
 const BREAKS: &str = " \t\n;&|()<>";
@@ -259,8 +259,9 @@ impl<'a> Reader<'a> {
                 ' ' | '\t' => {}
                 '\\' if self.eat('\n') => {}
                 '#' => {
-                    // Right after a parenthesis it may be part of a word.
-                    self.shell.unsure |= self.at > 1 && self.chars[self.at - 2] == ')';
+                    // In parentheses, or right after one, it may be part of a pattern of zsh.
+                    self.shell.unsure |=
+                        open > 0 || (self.at > 1 && self.chars[self.at - 2] == ')');
                     while self.peek().is_some_and(|next| next != '\n') {
                         self.at += 1;
                     }
@@ -352,11 +353,14 @@ impl<'a> Reader<'a> {
             .is_some()
         {}
         while words.next_if(|word| self.assign(word)).is_some() {}
-        let words: Vec<Word> = words.collect();
+        let mut words: Vec<Word> = words.collect();
         let Some(program) = words.first().map(Word::program) else {
             return;
         };
         let program = program.as_str();
+        if let Some(at) = words.iter().position(|word| word.program() == "xargs") {
+            hide_replaced(&mut words[at..]);
+        }
         if DECLARES.contains(&program) || PREFIXES.contains(&program) {
             // An option such as `-n` or `-l` makes the variable hold something else than the text says.
             let changes = words.iter().any(|word| {
@@ -540,7 +544,9 @@ impl<'a> Reader<'a> {
             Reader::new(self.shell, body).quoted(None, depth + 1).0
         };
         let line = line.min(self.shell.commands.len());
-        self.spend(self.shell.commands.len() - line);
+        let commands = &self.shell.commands[line..];
+        let scanned: usize = commands.iter().map(|command| command.words.len()).sum();
+        self.spend(scanned);
         if self.shell.commands[line..]
             .iter()
             .any(|command| text_it_runs(&command.words).is_some())
@@ -851,6 +857,28 @@ fn text_it_runs(words: &[Word]) -> Option<&[Word]> {
     Some(&rest[options..])
 }
 
+/// Hides what `xargs` puts something else in the place of.
+fn hide_replaced(words: &mut [Word]) {
+    let mark = words.iter().enumerate().find_map(|(at, word)| {
+        let options = word.text.strip_prefix('-')?;
+        if let Some(long) = options.strip_prefix('-') {
+            let mark = long.strip_prefix("replace")?.strip_prefix('=');
+            return Some((at, mark.unwrap_or("{}").to_owned()));
+        }
+        let (_, mark) = options.split_once(['I', 'J', 'i'])?;
+        match words.get(at + 1) {
+            _ if !mark.is_empty() => Some((at, mark.to_owned())),
+            Some(next) if !options.ends_with('i') => Some((at + 1, next.text.clone())),
+            _ => Some((at, "{}".to_owned())),
+        }
+    });
+    if let Some((at, mark)) = mark.filter(|(_, mark)| !mark.is_empty()) {
+        for word in &mut words[at + 1..] {
+            word.text = word.text.replace(&mark, "\0");
+        }
+    }
+}
+
 /// Whether a command that runs text takes it from its standard input, as far as its own words tell.
 fn reads_input(words: &[Word], own: &[Word]) -> bool {
     let (before, _) = words.split_at(words.len() - own.len());
@@ -889,7 +917,8 @@ fn mentions_form(text: &str) -> bool {
 }
 
 fn names_form(text: &str) -> bool {
-    let text = text.to_ascii_lowercase();
+    // `git-reset` is a program too.
+    let text = text.to_ascii_lowercase().replace("git-", "git ");
     let names = || text.split(|next: char| !in_name(next) && next != '-');
     let has = |wanted: &str| names().any(|name| name.trim_start_matches('-') == wanted);
     let hard = || {
