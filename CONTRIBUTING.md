@@ -227,7 +227,7 @@ The workflow refuses to touch a release that exists, and refuses to draft one wh
 
 ## 7. Development Setup
 
-Building needs [rustup](https://rustup.rs/), which fetches the Rust version `rust-toolchain.toml` pins, and `make dev` and `make lint` need Claude Code. The checks also need these tools:
+Building needs [rustup](https://rustup.rs/), which fetches the Rust version `rust-toolchain.toml` pins, and `make dev`, `make lint` and `make eval` need Claude Code, the last one 2.1.269 or later. The checks also need these tools:
 
 ```sh
 brew install cargo-nextest cargo-deny shellcheck biome markdownlint-cli2
@@ -255,7 +255,7 @@ A pull request that changes how a skill behaves reports the result of `make eval
 
 With the one case there is, `make eval` costs about $0.01 at list price and takes a few seconds once the engine is built. The table gives the cost of each case.
 
-- `evals/` is outside `plugin/`, so no case reaches a user. Each case names the plugin with `plugins: ["../../plugin"]`.
-- The runner gives a session few of the shell's variables, and `BONSAI_ENGINE` is not one of them. `make eval` therefore runs a copy of the plugin, in `target/eval`, with the engine beside the launcher. The `engine-present` grader fails when the engine did not answer.
-- The runner answers no permission prompt, so an eval cannot test the guard. The guard's own tests do that.
-- A new skill is added to the graders of `lists-the-skills`, which fails until it is.
+- `evals/` is outside `plugin/`, so no case is in the plugin a user installs. Each case names the plugin with `plugins: ["../../plugin"]`.
+- The runner gives a session few of the shell's variables, and `BONSAI_ENGINE` is not one of them. `make eval` therefore runs a copy of the plugin, in `target/eval`, with the engine beside the launcher. The `engine-present` grader fails when the session-start hook fails or says that the engine is not installed.
+- The runner answers no permission prompt, so an eval cannot show the guard's question reaching a user. The guard's answers are held by its own tests.
+- A new skill is added to the graders of `lists-the-skills`, which fails until it is. So is a change to the last line of `plugin/standing-rules.md`, which `engine-present` looks for.

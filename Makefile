@@ -14,6 +14,8 @@ eval: build
 	rm -rf target/eval
 	mkdir -p target/eval
 	cp -R plugin evals target/eval/
+	@# An engine of the user's own may be a link, and the next copy would write through it.
+	rm -f target/eval/plugin/bonsai
 	cp target/release/bonsai target/eval/plugin/bonsai
 	claude plugin eval target/eval --trust-plugin --no-publish
 
