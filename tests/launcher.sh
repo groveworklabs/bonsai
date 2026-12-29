@@ -57,7 +57,7 @@ engine() {
 rules=$(cat "$root/plugin/standing-rules.md")
 rules_and_line="$rules
 
-Bonsai's engine is not installed or is out of date, so its checks are off."
+Bonsai's engine is not installed or is out of date, so its guard is off: nothing asks before a git command destroys uncommitted work."
 rules_and_variable="$rules_and_line
 BONSAI_ENGINE names the engine to run, so the user must correct it or unset it."
 rules_and_beside="$rules_and_line
@@ -166,6 +166,85 @@ if kill -0 "$(cat "$tmp/pid")" 2>/dev/null; then
   fail "the slow engine is still running"
 fi
 kill -9 "$(cat "$tmp/child")"
+
+# guard <case> <expected output> [<seconds>]: the hook succeeds in time and prints exactly that, and nothing on stderr.
+# Its input stays open for that many seconds more, as it would if Claude Code did not close it.
+guard() {
+  start=$(date +%s)
+  { printf '%s\n' "$guard_input"; sleep "${3:-0}"; } | {
+    PATH="${only:-$PATH}" "$shell" "$plugin/launcher" guard >"$tmp/out" 2>"$tmp/err"
+    echo $? >"$tmp/code"
+    echo $(($(date +%s) - start)) >"$tmp/elapsed"
+  }
+  [ "$(cat "$tmp/code")" -eq 0 ] || fail "$1: guard exited with $(cat "$tmp/code")"
+  [ "$(cat "$tmp/elapsed")" -lt 4 ] || fail "$1: guard took $(cat "$tmp/elapsed") seconds"
+  [ ! -s "$tmp/err" ] || fail "$1: guard wrote to stderr: $(cat "$tmp/err")"
+  printf '%s' "$2" | diff - "$tmp/out" || fail "$1: guard printed something else"
+}
+# shellcheck disable=SC2016 # The command's own text.
+guard_input='{"tool_input":{"command":"echo \"\\t $HOME\" `x` %s"}}'
+newline='
+'
+
+engine "$BONSAI_ENGINE" <<'EOF'
+#!/bin/sh
+[ "$*" = guard ] && cat
+EOF
+guard "right engine" "$guard_input$newline"
+
+engine "$BONSAI_ENGINE" <<'EOF'
+#!/bin/sh
+cat >/dev/null
+EOF
+guard "right engine with no answer" ''
+guard "engine that waits for the end of its input" '' 5
+
+engine "$BONSAI_ENGINE" <<'EOF'
+#!/bin/sh
+echo '{"answer":"too much"}'
+echo more
+EOF
+guard "engine that prints two lines" ''
+
+for code in 1 2 101; do
+  engine "$BONSAI_ENGINE" <<EOF
+#!/bin/sh
+echo '{"answer":"before a failure"}'
+echo broken >&2
+exit $code
+EOF
+  guard "engine that answers and exits with $code" ''
+  engine "$BONSAI_ENGINE" <<EOF
+#!/bin/sh
+echo broken >&2
+exit $code
+EOF
+  guard "engine that exits with $code" ''
+done
+
+engine "$BONSAI_ENGINE" <<'EOF'
+#!/bin/sh
+echo '{"answer":"before a crash"}'
+kill -SEGV $$
+EOF
+guard "engine that crashes" ''
+
+# It answers at once, and then neither exits nor lets go of its output.
+engine "$BONSAI_ENGINE" <<EOF
+#!/bin/sh
+trap '' TERM
+echo '{"answer":"before a hang"}'
+sleep 20 &
+echo \$! >"$tmp/child"
+wait
+EOF
+guard "slow engine" ''
+kill -9 "$(cat "$tmp/child")"
+
+printf '\177ELF\000\001\002 truncated' | engine "$BONSAI_ENGINE"
+guard "corrupt engine" ''
+rm "$BONSAI_ENGINE"
+guard "missing engine" ''
 
 # Characters that JSON escapes.
 cat >"$plugin/standing-rules.md" <<'EOF'
@@ -329,6 +408,7 @@ wait "$first" || fail "first of two installs at once: $(cat "$tmp/first")"
 rm "$tmp/slow"
 cache_is "two installs at once" "$installed"
 check "two installs at once" "$rules"
+guard "installed engine" "bonsai 7.8.9 fixture$newline"
 
 # A failed install leaves the good engine where it is.
 : >"$tmp/served"
@@ -340,6 +420,7 @@ check "bad download over a good engine" "$rules"
 cp "$tmp/marking" "$XDG_CACHE_HOME/bonsai/7.8.9/bonsai"
 rm -f "$tmp/mark"
 check "altered engine" "$rules_and_install"
+guard "altered engine" ''
 [ ! -e "$tmp/mark" ] || fail "the altered engine was run"
 
 # The same, when neither the pin nor a tool gives a checksum to compare.
@@ -374,6 +455,7 @@ cp "$tmp/pin" "$plugin/engine-pin"
 # Hashing 30 GB takes far longer than the hook has.
 dd if=/dev/zero of="$XDG_CACHE_HOME/bonsai/7.8.9/bonsai" bs=1048576 seek=30000 count=1 2>/dev/null
 check "engine too large to hash in time" "$rules_and_install"
+guard "engine too large to hash in time" ''
 rm "$XDG_CACHE_HOME/bonsai/7.8.9/bonsai"
 
 mkdir "$XDG_CACHE_HOME/bonsai/7.8.9/bonsai"
@@ -424,7 +506,7 @@ cd "$root" || exit 1
 rm -r "$XDG_CACHE_HOME"
 : >"$tmp/requests"
 "$shell" "$plugin/launcher" 2>&1 | sed 's/^usage: launcher //' | tr '|' '\n' | tr -d ' ' >"$tmp/commands"
-[ "$(sort "$tmp/commands" | tr '\n' ' ')" = 'install session-start subagent-start ' ] ||
+[ "$(sort "$tmp/commands" | tr '\n' ' ')" = 'guard install session-start subagent-start ' ] ||
   fail "the usage line names other commands: hold here what each may ask the network for"
 while read -r command; do
   [ "$command" = install ] || "$shell" "$plugin/launcher" "$command" >/dev/null 2>&1 </dev/null
