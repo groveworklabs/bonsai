@@ -2,7 +2,7 @@
 
 One coherent set of skills, hooks and tools for a coding agent, across the whole development lifecycle.
 
-> **Status:** pre-release. `v0.1.0` is the phase in progress, and the repository holds only its foundation: a plugin that loads its standing rules and has a front door and the first of its conventions, and an engine that reports its health. It does no development work yet.
+> **Status:** pre-release. `v0.1.0` is the phase in progress, and the repository holds only its foundation: a plugin that loads its standing rules and has a front door and the first of its conventions, and an engine whose guard knows a [first few destructive git commands](engine/guard-list.md). It does no development work yet.
 
 Bonsai is a plugin for agentic development environments, Claude Code first. It is primarily inspired by [superpowers](https://github.com/obra/superpowers) for development process, [Impeccable](https://github.com/pbakaus/impeccable) for interface design, and [Ponytail](https://github.com/DietrichGebert/ponytail) for writing the least code that works. It is meant to be well-featured in its own right, not a copy of its influences.
 
@@ -50,7 +50,7 @@ The skills are text the agent reads. The engine does the work a model should not
 
 ## Core Capabilities (`v1.0.0` Scope)
 
-Of these, only the front door exists yet, and it lists the few skills there are. At `v1.0.0`:
+Of these, only the front door, which lists the few skills there are, and the start of the guard exist yet. At `v1.0.0`:
 
 - **One front door:** `/bonsai` will list the catalog and say which skill fits the project's current state, and `/bonsai <skill>` will start one.
 - **Four loops:** `seed` will take an idea to a product brief, `sprout` an idea to a spec and a detailed plan, `grow` a plan to tested and committed code, and `bloom` and `tend` will release software and keep it healthy.
