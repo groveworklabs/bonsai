@@ -194,11 +194,11 @@ The owner pushes the tag and publishes. A published binary is never replaced: a 
 
 **The first engine, `0.1.0`.** The pin already names `0.1.0`, with no checksum, so no engine can be installed from `main` until the last step. Until then an install from `main` gives the skills and the standing rules, and no guard.
 
-1. The first epic pull request uses `Refs #3`, because the epic is not done yet. Once the owner has merged it, tag its merge commit and push the tag: `git tag engine-v0.1.0 <commit>`, then `git push origin engine-v0.1.0`.
+1. Add the checks section 1 lists to `Protect main`, then open the epic pull request. It is an exception to section 4: it opens with #7 and #12 unfinished, because both need a published engine, and so it uses `Refs #3`. Once the owner has merged it, tag its merge commit and push the tag: `git tag engine-v0.1.0 <commit>`, then `git push origin engine-v0.1.0`.
 2. The `Release engine` workflow checks the tag against the workspace's version, builds and runs the three binaries, and puts them in a draft release. The run's summary and the draft's notes hold the commit they were built from and their checksum lines.
 3. Check the draft as described below, and publish it.
-4. Cut `epic/v0.1.0` from `main` again; GitHub deleted it at the merge. A task pull request into it adds the three checksum lines, copied from the run's summary, to `plugin/engine-pin`, and closes #7.
-5. A second epic pull request, with `Closes #3`, brings them to `main`. The `v0.2.0` epic starts after it.
+4. Cut `epic/v0.1.0` from `main` again; GitHub deleted it at the merge. A task pull request into it adds the three checksum lines, copied from the run's summary, to `plugin/engine-pin`, runs the downloaded engine on macOS, and records platform behaviour 5 in the findings document. #7 and #12 can then be closed.
+5. A second epic pull request, with `Closes #3`, brings this to `main`. Whoever installed from `main` before it has to uninstall the plugin and install it again: its version has not changed, so an update brings nothing. The `v0.2.0` epic starts after it.
 
 **A later version.** The checksums exist only after a build, and the pin, the checksums and the plugin's version reach an epic's branch in one commit. So the build is made from the release's own task branch, and the squash merge makes its commits one.
 
@@ -224,7 +224,7 @@ The owner pushes the tag and publishes. A published binary is never replaced: a 
 - the draft holds exactly `bonsai-macos-aarch64`, `bonsai-linux-x86_64` and `bonsai-linux-aarch64`;
 - `gh release download engine-v<version> --dir <empty folder>`, then `shasum -a 256 <empty folder>/*`, gives the checksums in the run's summary. Go by the summary, which cannot be edited afterwards, and not by the draft's notes, which can.
 
-The workflow refuses to touch a release that exists, and refuses to draft one when the tag no longer names the commit the run was started for. To build a tag again before it is published, delete the draft and re-run the same run.
+The workflow refuses to touch a release that exists, and refuses to draft one when the tag no longer names the commit the run was started for. To build a tag again before it is published, delete the draft and re-run the same run. A tag cannot be moved or deleted, so when the tagged commit itself needs a fix, release the next version.
 
 ---
 
