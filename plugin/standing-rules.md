@@ -10,7 +10,7 @@ These rules hold in every session, for the main agent and for every subagent. Wh
 - Correct a fault once, where it starts, and not at each place where it shows.
 - Write like the code around you. Leave code that the task does not need as it is, and tell the user if you see something wrong in it.
 
-Least does not mean unfinished. Change every caller, test and document that your change makes wrong. Keep the checks on input from outside, the error handling that protects data, security and accessibility. Give new logic one small test, in the way the project writes its tests.
+Least does not mean unfinished. Change every caller, test and document that your change makes wrong. Some things stay in, however much code they take: security, accessibility, checks on input from outside, and the handling of errors that would lose data. Give new logic one small test, in the way the project writes its tests.
 
 ## Leave the user's decisions to the user
 
