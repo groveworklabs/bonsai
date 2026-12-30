@@ -21,7 +21,7 @@ case $assets in
   0)
     if [ "${1:-}" = main ]; then
       echo "engine-pin holds no checksum for $(head -n 1 "$pin"), the version it pins, so nobody could install the engine from main." >&2
-      echo "Publish that engine and add its three checksum lines, as CONTRIBUTING.md section 6 says." >&2
+      echo "The owner publishes that engine, and then its three checksum lines are added, as CONTRIBUTING.md section 6 says." >&2
       exit 1
     fi
     ;;
