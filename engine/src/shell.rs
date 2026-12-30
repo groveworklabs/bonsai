@@ -94,15 +94,30 @@ impl Word {
         self.rewritten || self.text.contains(UNKNOWN)
     }
 
-    /// The word as an argument: only unknown text when it may be an option the reader cannot name. What `--source` of
-    /// `git restore` is set to may be unknown, but not which option it is.
+    /// The word as an argument: only unknown text when it may be an option the reader cannot name. What one of these
+    /// is set to may be unknown, but not which option it is.
     pub fn argument(&self) -> &str {
-        let option = self.text.starts_with(['-', '{']) && !self.text.starts_with("--source=");
+        let named = ["--source=", "--force-with-lease=", "--onto="]
+            .iter()
+            .any(|option| self.text.starts_with(option));
+        let option = self.text.starts_with(['-', '{']) && !named;
         if option && self.unknown() {
             "\0"
         } else {
             &self.text
         }
+    }
+
+    /// Whether it is a substitution that gives the name of the branch `HEAD` is on.
+    pub fn names_current_branch(&self) -> bool {
+        let inside = self.hidden.trim_matches(['(', ')', ' ']);
+        self.text == "\0"
+            && [
+                "git branch --show-current",
+                "git rev-parse --abbrev-ref HEAD",
+                "git symbolic-ref --short HEAD",
+            ]
+            .contains(&inside)
     }
 }
 
@@ -114,6 +129,8 @@ pub struct Command {
     pub elsewhere: bool,
     /// A variable may lead git to other settings, or change which files a path matches.
     pub settings: bool,
+    /// Of two commands with the same number, the second runs only when the first has succeeded.
+    pub chain: Option<usize>,
 }
 
 pub struct Reading {
@@ -172,6 +189,10 @@ struct Shell {
     start: Option<String>,
     /// The first command that may run more than once, or later than it stands.
     repeats: Option<usize>,
+    /// The number of the commands that `&&` joins here.
+    chain: usize,
+    /// A `||` stands before this on the same list, so what follows it may not have run.
+    skips: bool,
     /// Some of the text may have been read as data that is not.
     unsure: bool,
     /// A shell reads commands from its standard input.
@@ -299,6 +320,8 @@ impl<'a> Reader<'a> {
         let mut arithmetic = false;
         // Where the commands of this line start.
         let mut line = self.shell.commands.len();
+        // Nothing but blanks and comments stands after the last operator, so a new line does not end anything.
+        let mut bare = true;
         while let Some(next) = self.next() {
             match next {
                 ' ' | '\t' => {}
@@ -324,6 +347,10 @@ impl<'a> Reader<'a> {
                         self.start(&mut words);
                     }
                     self.end(&mut words, depth, nested);
+                    if next != '\n' || !bare {
+                        self.link(next);
+                    }
+                    bare = true;
                     // A word right before a `(` is the name of a function, unless it opens an array.
                     if next == '(' && function {
                         self.shell.repeats.get_or_insert(self.shell.commands.len());
@@ -357,6 +384,7 @@ impl<'a> Reader<'a> {
                     });
                     // What is joined to it belongs to the word, a `#` included.
                     self.word(&mut Vec::new(), depth);
+                    bare = false;
                 }
                 '<' if self.eat('<') => {
                     // The text after `<<<` is kept as a word, because a shell may be what reads it.
@@ -368,6 +396,7 @@ impl<'a> Reader<'a> {
                             });
                         heredocs.push(self.delimiter());
                     }
+                    bare = false;
                 }
                 '<' | '>' => {
                     while matches!(self.peek(), Some('>' | '&' | '|')) {
@@ -375,10 +404,12 @@ impl<'a> Reader<'a> {
                     }
                     self.blanks();
                     self.word(&mut Vec::new(), depth);
+                    bare = false;
                 }
                 _ => {
                     self.at -= 1;
                     self.word(&mut words, depth);
+                    bare = false;
                 }
             }
         }
@@ -394,8 +425,28 @@ impl<'a> Reader<'a> {
     /// Reads what runs in a shell of its own, so that a change of folder in it ends with it.
     fn apart(&mut self, read: impl FnOnce(&mut Self)) {
         let outside = (self.shell.moved, self.shell.repeats.take());
+        let chain = (self.shell.chain, self.shell.skips);
         read(self);
+        (self.shell.chain, self.shell.skips) = chain;
         self.shell.leave(outside);
+    }
+
+    /// Ends the chain of commands at what stands between two of them, unless that is `&&`.
+    fn link(&mut self, next: char) {
+        let before = self.at.checked_sub(2).map(|before| self.chars[before]);
+        let twice = self.peek() == Some(next) || before == Some(next);
+        let shell = &mut *self.shell;
+        match next {
+            '&' if twice => shell.chain += usize::from(shell.skips),
+            '|' if twice => {
+                shell.chain += 1;
+                shell.skips = true;
+            }
+            _ => {
+                shell.chain += 1;
+                shell.skips &= next == '|';
+            }
+        }
     }
 
     /// Follows a `cd` that ends at this `&`, when it is the first command, takes one path that is written out and is
@@ -458,6 +509,8 @@ impl<'a> Reader<'a> {
             if ["while", "until", "do", "{"].contains(&keyword.text.as_str()) {
                 self.shell.repeats.get_or_insert(self.shell.commands.len());
             }
+            // What follows runs when this one fails.
+            self.shell.skips |= keyword.text == "!";
         }
         while words.next_if(|word| self.assign(word)).is_some() {}
         let mut words: Vec<Word> = words.collect();
@@ -541,6 +594,7 @@ impl<'a> Reader<'a> {
             nested,
             elsewhere,
             settings,
+            chain: (!nested).then_some(self.shell.chain),
         });
         for text in texts.unwrap_or_default() {
             if run == "eval" {
@@ -1198,9 +1252,11 @@ fn mentions_form(text: &str) -> bool {
 
 fn names_form(text: &str) -> bool {
     // `git-reset` is a program too.
-    let text = text.to_ascii_lowercase().replace("git-", "git ");
-    let names = || text.split(|next: char| !in_name(next) && next != '-');
+    let lower = text.to_ascii_lowercase().replace("git-", "git ");
+    let split = |next: char| !in_name(next) && next != '-';
+    let names = || lower.split(split);
     let has = |wanted: &str| names().any(|name| name.trim_start_matches('-') == wanted);
+    let any = |wanted: &[&str]| wanted.iter().any(|wanted| has(wanted));
     let hard = || {
         names().any(|name| {
             name.trim_start_matches('-') == "hard" || (name.len() > 2 && "--hard".starts_with(name))
@@ -1209,9 +1265,22 @@ fn names_form(text: &str) -> bool {
     let merge = || names().any(|name| name.len() > 2 && "--merge".starts_with(name));
     // `--discard-changes` holds an `i`.
     let forced = || names().any(|name| name.starts_with('-') && name.contains(['f', 'i']));
+    let short = |letters: &[char]| {
+        let mut names = text.split(split);
+        names.any(|name| name.starts_with('-') && !name.starts_with("--") && name.contains(letters))
+    };
+    let pushed = ["force", "force-with-lease", "delete", "mirror", "prune"];
     has("git")
-        && (has("checkout")
-            || has("restore")
-            || (has("reset") && (hard() || merge()))
-            || ((has("clean") || has("switch")) && forced()))
+        && (any(&["checkout", "restore", "amend", "filter-branch", "filter-repo"])
+            || (has("reset") && (hard() || merge() || has("keep")))
+            || ((has("clean") || has("switch")) && forced())
+            || (has("switch") && short(&['C']))
+            || (has("branch") && (short(&['D', 'M', 'C', 'f']) || has("force")))
+            || (has("stash") && any(&["drop", "clear"]))
+            || (has("worktree") && (has("remove") || short(&['B'])))
+            || (has("push") && (short(&['f', 'd']) || any(&pushed) || text.contains(" +") || text.contains(" :")))
+            || (has("reflog") && any(&["expire", "delete", "drop"]))
+            // `--prune` is an option of other commands too.
+            || (has("gc") && has("prune"))
+            || names().any(|name| name == "prune"))
 }

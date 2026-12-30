@@ -1,7 +1,9 @@
 //! The guard: answers whether a shell command may run without the user being asked. The forms it knows, and the answer
 //! to each, are in `docs/guard-list.md`; the two change together.
 
+mod commits;
 mod forms;
+mod history;
 mod repository;
 
 use std::io::Read;
@@ -12,7 +14,8 @@ use serde_json::{Value, json};
 
 use crate::shell::{self, MOST_STEPS, PREFIXES, PRINTERS, UNKNOWN};
 use forms::{CLEAN, Call, Destroys, Form, Loses, Overwrite, dashed, hides_exclusion};
-use repository::{Repository, Work};
+use history::Step;
+use repository::{Failure, Git, Repository};
 
 /// More than any system takes as one command, so what is over it is asked about unread.
 const LARGEST_INPUT: u64 = 4 << 20;
@@ -26,7 +29,7 @@ const _: () = assert!(GIT_TIME.as_millis() < 2000);
 
 /// Subcommands that leave no work at risk that was not at risk before.
 /// `config` is one only when it reads: a setting may change what a later command does.
-const HARMLESS: [&str; 16] = [
+const HARMLESS: [&str; 19] = [
     "status",
     "log",
     "diff",
@@ -43,6 +46,9 @@ const HARMLESS: [&str; 16] = [
     "push",
     "commit",
     "tag",
+    "worktree",
+    "reflog",
+    "gc",
 ];
 
 /// Subcommands that may move `HEAD` and change tracked files, and never stage a file git does not track: where one stands
@@ -59,6 +65,9 @@ const MOVERS: [&str; 8] = [
 ];
 
 const IN_VARIABLE: &str = "part of the command is in a variable, a substitution or a pattern";
+
+/// The most characters a hook of Bonsai's prints, which is what Claude Code hands on of it.
+const LONGEST_OUTPUT: usize = 5_000;
 
 /// More words named `git` than this in one command are not tried one by one.
 const MOST_GITS: usize = 8;
@@ -98,68 +107,71 @@ fn output(decision: &str, reason: &str) -> String {
 }
 
 fn answer(command: &str, folder: Option<&str>, subagent: bool) -> Option<(&'static str, String)> {
-    let deadline = Instant::now() + GIT_TIME;
+    let git = Git::new(Instant::now() + GIT_TIME);
     let found = if command.len() > LONGEST_COMMAND {
         Err("is too long")
     } else {
         find(command, folder).ok_or("nests too deep, or takes too long to follow")
     };
-    let mut found = match found {
+    let (mut found, steps) = match found {
         Ok(found) => found,
         Err(why) => {
             let reason = format!("Bonsai's guard cannot read this command: it {why}. Split it.");
             return Some((if subagent { "deny" } else { "ask" }, reason));
         }
     };
-    found.retain(|listed| !listed.repository(folder, deadline).switches(listed));
+    found.retain(|listed| !listed.repository(folder, &git).switches(listed));
     if subagent {
-        let form = found.first()?.form.name;
+        let refused = found.iter().find(|listed| {
+            !listed.form.ordinary || !listed.reasons(&steps, folder, &git).is_empty()
+        });
+        let form = refused?.form.name;
         return Some((
             "deny",
             format!(
-                "Bonsai's guard refuses `{form}` from a subagent, because it can destroy uncommitted work and only the \
-                 user can agree to that. Do not get the same result another way. Report that it is needed, and leave \
-                 it to the main agent."
+                "Bonsai's guard refuses `{form}` from a subagent, because it can destroy work and only the user can \
+                 agree to that. Do not get the same result another way. Report that it is needed, and leave it to the \
+                 main agent."
             ),
         ));
     }
     let mut reasons: Vec<String> = Vec::new();
     for listed in &found {
-        let form = listed.form.name;
-        let work = listed
-            .unclear
-            .map_or_else(|| listed.repository(folder, deadline).at_risk(listed), Err);
-        let unsure = |work: &Work, why| {
-            let work = work.describe();
-            format!("Bonsai's guard cannot tell whether this would destroy {work}: {why}.")
-        };
-        let mut say = |reason| {
+        for reason in listed.reasons(&steps, folder, &git) {
             if !reasons.contains(&reason) {
                 reasons.push(reason);
             }
-        };
-        match work {
-            Err(why) => say(format!(
-                "Bonsai's guard cannot tell what `{form}` would destroy here: {why}."
-            )),
-            Ok((work, in_the_way)) => {
-                if !work.is_empty() {
-                    say(if listed.form.maybe {
-                        unsure(&work, IN_VARIABLE)
-                    } else {
-                        format!("`{form}` would destroy {}.", work.describe())
-                    });
-                }
-                if !in_the_way.is_empty() {
-                    say(unsure(
-                        &in_the_way,
-                        "an earlier part of the command fetches commits",
-                    ));
-                }
-            }
         }
     }
-    (!reasons.is_empty()).then(|| ("ask", reasons.join(" ")))
+    let reason = whole(&reasons)?;
+    Some(("ask", reason))
+}
+
+/// All the reasons, or as many as the output of a hook has room for and the number of the others.
+fn whole(reasons: &[String]) -> Option<String> {
+    (1..=reasons.len()).rev().find_map(|shown| {
+        let mut text = reasons[..shown].join(" ");
+        match reasons.len() - shown {
+            0 => {}
+            more => text += &format!(" There is no room for {more} more of what it would do."),
+        }
+        // One alone has room: each name in it is cut, and there are few.
+        (shown == 1 || output("ask", &text).chars().count() < LONGEST_OUTPUT).then_some(text)
+    })
+}
+
+/// Something that a form destroys.
+struct Loss {
+    /// What the command would do, in words that follow "would".
+    what: String,
+    /// Why the guard cannot tell whether it does.
+    unsure: Option<&'static str>,
+}
+
+impl Loss {
+    fn sure(what: String) -> Self {
+        Self { what, unsure: None }
+    }
 }
 
 /// A listed form that a command holds.
@@ -172,16 +184,74 @@ struct Listed {
     before: Before,
     /// The folders git is told to go to, one after the other, when the command says which repository it runs in.
     within: Option<Vec<String>>,
+    /// How many of the steps stand before it.
+    steps: usize,
+    chain: Option<usize>,
 }
 
 impl Listed {
     /// The repository it runs in, which it says where nothing makes it `unclear`.
-    fn repository<'a>(&'a self, folder: Option<&'a str>, deadline: Instant) -> Repository<'a> {
+    fn repository<'a>(&'a self, folder: Option<&'a str>, git: &'a Git) -> Repository<'a> {
         Repository {
+            git,
             folder,
             within: self.within.as_deref().unwrap_or_default(),
-            deadline,
         }
+    }
+
+    /// What the question says about it, which is nothing when it loses nothing.
+    fn reasons(&self, steps: &[Step], folder: Option<&str>, git: &Git) -> Vec<String> {
+        let form = self.form.name;
+        let maybe = self.form.maybe.then_some(IN_VARIABLE);
+        match self.losses(&self.repository(folder, git), &steps[..self.steps]) {
+            Err(why) => vec![format!(
+                "Bonsai's guard cannot tell what `{form}` would destroy here: {why}."
+            )],
+            Ok(losses) => losses
+                .into_iter()
+                .map(|Loss { what, unsure }| match unsure.or(maybe) {
+                    None => format!("`{form}` would {what}."),
+                    Some(why) => {
+                        format!("Bonsai's guard cannot tell whether this would {what}: {why}.")
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    fn losses(&self, repository: &Repository, steps: &[Step]) -> Result<Vec<Loss>, Failure> {
+        // It is asked about whatever it may do there.
+        if let Destroys::Always(what) = &self.form.destroys {
+            return Ok(vec![Loss::sure((*what).to_owned())]);
+        }
+        if let Some(why) = self.unclear {
+            return Err(why);
+        }
+        if !matches!(
+            self.form.destroys,
+            Destroys::Changes(_) | Destroys::Untracked { .. }
+        ) {
+            let changed = self.before.changed || !steps.is_empty();
+            let destroys = &self.form.destroys;
+            return history::losses(repository, steps, self.chain, destroys, changed);
+        }
+        let (work, in_the_way) = repository.at_risk(self)?;
+        let undone = |step: &Step| matches!(step.act, commits::Act::Resets { keeps: true, .. });
+        let undone = if steps.iter().any(undone) {
+            history::losses(repository, steps, self.chain, &self.form.destroys, false)?
+        } else {
+            Vec::new()
+        };
+        let fetches = "an earlier part of the command fetches commits";
+        let works = [(work, None), (in_the_way, Some(fetches))].into_iter();
+        Ok(works
+            .filter(|(work, _)| !work.is_empty())
+            .map(|(work, unsure)| Loss {
+                what: format!("destroy {}", work.describe()),
+                unsure,
+            })
+            .chain(undone)
+            .collect())
     }
 }
 
@@ -212,12 +282,14 @@ enum Fetched {
     Head,
 }
 
-/// Every listed form in a command, or nothing when the command is too hard to follow.
-fn find(command: &str, folder: Option<&str>) -> Option<Vec<Listed>> {
+/// Every listed form in a command and every step that stands before one, or nothing when the command is too hard to
+/// follow.
+fn find(command: &str, folder: Option<&str>) -> Option<(Vec<Listed>, Vec<Step>)> {
     let reading = shell::read(command)?;
     let start = reading.start.as_deref();
     let strayed = start.is_some_and(|start| !same_folder(folder.unwrap_or_default(), start));
     let mut found = Vec::new();
+    let mut acts: Vec<Step> = Vec::new();
     let mut before = Before::default();
     let mut configured = false;
     let mut unstashed = false;
@@ -243,7 +315,7 @@ fn find(command: &str, folder: Option<&str>) -> Option<Vec<Listed>> {
         if git.is_some_and(|at| at > 0) {
             let listed = |at: &usize| {
                 Call::new(&words[*at..])
-                    .is_some_and(|call| call.unknown || call.form(fed(*at), unforced).is_some())
+                    .is_some_and(|call| call.unknown || !call.forms(fed(*at), unforced).is_empty())
             };
             let tried: Vec<usize> = git
                 .into_iter()
@@ -254,14 +326,15 @@ fn find(command: &str, folder: Option<&str>) -> Option<Vec<Listed>> {
                 found.push(unnamed("it names git too often"));
             }
         }
-        let (at, call, form) = if let Some(at) = git {
+        let earlier = before;
+        let (at, call, forms) = if let Some(at) = git {
             let Some(call) = Call::new(&words[at..]) else {
                 if fed(at) {
                     found.push(unnamed("another program gives it its arguments"));
                 }
                 continue;
             };
-            let form = call.form(fed(at), unforced);
+            let forms = call.forms(fed(at), unforced);
             if call.unknown {
                 found.push(unnamed(
                     "its subcommand is in a variable, a substitution, a pattern or a setting, or after an option the guard does not \
@@ -269,7 +342,13 @@ fn find(command: &str, folder: Option<&str>) -> Option<Vec<Listed>> {
                 ));
                 continue;
             }
-            if form.is_none() {
+            let of_files = |form: &Form| {
+                matches!(
+                    form.destroys,
+                    Destroys::Changes(_) | Destroys::Untracked { .. }
+                )
+            };
+            if !forms.iter().any(of_files) {
                 unstashed |= call.subcommand == "stash"
                     && call.arguments.iter().any(|word| {
                         ["pop", "apply", "branch"].contains(word) || word.contains(UNKNOWN)
@@ -288,7 +367,7 @@ fn find(command: &str, folder: Option<&str>) -> Option<Vec<Listed>> {
                     before.ignored |= call.adds_ignored(at > 0, &words[at..]);
                 }
             }
-            (at, call, form)
+            (at, call, forms)
         } else {
             // A program that only the shell knows is git when what follows can hardly be anything else.
             let places = if PREFIXES.contains(&first.as_str()) {
@@ -304,15 +383,13 @@ fn find(command: &str, folder: Option<&str>) -> Option<Vec<Listed>> {
             }
             let hidden = unknown.find_map(|at| {
                 let call = Call::new(&words[at..])?;
-                call.hidden_form().map(|form| (at, call, Some(form)))
+                let forms = call.hidden_forms();
+                (!forms.is_empty()).then_some((at, call, forms))
             });
             let Some(hidden) = hidden else {
                 continue;
             };
             hidden
-        };
-        let Some(form) = form else {
-            continue;
         };
         let from_variable = words[at].unknown()
             || words[at..].iter().any(|word| {
@@ -325,40 +402,54 @@ fn find(command: &str, folder: Option<&str>) -> Option<Vec<Listed>> {
         let within = call.within.clone().filter(|_| !elsewhere);
         let within =
             within.map(|within| start.map(str::to_owned).into_iter().chain(within).collect());
-        // It may turn out to switch to a branch, and `git reset --merge` is careful and may move `HEAD` too.
-        let moves = matches!(&form.destroys, Destroys::Changes(to) if to.switches || to.undecided || to.careful);
-        let restages = call.subcommand == "restore"
-            && matches!(&form.destroys, Destroys::Changes(to) if to.loses == Loses::All);
-        let unclear = if command.nested {
-            Some("it is in a substitution, or in text that another shell runs")
-        } else if from_variable || (form.name == CLEAN && hides_exclusion(&words[at..])) {
-            Some(IN_VARIABLE)
-        } else if at > 0 {
-            Some("another program runs it")
-        } else if elsewhere || call.elsewhere {
-            Some("the command changes the folder or names another repository first")
-        } else if command.settings || call.settings || configured {
-            Some("it carries a setting or an option that may change what git does")
-        } else if call.takes_skipped() {
-            Some(
-                "it takes files that git was told to skip, and git does not list a change to those",
-            )
-        } else if unstashed {
-            Some("the command takes work out of the stash first")
-        } else {
-            None
-        };
-        found.push(Listed {
-            form,
-            unclear,
-            recurses: call.recurses(),
-            before,
-            within,
-        });
-        before.changed |= moves || restages;
-        before.moved |= moves;
+        let steps = acts.len();
+        for form in forms {
+            let of_files = matches!(
+                form.destroys,
+                Destroys::Changes(_) | Destroys::Untracked { .. }
+            );
+            // It may turn out to switch to a branch, and `git reset --merge` is careful and may move `HEAD` too.
+            let moves = matches!(&form.destroys, Destroys::Changes(to) if to.switches || to.undecided || to.careful);
+            let restages = call.subcommand == "restore"
+                && matches!(&form.destroys, Destroys::Changes(to) if to.loses == Loses::All);
+            let unclear = if command.nested {
+                Some("it is in a substitution, or in text that another shell runs")
+            } else if from_variable || (form.name == CLEAN && hides_exclusion(&words[at..])) {
+                Some(IN_VARIABLE)
+            } else if at > 0 {
+                Some("another program runs it")
+            } else if elsewhere || call.elsewhere {
+                Some("the command changes the folder or names another repository first")
+            } else if command.settings || call.settings || configured {
+                Some("it carries a setting or an option that may change what git does")
+            } else if of_files && call.takes_skipped() {
+                Some(
+                    "it takes files that git was told to skip, and git does not list a change to those",
+                )
+            } else if of_files && unstashed {
+                Some("the command takes work out of the stash first")
+            } else {
+                None
+            };
+            found.push(Listed {
+                form,
+                unclear,
+                recurses: call.recurses() || call.subcommand == "rm",
+                before: earlier,
+                within: within.clone(),
+                steps,
+                chain: command.chain,
+            });
+            before.changed |= moves || restages;
+            before.moved |= moves;
+        }
+        acts.extend(commits::acts(&call).into_iter().map(|act| Step {
+            act,
+            within: within.clone(),
+            chain: command.chain,
+        }));
     }
-    Some(found)
+    Some((found, acts))
 }
 
 /// Stands for a form that the guard cannot name.
@@ -375,11 +466,14 @@ fn unnamed(why: &'static str) -> Listed {
                 undecided: false,
             }),
             maybe: false,
+            ordinary: false,
         },
         unclear: Some(why),
         recurses: false,
         before: Before::default(),
         within: None,
+        steps: 0,
+        chain: None,
     }
 }
 
