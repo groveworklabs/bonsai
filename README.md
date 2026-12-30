@@ -2,7 +2,7 @@
 
 One coherent set of skills, hooks and tools for a coding agent, across the whole development lifecycle.
 
-> **Status:** pre-release. `v0.1.0`, the first phase, is done, and the repository holds only the foundation: a plugin that loads its standing rules and has a front door and the first of its conventions, and an engine whose guard knows a [first few destructive git commands](engine/guard-list.md). It does no development work yet.
+> **Status:** pre-release. `v0.1.0`, the first phase, is done, and the repository holds only the foundation: a plugin that loads its standing rules and has a front door and the first of its conventions, and an engine whose guard knows a [first few destructive git commands](docs/guard-list.md). It does no development work yet.
 
 Bonsai is a plugin for agentic development environments, Claude Code first. It is primarily inspired by [superpowers](https://github.com/obra/superpowers) for development process, [Impeccable](https://github.com/pbakaus/impeccable) for interface design, and [Ponytail](https://github.com/DietrichGebert/ponytail) for writing the least code that works. It is meant to be well-featured in its own right, not a copy of its influences.
 
@@ -74,6 +74,7 @@ Markdown skills in the Agent Skills format, a POSIX shell launcher, an engine wr
 
 - [Product specification](docs/PRODUCT.md)
 - [Roadmap to `v1.0.0`](docs/ROADMAP.md)
+- [Commands the guard knows](docs/guard-list.md)
 - [Stack decision](docs/adr/0001-markdown-skills-rust-engine-plugin.md)
 - [Agent guide](AGENTS.md)
 - [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)

@@ -94,9 +94,10 @@ impl Word {
         self.rewritten || self.text.contains(UNKNOWN)
     }
 
-    /// The word as an argument: only unknown text when it may be an option the reader cannot name.
+    /// The word as an argument: only unknown text when it may be an option the reader cannot name. What `--source` of
+    /// `git restore` is set to may be unknown, but not which option it is.
     pub fn argument(&self) -> &str {
-        let option = self.text.starts_with(['-', '{']);
+        let option = self.text.starts_with(['-', '{']) && !self.text.starts_with("--source=");
         if option && self.unknown() {
             "\0"
         } else {
@@ -117,6 +118,8 @@ pub struct Command {
 
 pub struct Reading {
     pub commands: Vec<Command>,
+    /// The folder that a `cd` at the start of the text goes to, for every command that is not `elsewhere`.
+    pub start: Option<String>,
     /// Why the reading may have missed a command that the text holds.
     pub doubt: Option<&'static str>,
 }
@@ -149,6 +152,7 @@ pub fn read(text: &str) -> Option<Reading> {
     }
     (!shell.lost).then_some(Reading {
         commands: shell.commands,
+        start: shell.start,
         doubt: shell.doubt,
     })
 }
@@ -164,6 +168,8 @@ struct Shell {
     values: String,
     /// A command changed the folder.
     moved: bool,
+    /// The folder that the first command went to, when it is sure that all the others run there.
+    start: Option<String>,
     /// The first command that may run more than once, or later than it stands.
     repeats: Option<usize>,
     /// Some of the text may have been read as data that is not.
@@ -314,6 +320,9 @@ impl<'a> Reader<'a> {
                     patterns |= words.iter().any(|word: &Word| word.text == "case");
                     self.shell.unsure |= closes && patterns;
                     let function = words.last().is_some_and(|word| !word.text.ends_with('='));
+                    if depth == 0 && next == '&' && open.is_empty() {
+                        self.start(&mut words);
+                    }
                     self.end(&mut words, depth, nested);
                     // A word right before a `(` is the name of a function, unless it opens an array.
                     if next == '(' && function {
@@ -387,6 +396,43 @@ impl<'a> Reader<'a> {
         let outside = (self.shell.moved, self.shell.repeats.take());
         read(self);
         self.shell.leave(outside);
+    }
+
+    /// Follows a `cd` that ends at this `&`, when it is the first command, takes one path that is written out and is
+    /// joined to the next by `&&`. Without the `cd`, nothing after it on its list runs. A path that starts in any other
+    /// way than these may be looked up in `CDPATH`. Nothing but comments may stand before it, because a `{` or an `if`
+    /// there may open a group that runs in a shell of its own.
+    fn start(&mut self, words: &mut Vec<Word>) {
+        let joined = self.peek() == Some('&');
+        let written = &self.chars[..self.at - 1];
+        let first = || {
+            let written: String = written.iter().collect();
+            let mut lines = written.lines().rev().map(str::trim_start);
+            // A redirection that fails keeps the `cd` from running.
+            lines
+                .next()
+                .is_some_and(|line| line.starts_with("cd") && !line.contains(['<', '>']))
+                && lines.all(|line| line.is_empty() || line.starts_with('#'))
+        };
+        let shell = &mut *self.shell;
+        if let [cd, path] = words.as_slice()
+            && cd.text == "cd"
+            && let Some(path) = literal(path)
+            && (path == ".."
+                || ["/", "./", "../"]
+                    .iter()
+                    .any(|start| path.starts_with(start)))
+            && joined
+            && shell.start.is_none()
+            && shell.commands.is_empty()
+            && first()
+        {
+            shell.start = Some(path.to_owned());
+            words.clear();
+        } else if !joined && !written.ends_with(&['&']) && !written.ends_with(&['|']) {
+            // What stands before a single `&` runs in a shell of its own, the `cd` included.
+            shell.moved |= shell.start.is_some();
+        }
     }
 
     /// Notes the array that a parenthesis opens when a word such as `NAME=` stands right before it.
@@ -1160,6 +1206,12 @@ fn names_form(text: &str) -> bool {
             name.trim_start_matches('-') == "hard" || (name.len() > 2 && "--hard".starts_with(name))
         })
     };
+    let merge = || names().any(|name| name.len() > 2 && "--merge".starts_with(name));
+    // `--discard-changes` holds an `i`.
     let forced = || names().any(|name| name.starts_with('-') && name.contains(['f', 'i']));
-    has("git") && (has("checkout") || (has("reset") && hard()) || (has("clean") && forced()))
+    has("git")
+        && (has("checkout")
+            || has("restore")
+            || (has("reset") && (hard() || merge()))
+            || ((has("clean") || has("switch")) && forced()))
 }
