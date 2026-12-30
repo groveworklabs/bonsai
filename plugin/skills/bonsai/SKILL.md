@@ -23,3 +23,4 @@ This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists 
 | :--- | :--- | :--- |
 | front-door | `bonsai` | Lists the skills, or loads the one you name. |
 | conventions | `conventions` | States how a Bonsai skill asks, stops, proves its work and writes documents. |
+| technique | `commit` | Makes commits in the project's own convention. |
