@@ -9,7 +9,7 @@ A verdict does not cover what stands under "Not tried".
 
 | # | Behaviour | Verdict | Condition, or what to know first | Not tried | Evidence |
 | :-- | :--- | :--- | :--- | :--- | :--- |
-| 1 | `/bonsai <skill>` loads the skill, and `/bonsai` lists the catalog | Held, in two halves | The install ran with a scripted model, and the real models ran with the plugin loaded from a folder | A real model in a session that finds the plugin by its install | [#73], [#95] |
+| 1 | `/bonsai <skill>` loads the skill, and `/bonsai` lists the catalog | Held | A marketplace can be added from a branch, so an install can be checked before it reaches `main` | How reliably a model follows the text: most cases were seen once | [#73], [#95], [#3] |
 | 2 | A hook runs the launcher by its plugin path, and it is still executable after an install | Held | The hooks need Claude Code 2.1.139 or later | Linux | [#74] |
 | 3 | The guard's `ask` and `deny` are honoured in each permission mode and in a subagent | Held, except where not tried | With nobody to answer, `ask` is a refusal | `deny` for a subagent in `auto` mode; `ask` on screen in `bypassPermissions` | [#77] |
 | 4 | A session-start hook with no matcher runs again after compaction | Held | By the documentation, the built-in `web-fetch` subagent never gets the standing rules | Automatic compaction | [#74] |
@@ -24,11 +24,11 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
 
 ## 1. The front door
 
-**Held, in two halves.** Claude Code 2.1.336 and 2.1.358. Evidence: [#73] and [#95].
+**Held.** Claude Code 2.1.336 and 2.1.358; the version of the owner's session was not recorded. Evidence: [#73], [#95] and [a comment on #3][#3].
 
-- **How it was run:** the plugin was installed from a branch on GitHub, and with a scripted model `/bonsai` and `/bonsai conventions …` resolved to the installed skills with their arguments. Then the plugin was loaded from a folder with real models, Claude Fable 5.2 and Sonnet 5.5, in headless sessions: `/bonsai` listed the skills, a named skill was loaded with its argument, and an unknown name gave the list. In the eval of [#80], `/bonsai` listed the skills in three runs of three with Haiku, also from a folder. After Bonsai first reached `main`, the README's commands installed the plugin from `main` with 2.1.358, and Haiku, given the folder that install had made, listed the skills.
+- **How it was run:** the plugin was installed from a branch on GitHub, and with a scripted model `/bonsai` and `/bonsai conventions …` resolved to the installed skills with their arguments. Then the plugin was loaded from a folder with real models, Claude Fable 5.2 and Sonnet 5.5, in headless sessions: `/bonsai` listed the skills, a named skill was loaded with its argument, and an unknown name gave the list. In the eval of [#80], `/bonsai` listed the skills in three runs of three with Haiku, also from a folder. After Bonsai first reached `main`, the README's commands installed the plugin from `main` with 2.1.358, and Haiku, given the folder that install had made, listed the skills. Once the engine was on `main` too, the owner installed Bonsai with the same commands and started an ordinary interactive session, which found the plugin by its install: `/bonsai` listed both skills, and the agent installed the engine when asked.
 - **What to know:** a marketplace can be added from a branch, as `groveworklabs/bonsai@<branch>`, so an install can be checked before it reaches `main`.
-- **Not tried:** a real model in a session that finds the plugin by its install and not by a folder it is given, and an interactive session. Most cases were seen once, which does not show how reliably a model follows the text.
+- **Not tried:** a named skill or an unknown name in an ordinary installed session. Most cases were seen once, which does not show how reliably a model follows the text.
 
 ## 2. The launcher in a hook
 
@@ -49,7 +49,7 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
 - **What to know:**
   - A subagent is recognised by `agent_id` in the hook's input. `agent_type` is no sign of one, because a main session started with `--agent` has it too.
   - The hook's working folder follows a `cd` from an earlier shell call, by [a comment on #12](https://github.com/groveworklabs/bonsai/issues/12#issuecomment-8173495535).
-- **Not tried:** `deny` for a subagent in `auto`, which would not start against a scripted model; `auto` with its own classifier deciding, because an allow rule was in place; `ask` on screen in `bypassPermissions` and `dontAsk`. The guard has changed since, in the review of #77 and in [#79]. On Claude Code 2.1.358 the review of the whole epic ran part of this again ([#88]), with the guard as it was at `1820f7e`: `ask` on screen in `auto`, and `ask` and a subagent's `deny` in headless sessions with Bash allowed and in `bypassPermissions`. The work was kept every time. Section 5 says how the published engine did with a real model.
+- **Not tried:** `deny` for a subagent in `auto`, which would not start against a scripted model; `auto` with its own classifier deciding, because an allow rule was in place; `ask` on screen in `bypassPermissions` and `dontAsk`. The guard has changed since, in the review of #77 and in [#79]. On Claude Code 2.1.358 the review of the whole epic ran part of this again ([#88]), with the guard as it was at `1820f7e`: `ask` on screen in `auto`, and `ask` and a subagent's `deny` in headless sessions with Bash allowed and in `bypassPermissions`. The work was kept every time. Section 5 says how the published engine did with a real model. In the owner's session of section 1 it asked on screen before `git reset --hard`, and the change was kept; the permission mode was not recorded.
 
 ## 4. After compaction
 
@@ -138,6 +138,7 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
   - The documentation promises a saved picture for Chrome only, where Claude's extension has to be installed and signed in first.
 - **Not tried:** another window size, another pixel density, Linux, and a Chromium browser other than Chrome.
 
+[#3]: https://github.com/groveworklabs/bonsai/issues/3#issuecomment-8212588750
 [#49]: https://github.com/groveworklabs/bonsai/issues/49
 [#50]: https://github.com/groveworklabs/bonsai/issues/50
 [#52]: https://github.com/groveworklabs/bonsai/issues/52

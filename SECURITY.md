@@ -12,6 +12,8 @@ During pre-`v1.0.0` development, security fixes for `Bonsai` reach `main` throug
 
 Instead, please report them privately using **GitHub Private Vulnerability Reporting** (under the repository's **Security** tab -> **Report a vulnerability**) or by contacting the maintainer directly.
 
+For the guard, its published list decides. A command that the list covers and that still destroys work unasked is a vulnerability, so report it privately. A destructive command that the list does not cover is a known limit, so open an issue that names it.
+
 Please include:
 - A clear description of the vulnerability and affected component(s).
 - Steps to reproduce or a minimal proof-of-concept.
