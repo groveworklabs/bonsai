@@ -51,7 +51,8 @@ check() {
   rm -rf "$far"
   mkdir -p "$far"
   cp "$1/launcher" "$1/standing-rules.md" "$1/engine-pin" "$far/"
-  # Every command that a hook runs is measured here, but for one: the guard's answer is the engine's, and so is its limit.
+  # Every command that a hook runs is measured here, but for one: the engine keeps the guard's answer under the same limit,
+  # and its own test holds that.
   measured='session-start|subagent-start'
   run=$(tr -d ' \n' <"$1/hooks/hooks.json" | grep -o '"command":"[^"]*"\(,"args":\[[^]]*]\)*')
   [ -n "$run" ] || echo "hooks.json: no command can be read from it"
