@@ -23,6 +23,9 @@ This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists 
 | :--- | :--- | :--- |
 | front-door | `bonsai` | Lists the skills, or loads the one you name. |
 | conventions | `conventions` | States how a Bonsai skill asks, stops, proves its work and writes documents. |
+| technique | `test-first` | Writes the failing test before the code. |
+| technique | `prove` | Checks each claim with a command before it is made. |
+| technique | `diagnose` | Finds the root cause of a failure before anything is fixed. |
 | technique | `prune` | Cuts changed code down to the least that works. |
 | technique | `commit` | Makes commits in the project's own convention. |
 | technique | `prototype` | Settles one question with a throwaway, and records the answer. |

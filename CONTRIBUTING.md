@@ -258,9 +258,20 @@ A pull request that changes how a skill behaves reports the result of `make eval
 
 `make eval` builds the engine and runs every case under `evals/` with `claude plugin eval`, three times with the plugin and three times without it. It fails when a case scores below 1.00 with the plugin. A case that passes without the plugin proves nothing, so `W/OUT` must be below 1.00 as well. The report stays on your machine, and the next run replaces it.
 
-With the one case there is, `make eval` costs about $0.01 at list price and takes a few seconds once the engine is built. The table gives the cost of each case.
+Every case adds to what `make eval` costs and to the time it takes. The table gives the cost of each case and of the whole run, at list price. While you work on a skill, run only its case: after one `make eval`, copy your change into `target/eval` and add `--case <name>` to the last command of the target. That leaves its report in `target/eval`, and the next `make eval` replaces it.
+
+The command passes three things on to the runner:
+
+- **`--scaffold`** runs the script that makes a case's project, which the case's `case.yaml` names. It runs as you and outside the sandbox. So read the scripts of a branch that is not yours before you run its evals. A scaffold script makes throwaway files in the folder it starts in and nothing else, uses a made-up name and address for git, and never copies anything of yours. It sources `evals/sandbox-git.sh`, which stops it when it is started by hand in a folder that is not empty.
+- **`--allow-tools Bash Write Edit`** lets the agent run commands and change files. Its commands run in Claude Code's sandbox: they write only to the folder of that run, cannot read your home folder and have no network. On Linux the sandbox needs `bubblewrap` and `socat`. Without them the runner refuses every run of every case. macOS needs nothing more.
+- **`-j 4`** runs four sessions at a time. They share the rate limit of your account.
+
+What else a case has to take into account:
 
 - `evals/` is outside `plugin/`, so no case is in the plugin a user installs. Each case names the plugin with `plugins: ["../../plugin"]`.
 - The runner gives a session few of the shell's variables, and `BONSAI_ENGINE` is not one of them. `make eval` therefore runs a copy of the plugin, in `target/eval`, with the engine beside the launcher. The `engine-present` grader fails when the session-start hook fails or says that the engine is not installed.
+- On a Mac, `git` does not run in the sandbox by itself. A scaffold script sources `evals/sandbox-git.sh`, which puts one that runs into the temporary home of that run. `git worktree add` still fails in a repository at the top of the workspace, because the sandbox keeps `.git/worktrees` there read-only. A case that needs a worktree makes its repository in a subfolder.
+- The runner turns git's hooks off. A grader can read a file under `.git`.
+- A case runs on Haiku, unless Haiku is too weak to judge the skill by. It grades what happened, such as the order of the commands and the content of the files, before what the reply says.
 - The runner answers no permission prompt, so an eval cannot show the guard's question reaching a user. The guard's answers are held by its own tests.
 - A new skill is added to the graders of `lists-the-skills`, which fails until it is. So is a change to the last line of `plugin/standing-rules.md`, which `engine-present` looks for.

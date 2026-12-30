@@ -16,6 +16,8 @@ Least does not mean unfinished. Change every caller, test and document that your
 
 Ask first when the request can mean two things that lead to different work. Ask first, too, when a step would lose or publish something that the user has not told you to lose or publish.
 
+Before you first run a program, a script or a test, read what that run writes, deletes and sends, never in the command that runs it, and look whether that is there already: git does not list an ignored file. If the run would change the user's data or reach other people, and the user did not ask for exactly that, run it inside a copy in a temporary folder, with a stand-in for what it sends. That holds for tests, which may empty a real database, and for a run that only looks for a fault.
+
 A subagent cannot ask the user. It stops at that point, leaves things as they are, and ends its work with the question and what it has found. Whoever started it takes the question to the user, and takes the step itself once the user has answered.
 
 ## Use the skills
