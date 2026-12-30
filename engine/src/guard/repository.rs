@@ -62,15 +62,15 @@ impl Work {
     }
 }
 
-/// The first few names, and how many there are beside them.
+/// The first few names, in quotes, and how many there are beside them.
 pub(super) fn named<'a>(names: impl IntoIterator<Item = &'a String>) -> String {
-    let mut names = names.into_iter();
-    let shown: Vec<String> = names
-        .by_ref()
-        .take(NAMES_SHOWN)
-        .map(|name| quoted(name))
-        .collect();
-    let more = match names.count() {
+    first_few(names.into_iter().map(|name| quoted(name)))
+}
+
+/// The first few of these texts, and how many there are beside them.
+pub(super) fn first_few(mut texts: impl Iterator<Item = String>) -> String {
+    let shown: Vec<String> = texts.by_ref().take(NAMES_SHOWN).collect();
+    let more = match texts.count() {
         0 => String::new(),
         more => format!(" and {more} more"),
     };
@@ -612,6 +612,20 @@ impl Repository<'_> {
         Ok(listing.split_terminator('\0').map(str::to_owned).collect())
     }
 
+    /// Whether git finds no repository and none is here that it only cannot read.
+    pub(super) fn is_missing(&self) -> bool {
+        self.place() == Err(FAILED) && !in_the_way(&self.path().join(".git"))
+    }
+
+    /// Fails when the time for the whole command is up.
+    pub(super) fn in_time(&self) -> Result<(), Failure> {
+        if Instant::now() < self.git.deadline {
+            Ok(())
+        } else {
+            Err("the command takes too long to follow")
+        }
+    }
+
     /// Git's own folder for the work tree it is in.
     pub(super) fn place(&self) -> Result<String, Failure> {
         self.git(&["rev-parse", "--absolute-git-dir"])
@@ -651,11 +665,27 @@ impl Repository<'_> {
 
     /// The commits that these reach and the ones to keep do not, each by its short name and its subject.
     pub(super) fn commits(&self, from: &[&str], keep: &[String]) -> Result<Vec<String>, Failure> {
-        let mut arguments = vec!["rev-list", "--oneline", "--encoding=UTF-8"];
+        let commits = self.commits_of(from, keep)?;
+        Ok(commits.into_iter().map(|(_, commit)| commit).collect())
+    }
+
+    /// The same, each behind the one of these from which git came to it.
+    pub(super) fn commits_of(
+        &self,
+        from: &[&str],
+        keep: &[String],
+    ) -> Result<Vec<(String, String)>, Failure> {
+        // To check a signature, git would run a program.
+        let mut arguments = vec!["log", "--no-show-signature", "--encoding=UTF-8"];
+        arguments.push("--format=%S %h %s");
         arguments.extend(from);
         arguments.push("--not");
         arguments.extend(keep.iter().map(String::as_str));
-        Ok(self.git(&arguments)?.lines().map(str::to_owned).collect())
+        let listing = self.git(&arguments)?;
+        let commits = listing.lines().filter_map(|line| line.split_once(' '));
+        Ok(commits
+            .map(|(from, commit)| (from.to_owned(), commit.to_owned()))
+            .collect())
     }
 
     /// Every setting with its value, the one that counts last.

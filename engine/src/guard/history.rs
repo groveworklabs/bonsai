@@ -4,9 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::commits::{Act, full};
+use super::commits::{Act, EVERY, full};
 use super::forms::{Destroys, Push, Rebase, hides_word};
-use super::repository::{FAILED, Failure, Repository, instead, named, quoted};
+use super::repository::{FAILED, Failure, Repository, first_few, instead, named, quoted};
 use super::{IN_VARIABLE, Loss};
 use crate::shell::UNKNOWN;
 
@@ -42,6 +42,9 @@ pub(super) fn losses(
     destroys: &Destroys,
     changed: bool,
 ) -> Result<Vec<Loss>, Failure> {
+    if is_new(repository, steps, destroys) {
+        return Ok(Vec::new());
+    }
     let mut ways = vec![vec![true; steps.len()]];
     let mut last = steps.len();
     while last > 0 {
@@ -68,6 +71,7 @@ pub(super) fn losses(
         last = first;
     }
     for (number, way) in ways.iter().enumerate() {
+        repository.in_time()?;
         let mut losses = History::new(repository, steps, way)?.losses(destroys, changed)?;
         if losses.is_empty() {
             continue;
@@ -78,6 +82,26 @@ pub(super) fn losses(
         return Ok(losses);
     }
     Ok(Vec::new())
+}
+
+/// Whether the command makes the repository itself, and only puts commits on its one branch before the form. When that
+/// fails there is no repository, so it does not matter what joins the parts.
+fn is_new(repository: &Repository, steps: &[Step], destroys: &Destroys) -> bool {
+    let whole = match destroys {
+        // An older commit would leave some behind.
+        Destroys::Commits { to, .. } => to
+            .as_deref()
+            .is_none_or(|to| !hides_word(to) && !to.contains(['~', '^', ':', '{'])),
+        Destroys::Amended => true,
+        _ => false,
+    };
+    let mut steps = steps.iter().rev();
+    let here = |step: &Step| step.within.as_deref() == Some(repository.within);
+    whole
+        && steps
+            .find(|step| !matches!(step.act, Act::Commits { .. }))
+            .is_some_and(|step| here(step) && matches!(step.act, Act::Starts))
+        && repository.is_missing()
 }
 
 /// Where a branch or `HEAD` stands.
@@ -125,6 +149,7 @@ enum Head {
 /// A branch of a remote that a push takes something from.
 struct Target {
     name: String,
+    remote: String,
     /// What this clone calls it.
     seen: String,
     /// What is pushed there, unless it is deleted.
@@ -144,7 +169,7 @@ struct History<'a> {
     /// What a step gave a remote.
     given: Vec<Tip>,
     /// Where the branch stood before a reset that made the commits it left changes again.
-    undone: Vec<Tip>,
+    undone: Vec<(String, Tip)>,
     /// The branches that were fetched, or all when there are none.
     fetched: Option<Vec<String>>,
     /// Branches of remotes may be gone.
@@ -154,7 +179,14 @@ struct History<'a> {
     /// Branches may be gone that the guard cannot name.
     unnamed: bool,
     pushed: bool,
+    /// There may be a new stash above the others, or one of them may be gone.
     stashed: bool,
+    /// What the steps leave of the stashes, by the numbers they had before, once the guard has looked.
+    stashes: Option<Vec<usize>>,
+    /// The places on that list of those whose changes are in the folder again.
+    applied: BTreeSet<usize>,
+    /// What a step made a branch from, which it follows when that is a branch of a remote.
+    starts: BTreeMap<String, String>,
     /// A branch may follow another one than before.
     refollowed: bool,
     /// A worktree is in another folder.
@@ -186,6 +218,9 @@ impl<'a> History<'a> {
             unnamed: false,
             pushed: false,
             stashed: false,
+            stashes: None,
+            applied: BTreeSet::new(),
+            starts: BTreeMap::new(),
             refollowed: false,
             moved: false,
             strayed: false,
@@ -206,7 +241,7 @@ impl<'a> History<'a> {
             Destroys::Amended => self.amended(),
             Destroys::Rebased(rebase) => self.rebased(rebase),
             Destroys::Pushed(push) => self.dropped(push),
-            Destroys::Stashes(which) => self.stashes(which.as_deref()),
+            Destroys::Stashes(which) => self.dropped_stashes(which.as_deref()),
             Destroys::Worktree { path, forced } => self.worktree(path, *forced, changed),
             Destroys::Changes(_) | Destroys::Untracked { .. } => {
                 let place = self.place.clone();
@@ -222,13 +257,26 @@ impl<'a> History<'a> {
     }
 
     fn follow(&mut self, number: usize, step: &Step, works: bool) -> Result<(), Failure> {
-        self.stashed |= matches!(step.act, Act::Stashes);
         self.pushed |= matches!(step.act, Act::Pushes(_));
+        let reorders = match &step.act {
+            Act::Stashes => true,
+            Act::Unstashes { which, .. } => {
+                step.within.is_none()
+                    || which
+                        .as_deref()
+                        .is_some_and(|which| stash_number(which).is_none())
+            }
+            _ => false,
+        };
+        if reorders {
+            self.stashed = true;
+            self.applied.clear();
+        }
         if !works {
             return Ok(());
         }
         let Some(within) = &step.within else {
-            self.strayed |= !matches!(step.act, Act::Stashes | Act::Fetches(_));
+            self.strayed |= !matches!(step.act, Act::Fetches(_));
             return Ok(());
         };
         let there = &Repository {
@@ -306,17 +354,18 @@ impl<'a> History<'a> {
                 };
                 let left = self.stands(there, &place)?;
                 if *keeps && place == self.place {
-                    self.undone.push(left);
+                    self.undone.push((String::new(), left));
                 }
                 self.put(&place, to);
             }
             Act::Points { name, to, switches } => {
-                let Some(to) = self.resolve(there, &place, to)? else {
+                let Some(tip) = self.resolve(there, &place, to)? else {
                     return Ok(());
                 };
                 let hidden = hides_word(name);
                 if !hidden {
-                    self.refs.insert(name.clone(), Some(to));
+                    self.refs.insert(name.clone(), Some(tip));
+                    self.starts.insert(name.clone(), to.clone());
                 }
                 if *switches {
                     let on = if hidden {
@@ -366,11 +415,17 @@ impl<'a> History<'a> {
             Act::Forgets { tags: false } => self.pruned = true,
             Act::Pushes(names) => {
                 for name in names {
-                    let given = self.resolve(there, &place, name)?;
-                    self.given.extend(given);
+                    if name == EVERY {
+                        let branches = self.branches()?;
+                        self.given.extend(branches.into_values());
+                    } else if name != "HEAD" || !self.pushes_others()? {
+                        let given = self.resolve(there, &place, name)?;
+                        self.given.extend(given);
+                    }
                 }
             }
-            Act::Stashes => {}
+            Act::Unstashes { which, drops } => self.unstash(which.as_deref(), *drops)?,
+            Act::Starts | Act::Stashes => {}
             Act::Follows => self.refollowed = true,
             Act::Moves => self.moved = true,
             Act::Strays => self.switch(place, Head::Unknown),
@@ -388,6 +443,9 @@ impl<'a> History<'a> {
             return Ok(());
         }
         self.refs.insert(to.clone(), tip);
+        let start = self.starts.get(&from).cloned();
+        let start = start.unwrap_or_else(|| format!("{}@{{upstream}}", short(&from)));
+        self.starts.insert(to.clone(), start);
         if !copies {
             for head in self.heads.values_mut() {
                 if matches!(head, Head::On(name) if *name == from) {
@@ -397,6 +455,64 @@ impl<'a> History<'a> {
             self.refs.insert(from, None);
         }
         Ok(())
+    }
+
+    /// Takes a stash off the list, or notes that its changes are in the folder too.
+    fn unstash(&mut self, which: Option<&str>, drops: bool) -> Result<(), Failure> {
+        let stashed = self.stashed;
+        let stashes = self.stashes()?;
+        let Some(which) = which else {
+            stashes.clear();
+            return Ok(());
+        };
+        let Some(number) = stash_number(which) else {
+            // It has been noted that the guard cannot tell which.
+            return Ok(());
+        };
+        if !drops {
+            self.applied.insert(number);
+            return Ok(());
+        }
+        if number < stashes.len() && !stashed {
+            stashes.remove(number);
+        }
+        let applied = self.applied.iter().filter(|at| **at != number);
+        self.applied = applied.map(|at| at - usize::from(*at > number)).collect();
+        Ok(())
+    }
+
+    fn stashes(&mut self) -> Result<&mut Vec<usize>, Failure> {
+        if self.stashes.is_none() {
+            let all = self.repository.stashes()?.len();
+            self.stashes = Some((0..all).collect());
+        }
+        Ok(self.stashes.get_or_insert_default())
+    }
+
+    /// Whether a setting makes a push with no branch named push others than the one `HEAD` is on.
+    fn pushes_others(&self) -> Result<bool, Failure> {
+        let settings = self.repository.settings()?;
+        Ok(settings.iter().any(|(name, value)| {
+            let pushes = name.starts_with("remote.") && name.ends_with(".push");
+            pushes || (name == "push.default" && value == "matching")
+        }))
+    }
+
+    /// Every branch, and where the steps put it. One that they delete stays.
+    fn branches(&self) -> Result<BTreeMap<String, Tip>, Failure> {
+        let format = "--format=%(objectname) %(refname)";
+        let listing = self
+            .repository
+            .git(&["for-each-ref", format, "refs/heads"])?;
+        let listing = listing.lines().filter_map(|line| line.split_once(' '));
+        let mut branches: BTreeMap<_, _> = listing
+            .map(|(commit, name)| (name.to_owned(), Tip::at(commit.to_owned())))
+            .collect();
+        for (name, tip) in &self.refs {
+            let tip = tip.clone().filter(|_| name.starts_with("refs/heads/"));
+            branches.extend(tip.map(|tip| (name.clone(), tip)));
+        }
+        Ok(branches)
     }
 
     fn switch(&mut self, place: String, head: Head) {
@@ -641,9 +757,9 @@ impl<'a> History<'a> {
         if branches.is_empty() {
             match self.head(repository, &place)? {
                 Head::Unknown => return Err(STRAYED),
-                Head::Detached(tip) => tips.push(tip),
+                Head::Detached(tip) => tips.push((String::new(), tip)),
                 Head::On(name) => {
-                    tips.extend(self.tip(&name)?);
+                    tips.extend(self.tip(&name)?.map(|tip| (quoted(short(&name)), tip)));
                     gone.push(name);
                 }
             }
@@ -651,19 +767,16 @@ impl<'a> History<'a> {
         for name in branches {
             match self.branch(repository, &place, name)? {
                 Some(name) => {
-                    tips.extend(self.tip(&name)?);
+                    tips.extend(self.tip(&name)?.map(|tip| (quoted(short(&name)), tip)));
                     gone.push(name);
                 }
                 // It may be any but the one that git is on.
                 None => {
-                    let format = "--format=%(objectname) %(refname)";
-                    let listing = repository.git(&["for-each-ref", format, "refs/heads"])?;
                     let on = self.head(repository, &place)?;
-                    for (commit, name) in listing.lines().filter_map(|line| line.split_once(' ')) {
-                        if !matches!(&on, Head::On(on) if on == name) {
-                            let tip = Some(Tip::at(commit.to_owned()));
-                            tips.extend(self.refs.get(name).cloned().unwrap_or(tip));
-                            gone.push(name.to_owned());
+                    for (name, tip) in self.branches()? {
+                        if !matches!(&on, Head::On(on) if *on == name) {
+                            tips.push((String::new(), tip));
+                            gone.push(name);
                         }
                     }
                 }
@@ -677,13 +790,19 @@ impl<'a> History<'a> {
         Ok(losses)
     }
 
-    /// The commits of these tips that nothing else holds when these branches are gone from there.
-    fn lost(&self, tips: &[Tip], gone: &[String], to: Option<&Tip>) -> Result<Vec<Loss>, Failure> {
+    /// The commits of these tips that nothing else holds when these branches are gone from there. The text beside a tip
+    /// says what stands there, for the question.
+    fn lost(
+        &self,
+        tips: &[(String, Tip)],
+        gone: &[String],
+        to: Option<&Tip>,
+    ) -> Result<Vec<Loss>, Failure> {
         let others = self.refs.iter().filter(|(name, _)| !gone.contains(name));
         let others = others.filter_map(|(_, tip)| tip.as_ref()).chain(to);
         let kept: Vec<&Tip> = others.chain(&self.given).collect();
         let mut losses = Vec::new();
-        let fresh = tips.iter().flat_map(|tip| &tip.fresh);
+        let fresh = tips.iter().flat_map(|(_, tip)| &tip.fresh);
         if fresh
             .clone()
             .any(|step| !kept.iter().any(|tip| tip.fresh.contains(step)))
@@ -692,12 +811,12 @@ impl<'a> History<'a> {
                 "lose a commit that an earlier part of the command makes".to_owned(),
             ));
         }
-        if tips.iter().any(|tip| tip.commit.is_none()) {
+        if tips.iter().any(|(_, tip)| tip.commit.is_none()) {
             return Err(MOVED);
         }
         let known: Vec<_> = tips
             .iter()
-            .flat_map(Tip::known)
+            .flat_map(|(_, tip)| tip.known())
             .map(String::as_str)
             .collect();
         if known.is_empty() {
@@ -734,37 +853,95 @@ impl<'a> History<'a> {
             keep.push("--remotes".to_owned());
         }
 
-        let mut commits = self.repository.commits(&known, &keep)?;
+        let mut commits = self.repository.commits_of(&known, &keep)?;
         // What is fetched may hold them.
         let mut unsure = self.fetched.as_ref().map(|_| FETCHES);
         if !commits.is_empty() && !doubtful.is_empty() {
             keep.extend(doubtful);
-            let surely = self.repository.commits(&known, &keep)?;
+            let surely = self.repository.commits_of(&known, &keep)?;
             if surely.is_empty() {
                 unsure = Some(EARLIER);
             } else {
                 commits = surely;
             }
         }
-        if !commits.is_empty() {
-            losses.push(Loss {
+        let mut owners: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+        for (owner, tip) in tips.iter().filter(|(owner, _)| !owner.is_empty()) {
+            for commit in tip.known() {
+                owners.entry(commit).or_default().insert(owner.as_str());
+            }
+        }
+        let mut each: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for (tip, commit) in commits {
+            let owners = owners.get(&tip).cloned().unwrap_or_default();
+            each.entry(owners).or_default().push(commit);
+        }
+        losses.extend(each.into_iter().map(|(owners, commits)| {
+            let owners = first_few(owners.into_iter().map(str::to_owned));
+            let of = if owners.is_empty() { "" } else { " of " };
+            Loss {
                 what: format!(
-                    "lose {} that no other branch, branch of a remote or tag has: {}",
+                    "lose {}{of}{owners} that no other branch, branch of a remote or tag has: {}",
                     count(&commits),
                     named(&commits)
                 ),
                 unsure,
-            });
-        }
+            }
+        }));
         Ok(losses)
     }
 
-    /// The last commit, when a remote has it already.
+    /// The branches of remotes that a branch stands for: the one it follows, and any of the same name. Rewriting a commit
+    /// that one of them has parts the two.
+    fn counterparts(&self, name: &str) -> Result<Vec<String>, Failure> {
+        let repository = self.repository;
+        let start = self.starts.get(name);
+        if self.refollowed || hides_word(name) || start.is_some_and(|start| hides_word(start)) {
+            // It may stand for any.
+            let any = repository.git(&["for-each-ref", "--count=1", "refs/remotes"])?;
+            return Ok(Vec::from_iter(
+                (!any.is_empty()).then(|| "--remotes".to_owned()),
+            ));
+        }
+        let same = format!("refs/remotes/*/{}", short(name));
+        let listing = [
+            "for-each-ref",
+            "--format=%(refname) %(upstream)",
+            name,
+            &same,
+        ];
+        let listing = repository.git(&listing)?;
+        let mut others: Vec<String> = listing
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(branch, follows)| if branch == name { follows } else { branch })
+            .map(str::to_owned)
+            .collect();
+        if let Some(start) = start {
+            let start = repository.git(&["rev-parse", "--symbolic-full-name", start]);
+            others.push(start.unwrap_or_default().trim_end().to_owned());
+        }
+        let mut seen = Vec::new();
+        for other in others {
+            // It may follow a local branch, or one that is gone.
+            if other.starts_with("refs/remotes/") && repository.commit(&other)?.is_some() {
+                seen.push(other);
+            }
+        }
+        Ok(seen)
+    }
+
+    /// The last commit, when a branch of a remote that stands for this one has it already.
     fn amended(&mut self) -> Result<Vec<Loss>, Failure> {
         let place = self.place.clone();
+        let theirs = match self.head(self.repository, &place)? {
+            Head::On(name) => self.counterparts(&name)?,
+            Head::Detached(_) => return Ok(Vec::new()),
+            Head::Unknown => self.counterparts(&UNKNOWN.to_string())?,
+        };
         let tip = self.stands(self.repository, &place)?;
         // The commit was made a moment ago.
-        if (tip.made && !self.pushed) || !self.has_remotes()? {
+        if (tip.made || theirs.is_empty()) && !self.pushed {
             return Ok(Vec::new());
         }
         let commit = tip.commit.as_ref().ok_or(MOVED)?;
@@ -773,7 +950,7 @@ impl<'a> History<'a> {
         } else {
             (!tip.is_exact()).then_some(MOVED)
         };
-        let on_remotes = self.on_remotes(&["--max-count=1", commit], &[])?;
+        let on_remotes = self.on_remotes(&["--max-count=1", commit], &[], &theirs)?;
         // After a merge or a pull it may be at any commit.
         if on_remotes.is_empty() && unsure.is_none() {
             return Ok(Vec::new());
@@ -791,17 +968,32 @@ impl<'a> History<'a> {
 
     /// The commits that a rebase leaves behind, and those that it replaces and that a remote already has.
     fn rebased(&mut self, rebase: &Rebase) -> Result<Vec<Loss>, Failure> {
-        if !self.has_remotes()? && rebase.onto.is_none() {
+        let (repository, place) = (self.repository, self.place.clone());
+        // Without a branch it leaves what a remote has alone.
+        let (branch, tip) = match (&rebase.branch, self.head(repository, &place)?) {
+            (Some(name), _) => {
+                let own = if hides_word(name) {
+                    None
+                } else {
+                    self.tip(&full(name))?
+                };
+                let tip = own.map_or_else(
+                    || self.resolve(repository, &place, name),
+                    |tip| Ok(Some(tip)),
+                )?;
+                (Some(full(name)), tip.ok_or(MISSING)?)
+            }
+            (None, Head::On(name)) => (Some(name), self.stands(repository, &place)?),
+            (None, Head::Detached(tip)) => (None, tip),
+            (None, Head::Unknown) => (Some(UNKNOWN.to_string()), Tip::default()),
+        };
+        let theirs = match &branch {
+            Some(name) => self.counterparts(name)?,
+            None => Vec::new(),
+        };
+        if theirs.is_empty() && !self.pushed && rebase.onto.is_none() {
             return Ok(Vec::new());
         }
-        let (repository, place) = (self.repository, self.place.clone());
-        let tip = if let Some(name) = &rebase.branch {
-            let tip = self.tip(&full(name))?;
-            let tip = tip.or(self.resolve(repository, &place, name)?);
-            tip.ok_or(MISSING)?
-        } else {
-            self.stands(repository, &place)?
-        };
         let upstream = self.upstream(repository, &place, rebase)?;
         if upstream.is_none() && !rebase.root {
             // With no branch to follow, git stops.
@@ -823,13 +1015,11 @@ impl<'a> History<'a> {
         if let (Some(onto), Some(upstream)) = (&rebase.onto, &upstream) {
             upstream.commit.as_ref().ok_or(why(&rebase.upstream))?;
             let to = self.resolve(repository, &place, onto)?.ok_or(MISSING)?;
-            let branch = match (&rebase.branch, self.head(repository, &place)?) {
-                (Some(name), _) => vec![full(name)],
-                (None, Head::On(name)) => vec![name],
-                _ => Vec::new(),
-            };
+            let owner = branch.as_ref().filter(|name| !hides_word(name));
+            let owner = owner.map(|name| quoted(short(name))).unwrap_or_default();
             // It takes those after its upstream, so the branch no longer has the ones before.
-            losses = self.lost(std::slice::from_ref(upstream), &branch, Some(&to))?;
+            let left = [(owner, upstream.clone())];
+            losses = self.lost(&left, branch.as_slice(), Some(&to))?;
             for loss in &mut losses {
                 loss.unsure = loss
                     .unsure
@@ -846,7 +1036,7 @@ impl<'a> History<'a> {
         if stays == Some(true) {
             return Ok(losses);
         }
-        let mut on_remotes = self.on_remotes(&[commit], &from)?;
+        let mut on_remotes = self.on_remotes(&[commit], &from, &theirs)?;
         let mut unsure = stays.map(|_| FETCHES);
         if on_remotes.is_empty() && self.pushed {
             on_remotes = repository.commits(&[commit], &from)?;
@@ -893,19 +1083,18 @@ impl<'a> History<'a> {
         Ok((rebase.stays && behind.is_empty() && linear).then_some(upstream.is_exact()))
     }
 
-    /// The commits that these reach and that a branch of a remote has.
-    fn on_remotes(&self, from: &[&str], keep: &[String]) -> Result<Vec<String>, Failure> {
+    /// The commits that these reach and that one of these branches of remotes has.
+    fn on_remotes(
+        &self,
+        from: &[&str],
+        keep: &[String],
+        theirs: &[String],
+    ) -> Result<Vec<String>, Failure> {
         let mut all = self.repository.commits(from, keep)?;
-        let keep = [keep, &["--remotes".to_owned()]].concat();
-        let unpushed = self.repository.commits(from, &keep)?;
+        let unpushed = self.repository.commits(from, &[keep, theirs].concat())?;
         let unpushed: BTreeSet<_> = unpushed.iter().collect();
         all.retain(|commit| !unpushed.contains(commit));
         Ok(all)
-    }
-
-    fn has_remotes(&self) -> Result<bool, Failure> {
-        let listing = ["for-each-ref", "--count=1", "refs/remotes"];
-        Ok(!self.repository.git(&listing)?.is_empty())
     }
 
     /// What a push takes from the remote.
@@ -914,7 +1103,7 @@ impl<'a> History<'a> {
         if push.leased {
             let mut losses = Vec::new();
             for target in targets? {
-                losses.extend(self.unleased(&target)?);
+                losses.extend(self.unleased(push, &target)?);
             }
             return Ok(losses);
         }
@@ -924,14 +1113,16 @@ impl<'a> History<'a> {
                 let mut commits = Vec::new();
                 let mut seen = false;
                 for target in targets {
-                    seen |= self.repository.commit(&target.seen)?.is_some();
-                    commits.extend(self.overwritten(target)?);
+                    if let Some(last) = self.repository.commit(&target.seen)? {
+                        seen = true;
+                        commits.extend(self.overwritten(target, &last)?);
+                    }
                 }
                 match (seen, commits.as_slice()) {
                     (false, _) => "This clone has not seen it there".to_owned(),
                     (_, []) => "As this clone last saw it, no commit would go".to_owned(),
                     (_, commits) => format!(
-                        "As this clone last saw it, {} would go that no other branch of a remote has: {}",
+                        "As this clone last saw it, {} would go that no other branch there has: {}",
                         count(commits),
                         named(commits)
                     ),
@@ -944,31 +1135,61 @@ impl<'a> History<'a> {
         } else {
             "overwrite"
         };
+        let first = targets.first().map(|target| &target.remote);
+        let first = first.or(push.words.first().filter(|word| !hides_word(word)));
+        let remote = first.map(|name| format!(" {}", quoted(name)));
+        let remote = remote.unwrap_or_default();
         let names: Vec<_> = targets.into_iter().map(|target| target.name).collect();
         let names = if names.is_empty() {
-            "what is on the remote".to_owned()
+            "what is".to_owned()
         } else {
-            format!("{} on the remote", named(&names))
+            named(&names)
         };
         Ok(vec![Loss::sure(format!(
-            "{verb} {names}, whatever is there by now. {known}"
+            "{verb} {names} on the remote{remote}, whatever is there by now. {known}"
         ))])
     }
 
-    /// What a push takes from a branch of a remote although the remote looks at where the branch was last seen.
-    fn unleased(&self, target: &Target) -> Result<Option<Loss>, Failure> {
-        let name = quoted(&target.name);
-        if self.is_refetched(&target.seen) {
-            return Ok(Some(Loss {
-                what: format!("take commits from {name} on the remote that nobody has looked at"),
-                unsure: Some(FETCHES),
-            }));
-        }
-        let commits = self.overwritten(target)?;
+    /// What a push takes from a branch of a remote although the remote looks at which commit is there.
+    fn unleased(&mut self, push: &Push, target: &Target) -> Result<Option<Loss>, Failure> {
+        let place = format!(
+            "{} on the remote {}",
+            quoted(&target.name),
+            quoted(&target.remote)
+        );
+        let open = |why| {
+            Ok(Some(Loss {
+                what: format!("take commits from {place} that nobody has looked at"),
+                unsure: Some(why),
+            }))
+        };
+        // Git goes by the first lease that names the branch.
+        let mut leases = push.leases.iter();
+        let lease = leases.find(|(name, _)| hides_word(name) || full(name) == full(&target.name));
+        let last = match lease {
+            // The remote refuses it when there is such a branch.
+            Some((_, Some(commit))) if commit.is_empty() => return Ok(None),
+            Some((_, Some(commit))) => {
+                let here = self.place.clone();
+                match self.resolve(self.repository, &here, commit)? {
+                    Some(tip) if tip.is_exact() => tip.commit,
+                    Some(_) if hides_word(commit) => return open(IN_VARIABLE),
+                    Some(_) => return open(MOVED),
+                    None => return open("the lease names a commit that is not in this repository"),
+                }
+            }
+            _ if self.is_refetched(&target.seen) => return open(FETCHES),
+            _ => self.repository.commit(&target.seen)?,
+        };
+        // Git refuses a lease on a branch that this clone has not seen.
+        let Some(last) = last else {
+            return Ok(None);
+        };
+        let commits = self.overwritten(target, &last)?;
         let hidden = target.from.as_ref().is_some_and(|tip| tip.commit.is_none());
         Ok((!commits.is_empty()).then(|| Loss {
             what: format!(
-                "take {} from {name} on the remote that no other branch of a remote has: {}",
+                "take {} from {place} that no other branch there has: {}",
                 count(&commits),
                 named(&commits)
             ),
@@ -976,25 +1197,19 @@ impl<'a> History<'a> {
         }))
     }
 
-    /// The commits that a branch of a remote had when this clone last saw it, and that a push takes from it.
-    fn overwritten(&self, target: &Target) -> Result<Vec<String>, Failure> {
-        let Some(last) = self.repository.commit(&target.seen)? else {
-            return Ok(Vec::new());
-        };
-        let seen = target
-            .seen
-            .strip_prefix("refs/remotes/")
-            .unwrap_or_default();
+    /// The commits that a push takes from a branch of a remote when it stands at this one.
+    fn overwritten(&self, target: &Target, last: &str) -> Result<Vec<String>, Failure> {
         let mut keep: Vec<String> = target
             .from
             .iter()
             .filter_map(|tip| tip.commit.clone())
             .collect();
-        // What a remote calls `HEAD` is one of its other branches, or this one.
-        keep.push(format!("--exclude={seen}"));
-        keep.push("--exclude=*/HEAD".to_owned());
-        keep.push("--remotes".to_owned());
-        self.repository.commits(&[&last], &keep)
+        let all = format!("refs/remotes/{}", target.remote);
+        // What the remote calls `HEAD` is one of its other branches, or this one.
+        keep.push(format!("--exclude={}", target.seen));
+        keep.push(format!("--exclude={all}/HEAD"));
+        keep.push(format!("--glob={all}/*"));
+        self.repository.commits(&[last], &keep)
     }
 
     /// The branches that a push goes to.
@@ -1055,6 +1270,7 @@ impl<'a> History<'a> {
             let followed = setting(&format!("branch.{on}.merge")).filter(|_| follows);
             let name = short(followed.unwrap_or(on));
             targets.push(Target {
+                remote: remote.to_owned(),
                 name: name.to_owned(),
                 seen: format!("refs/remotes/{remote}/{name}"),
                 from: Some(self.stands(repository, &place)?),
@@ -1086,6 +1302,7 @@ impl<'a> History<'a> {
             };
             let name = short(&full(to)).to_owned();
             targets.push(Target {
+                remote: remote.to_owned(),
                 seen: format!("refs/remotes/{remote}/{name}"),
                 name,
                 from,
@@ -1095,13 +1312,18 @@ impl<'a> History<'a> {
     }
 
     /// The stashes that go: one, or all.
-    fn stashes(&self, which: Option<&str>) -> Result<Vec<Loss>, Failure> {
-        let mut stashes = self.repository.stashes()?;
+    fn dropped_stashes(&mut self, which: Option<&str>) -> Result<Vec<Loss>, Failure> {
+        let names = self.repository.stashes()?;
+        let mut stashes = self.stashes()?.clone();
         let earlier = "an earlier part of the command changes the stashes";
         let unsure = self.stashed.then_some(earlier);
+        let number = which.and_then(stash_number);
+        if number.is_some_and(|number| self.applied.contains(&number)) {
+            return Ok(Vec::new());
+        }
         if stashes.is_empty() {
-            // What it stashes is a change now.
-            let changes = self.stashed && self.repository.has_changes()?;
+            // What it stashes is a change now, or was in a stash that an earlier part has taken back.
+            let changes = self.stashed && (!names.is_empty() || self.repository.has_changes()?);
             return Ok(if changes {
                 vec![Loss {
                     what: "destroy the changes that are not committed".to_owned(),
@@ -1111,32 +1333,33 @@ impl<'a> History<'a> {
                 Vec::new()
             });
         }
-        let number = which.map(|which| {
-            let number = which.trim_start_matches("refs/").strip_prefix("stash@{");
-            let number = number.and_then(|number| number.strip_suffix('}'));
-            number.unwrap_or(which).parse::<usize>()
-        });
         let mut files = BTreeSet::new();
-        if let Some(Ok(number)) = number {
-            if number >= stashes.len() {
-                // Git stops, unless there are more by then.
+        match number {
+            // Git stops, unless there are more by then.
+            Some(number) if number >= stashes.len() => {
                 stashes.truncate(usize::from(self.stashed));
-            } else {
-                stashes = vec![stashes.swap_remove(number)];
-                files = self.repository.stashed(number)?;
+            }
+            Some(number) => {
+                stashes = vec![stashes[number]];
+                files = self.repository.stashed(stashes[0])?;
+            }
+            None => {
+                let mut at = 0..;
+                stashes.retain(|_| at.next().is_none_or(|at| !self.applied.contains(&at)));
             }
         }
         if stashes.is_empty() {
             return Ok(Vec::new());
         }
-        let what = match stashes.len() {
-            1 if files.is_empty() => format!("destroy the stash {}", named(&stashes)),
+        let names: Vec<_> = stashes.iter().filter_map(|at| names.get(*at)).collect();
+        let what = match names.len() {
+            1 if files.is_empty() => format!("destroy the stash {}", named(names)),
             1 => format!(
                 "destroy the stash {} with changes to {}",
-                named(&stashes),
+                named(names),
                 named(&files)
             ),
-            many => format!("destroy {many} stashes: {}", named(&stashes)),
+            many => format!("destroy {many} stashes: {}", named(names)),
         };
         Ok(vec![Loss { what, unsure }])
     }
@@ -1154,6 +1377,8 @@ impl<'a> History<'a> {
         let Some(worktree) = self.repository.worktree(&worktrees, path) else {
             return if self.moved {
                 Err("an earlier part of the command moves a worktree")
+            } else if path.contains(['*', '?', '[']) && worktrees.len() > 1 {
+                Err(IN_VARIABLE)
             } else {
                 Ok(Vec::new())
             };
@@ -1163,20 +1388,33 @@ impl<'a> History<'a> {
             within: &[],
             ..*self.repository
         };
+        let name = format!("the worktree {}", quoted(path));
         // One whose folder is gone has nothing but its place in the history.
         if !Path::new(&worktree.path).exists() {
-            let tip = worktree.detached.clone().map(Tip::at);
+            let tip = worktree
+                .detached
+                .clone()
+                .map(|commit| (name, Tip::at(commit)));
             return self.lost(tip.as_slice(), &[], None);
         }
         let place = there.place()?;
-        let mut losses = Vec::from_iter(there.held(forced, changed)?);
-        if let Head::Detached(tip) = self.head(there, &place)? {
-            losses.extend(self.lost(&[tip], &[], None)?);
+        let mut losses = match there.held(forced, changed) {
+            Ok(held) => Vec::from_iter(held),
+            Err(why) => vec![Loss {
+                what: "destroy work".to_owned(),
+                unsure: Some(why),
+            }],
+        };
+        for loss in &mut losses {
+            loss.what += &format!(" in {name}");
         }
         if let Some(operation) = Repository::operation(&place) {
             losses.push(Loss::sure(format!(
-                "destroy the {operation} that is in progress in that worktree, with any change that git put aside for it"
+                "destroy the {operation} that is in progress in {name}, with any change that git put aside for it"
             )));
+        }
+        if let Head::Detached(tip) = self.head(there, &place)? {
+            losses.extend(self.lost(&[(name, tip)], &[], None)?);
         }
         Ok(losses)
     }
@@ -1192,4 +1430,11 @@ fn count(commits: &[String]) -> String {
         1 => "1 commit".to_owned(),
         many => format!("{many} commits"),
     }
+}
+
+/// The place of a stash on the list, by a name such as `stash@{1}`.
+fn stash_number(name: &str) -> Option<usize> {
+    let number = name.trim_start_matches("refs/").strip_prefix("stash@{");
+    let number = number.and_then(|number| number.strip_suffix('}'));
+    number.unwrap_or(name).parse().ok()
 }

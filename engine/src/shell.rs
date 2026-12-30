@@ -320,6 +320,8 @@ impl<'a> Reader<'a> {
         let mut arithmetic = false;
         // Where the commands of this line start.
         let mut line = self.shell.commands.len();
+        // Nothing but blanks and comments stands after the last operator, so a new line does not end anything.
+        let mut bare = true;
         while let Some(next) = self.next() {
             match next {
                 ' ' | '\t' => {}
@@ -345,7 +347,10 @@ impl<'a> Reader<'a> {
                         self.start(&mut words);
                     }
                     self.end(&mut words, depth, nested);
-                    self.link(next);
+                    if next != '\n' || !bare {
+                        self.link(next);
+                    }
+                    bare = true;
                     // A word right before a `(` is the name of a function, unless it opens an array.
                     if next == '(' && function {
                         self.shell.repeats.get_or_insert(self.shell.commands.len());
@@ -379,6 +384,7 @@ impl<'a> Reader<'a> {
                     });
                     // What is joined to it belongs to the word, a `#` included.
                     self.word(&mut Vec::new(), depth);
+                    bare = false;
                 }
                 '<' if self.eat('<') => {
                     // The text after `<<<` is kept as a word, because a shell may be what reads it.
@@ -390,6 +396,7 @@ impl<'a> Reader<'a> {
                             });
                         heredocs.push(self.delimiter());
                     }
+                    bare = false;
                 }
                 '<' | '>' => {
                     while matches!(self.peek(), Some('>' | '&' | '|')) {
@@ -397,10 +404,12 @@ impl<'a> Reader<'a> {
                     }
                     self.blanks();
                     self.word(&mut Vec::new(), depth);
+                    bare = false;
                 }
                 _ => {
                     self.at -= 1;
                     self.word(&mut words, depth);
+                    bare = false;
                 }
             }
         }

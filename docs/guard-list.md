@@ -19,7 +19,7 @@ This page says which commands the guard knows, when it asks because it cannot te
 | `git worktree remove` | destroys files, commits or a rebase in that worktree | refused |
 | `git branch -D` | loses commits of those branches | refused |
 | `git branch -f`, `-M` and `-C`, `git switch -C`, `git checkout -B`, `git worktree add -B` | loses commits of a branch that has the name already | refused where it would ask |
-| `git commit --amend`, `git rebase` | replaces commits that a remote already has | refused where it would ask |
+| `git commit --amend`, `git rebase` | replaces commits that the remote's copy of the branch has | refused where it would ask |
 | `git push --force`, `--mirror`, `--prune` and `--delete`, `git push <remote> +<branch>` and `:<branch>` | is run, whatever the remote holds | refused |
 | `git push --force-with-lease` | takes commits from the remote that no other branch there has | refused where it would ask |
 | `git filter-branch`, `git filter-repo`, `git reflog expire`, `delete` and `drop`, `git gc --prune=now`, `git prune` | is run, whatever the repository holds | refused |
@@ -34,13 +34,17 @@ A long option counts when it is shortened, and so does every other way to write 
 - `git clean` takes ignored files when it is told to. `-i` counts as force, because another command may answer its questions, and so does any setting that may drop the need for it.
 - `git checkout <paths>` is the same command as `git checkout -- <paths>`. The guard asks git whether the first word names a commit, and with none it is a path. A single word may also be a branch, so where the guard cannot tell which it is, it asks.
 
-**A commit is lost** when no other branch, branch of a remote or tag has it. Git still keeps it for some weeks, but only the reflog leads back to it. The guard goes by the last fetch, and it never fetches by itself: a commit that has reached a remote since, or left it, is judged as this clone last saw it. After a squash merge, the commits of the branch itself are on no other branch, so `git branch -D` asks.
+**A commit is lost** when no other branch, branch of a remote or tag has it. Git still keeps it for some weeks, but only the reflog leads back to it. The guard goes by the last fetch, and it never fetches by itself: a commit that has reached a remote since, or left it, is judged as this clone last saw it. After a squash merge, the commits of the branch itself are on no other branch, so `git branch -D` asks once the remote's copy of the branch is gone from this clone.
 
 **A worktree** goes with its folder. Without `--force`, git stops at changed and untracked files, so the guard says nothing about them, but git deletes ignored files without a word. The question names those at the top level, so that you see when it is only `node_modules/`. It also asks about commits on a detached `HEAD`, and about a rebase, merge, cherry-pick, revert or bisect in progress.
 
-**A forced push** without a lease is always asked about, because only the remote knows what is there by now. The question says which commits would go as this clone last saw it, or that it knows of none.
+**A stash** is not lost when an earlier part of the command has put its changes back, so `git stash apply && git stash drop` runs as `git stash pop` does. A subagent is refused all the same.
 
-**A rebase** is asked about when it replaces a commit that a remote has, and with `--onto` also when the branch leaves commits behind that nothing else has. It is not when it moves nothing, as on a branch that stands on its upstream already. `--continue`, `--skip`, `--abort` and `--quit` go on with a rebase that was agreed to, and are not on the list.
+**A forced push** without a lease is always asked about, because only the remote knows what is there by now. The question says which commits would go as this clone last saw it, or that it knows of none. With a lease, the remote refuses the push unless its branch stands where the lease says. So the guard goes by the commit that the lease names, or else by the one that this clone last saw there.
+
+**An amend or a rebase** is asked about when it replaces a commit that the remote's copy of the branch has, because the two then part. The copy is the branch of a remote that this one follows, and any of the same name. A commit that only another branch of a remote has stays there as it is, so the guard does not ask about it, nor about a detached `HEAD`. When you pushed the branch under another name and it does not follow that one, the guard asks only about the forced push that comes after.
+
+With `--onto`, it also asks when the branch leaves commits behind that nothing else has. A rebase that moves nothing is not asked about, as on a branch that stands on its upstream already. `--continue`, `--skip`, `--abort` and `--quit` go on with a rebase that was agreed to, and are not on the list.
 
 ## The answers
 
@@ -55,11 +59,11 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **An unknown word.** The program, the subcommand, an option, or a branch, commit or path that a form takes is in a substitution, a pattern, braces, an array, an escape such as `$'\x67'`, or a variable that the command does not set, sets twice, or splits with `IFS`. A program it cannot name counts only when the command also mentions a form.
 - **An unsure place.** The command mentions a form, and also holds quotes inside `${…}`, a quote with no end, a `case` inside a substitution, a `<<` that may be a shift, or a `#` in parentheses or right after one, which zsh may read as part of a pattern.
 - **A shell that is fed.** The command mentions a form, and a shell in it reads its commands from a pipe, a here-document or a file under `/dev`.
-- **An earlier part of the command.** The guard follows what git calls before a form do to branches, tags and `HEAD`, so `git branch backup && git reset --hard main` loses nothing. It asks where it cannot follow:
-  - a part that is not joined to the form by `&&` alone may have failed or not have run, so the guard asks when a commit is lost either way: `git merge topic; git branch -D topic`;
+- **An earlier part of the command.** The guard follows what git calls before a form do to branches, tags and `HEAD`, so `git branch backup && git reset --hard main` loses nothing, and neither does `git branch -M main` after a `git init` that makes the repository. It asks where it cannot follow:
+  - a part that is not joined to the form by `&&` alone may have failed or not have run, so the guard asks when a commit is lost in any case that is possible: `git merge topic; git branch -D topic`. With more than 64 such cases it asks without trying them;
   - a merge or a pull may have moved the branch by any number of commits, so a name such as `HEAD~1` is unknown after it;
   - after `git reset HEAD~1`, what that commit held is a change in the folder, so a form that destroys changes may destroy it;
-  - after a fetch, nobody has looked at what is on the remote, so `git fetch && git push --force-with-lease` is asked about, unless the fetch names other branches;
+  - after a fetch, nobody has looked at what is on the remote, so `git fetch && git push --force-with-lease` is asked about, unless the fetch names other branches or the lease names its commit;
   - after a fetch, the new commit may have a file where an untracked one stands. `HEAD` and a local branch stay known, unless the fetch names a branch to move. It does not count ignored files here.
 - **Another folder.** The command changes the folder first, also behind `command`, `builtin`, `noglob` or `nocorrect` and with an option of `env`, `sudo` or `find`, or names another repository. The guard follows only what it can be sure of, and reads the repository there:
   - a `cd` that is the first command, has no option and is joined to the next command by `&&`, to a folder that is written out and is `..` or starts with `/`, `./` or `../`. Nothing but comments may stand before it. `cd sub` is not followed, because the shell may look for `sub` somewhere else;
@@ -72,7 +76,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **An exclusion it cannot read.** A pattern given to `git clean` with `-e` is in a variable, a substitution or a pattern of the shell.
 - **A repository that defines a filter.** Its own configuration has a `filter.*` setting. Comparing files would run that program, so the guard asks without reading the files. A filter in the user's own configuration, such as that of git-lfs, still runs.
 - **A submodule.** The guard never looks inside one, because git would run what the submodule's own configuration names. Where one is checked out, it asks when the command may reach into it, put something else in its place, or remove a worktree that has one. Any other listed command leaves the files in a submodule alone, so a change to them is no reason to ask.
-- **A push with a lease that it cannot place.** A setting such as `push.default=matching` or `remote.<name>.push`, a `*`, or `--all` may send any branch.
+- **A push with a lease that it cannot place.** A setting such as `push.default=matching` or `remote.<name>.push`, a `*`, or `--all` may send any branch. The commit that the lease names may be hidden from the guard, or not be in this clone.
 - **A name that is not in UTF-8.** Git lists one where the guard reads names, and the guard would look for another file.
 - **A long listing.** Git lists more than 1 MiB of names, so the guard would not see them all.
 - **A branch of more than one remote.** The command switches with force to a branch that is not here yet and that several remotes have. A setting may say which one git takes.
@@ -80,7 +84,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 
 ## What it does not promise
 
-- **The guard fails open.** When the engine is missing, is of another version than the plugin expects, crashes, takes longer than two seconds or cannot write its answer, the command runs unasked. The same holds when you have turned the guard off in the plugin's options: every command on this page then runs unasked, from a subagent too.
+- **The guard fails open.** When the engine is missing, is of another version than the plugin expects, crashes, takes longer than two seconds or cannot write its answer, the command runs unasked. The same holds when you have turned the guard off in the plugin's options: every command on this page then runs unasked, from a subagent too. A project's own Claude Code settings can also turn the guard off, as they can turn off any hook. When you set `Guard` to on yourself, that wins over the project's `env`, but not over `disableAllHooks`.
 - It reads the command, not what the command starts: a script, an alias or a `Makefile` that holds a listed form is not seen.
 - Text that another program runs is seen only for `eval`, `trap`, `source`, `sh`, `bash`, `dash`, `zsh`, `ksh`, `fish`, `su`, `ssh`, `watch` and the commands of git that run a shell. It is not seen for another shell such as `tcsh`, for `env -S`, `flock -c`, `tmux` or `parallel`, for a language such as Python, Perl or AWK, or in a variable or setting that names a program, such as `PROMPT_COMMAND` or `core.editor`.
 - It does not see a form that the command takes apart and only running it would put together, such as encoded text, a function that prints the command another part runs, or a script that the command writes first. Nor does it see that a function runs in the folder that the substitution around it moved to.
@@ -90,7 +94,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **These lose work and are not on the list:**
   - `rm`, and any other program than git;
   - `git reset --soft` and `git reset` to another commit, which leave commits behind but keep what they changed in the folder;
-  - a plain switch away from a detached `HEAD` that has commits;
+  - a switch away from a detached `HEAD` that has commits, also with `git checkout -B` or `git switch -C`;
   - `git pull --rebase`, `git update-ref`, `git branch -r -D`, `git submodule deinit -f`, `git worktree prune` and `git repack -ad`;
   - `git merge --abort`, and the same option of `git rebase`, `git cherry-pick`, `git revert` and `git am`, which drop the conflicts you have solved so far;
   - `git fetch` with force into a local branch, and one that prunes the last branch that has a commit;
@@ -100,11 +104,13 @@ The guard models little of the shell. Where it is not sure what the shell would 
   - a push that a setting makes forced or mirrored, such as a `+` in `remote.<name>.push`;
   - `git restore --staged` and `git reset <paths>`, when the folder does not have the staged change any more;
   - a switch without force to a branch that has a file where the repository ignores one.
-- A commit that you drop yourself in the list of `git rebase -i` is not counted.
+- A commit that you drop yourself in the list of `git rebase -i` is not counted. Nor is a merge commit, which a rebase leaves out, with what you solved in it.
+- When an earlier part of the command merges or pulls, a rebase after it may replace what came in. The remote still has it, and the guard asks about the forced push that would take it from there.
 - Some words that only the shell knows are taken for a name and not for an option or a subcommand: a single word after `git switch`, one after `git restore --staged`, and any after `git push`, `git branch`, `git commit`, `git stash`, `git worktree`, `git reflog`, `git gc` and `git rm`, unless the rest of the command is a listed form already.
 - In text that a shell is fed, and after a program that the guard cannot name, `git switch` counts only with force, and `git rm -f` does not count. In such text, `git rebase` does not either.
 - Names of branches that differ only by case are different names to the guard, also where the file system takes them for one.
 - Before a plain switch it looks for something else in a submodule's place, on the commit that the name stands for before the command runs. It does not see that in a folder that it does not follow; for a name that only the shell knows, that git does not know yet or that several remotes have; when an earlier part of the same command moves the name, a fetch included; when a setting changes what a commit holds, as `core.useReplaceRefs` does; when the file's name differs from the submodule's only by case, on a file system that ignores case; or when the branch has a folder there, and the repository ignores a file in the submodule that the branch also has.
+- A pattern in the name of a branch, as in `git branch -D to*`, is taken for a name, because the shell fills in the names of files there.
 - It does not see that a pattern after `git reset`, `git clean`, `git restore` or `git switch` expands to an option, because a file is named like one.
 - It does not see a change to a file git was told to assume unchanged, or one to a file git was told to skip when a command takes that file from another commit or removes its worktree.
 
@@ -454,6 +460,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `IFS=:; X=reset:--hard; git $X` | unstaged | main | ask |
 | `"$(git --exec-path)"/git-reset --hard` | unstaged | main | ask |
 | `{git reset --hard}` | unstaged | main | ask |
+| `=git-reset --hard` | unstaged | main | ask |
 | `f() {git reset --hard}; f` | unstaged | main | ask |
 | `C=(reset --hard); git $C` | unstaged | main | ask |
 | `C='git reset --hard'; ${=C}` | unstaged | main | ask |
@@ -594,7 +601,6 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git fetch && git reset --hard main@{u}` | clone with notes | main | ask |
 | `git fetch && git checkout origin/new notes.txt` | clone with notes | main | ask |
 | `git status` | unstaged | main | nothing |
-| `git status` | unstaged | subagent | nothing |
 | `git reset` | staged | main | nothing |
 | `git reset --soft HEAD~0` | unstaged | main | nothing |
 | `git reset --soft "$(git merge-base HEAD other)"` | unstaged | main | nothing |
@@ -994,7 +1000,6 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git checkout logs -- .` | ignored in the way | main | ask |
 | `git restore` | unstaged | main | nothing |
 | `git restore --staged a.txt` | staged | main | nothing |
-| `git restore --staged a.txt` | staged | subagent | nothing |
 | `git restore --staged "$FILE"` | staged | main | nothing |
 | `git restore -S .` | unstaged | main | nothing |
 | `git restore --staged $OPTIONS a.txt` | staged | main | ask |
@@ -1084,7 +1089,6 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git checkout -f topic -- a.txt` | clean | main | ask |
 | `git switch -f -c topic` | unstaged | main | nothing |
 | `git switch -f -c topic` | staged | main | nothing |
-| `git switch -f -c topic` | unstaged | subagent | nothing |
 | `git switch -f -c topic HEAD` | unstaged | main | ask |
 | `git switch -f -c topic HEAD` | clean | main | nothing |
 | `git switch -fC topic other` | unstaged | main | ask |
@@ -1327,7 +1331,6 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git reset --merge` | staged and deleted | main | ask |
 | `cdk deploy && cd ./sub && ls⏎git clean -fd` | untracked | main | ask |
 | `git branch -D topic` | branches | main | ask |
-| `git branch -D topic` | branches | subagent | deny |
 | `git branch -D merged` | branches | main | nothing |
 | `git branch -D merged` | branches | subagent | deny |
 | `git branch -D twin` | branches | main | nothing |
@@ -1339,13 +1342,10 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git branch -D "$BRANCH"` | branches | main | ask |
 | `git branch -D -- topic` | branches | main | ask |
 | `git branch -d topic` | branches | main | nothing |
-| `git branch -d topic` | branches | subagent | nothing |
 | `git branch -d -f topic` | branches | main | ask |
-| `git branch -d -f topic` | branches | subagent | deny |
 | `git branch -df topic` | branches | main | ask |
 | `git branch --delete --force topic` | branches | main | ask |
 | `git branch -r -D origin/shared` | branches | main | nothing |
-| `git branch -r -D origin/shared` | branches | subagent | nothing |
 | `git tag -d v1` | branches | main | nothing |
 | `git tag -d v1 && git branch -D tagged` | branches | main | ask |
 | `git fetch --prune && git branch -D shared` | branches | main | ask |
@@ -1413,20 +1413,15 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git switch -C new` | clean | main | nothing |
 | `git checkout -B new` | clean | main | nothing |
 | `git reset --keep` | clean | main | nothing |
-| `git reset --keep` | clean | subagent | nothing |
 | `git reset --keep other` | clean | main | nothing |
 | `git stash drop` | clean | main | nothing |
 | `git stash drop` | clean | subagent | deny |
 | `git stash clear` | clean | main | nothing |
 | `git stash clear` | clean | subagent | deny |
 | `git worktree remove gone` | clean | main | nothing |
-| `git worktree remove gone` | clean | subagent | deny |
 | `git commit --amend` | clean | main | nothing |
-| `git commit --amend` | clean | subagent | nothing |
 | `git rebase other` | clean | main | nothing |
-| `git rebase other` | clean | subagent | nothing |
 | `git push --force-with-lease` | clean | main | nothing |
-| `git push --force-with-lease` | clean | subagent | nothing |
 | `git push --force` | clean | main | ask |
 | `git push --force` | clean | subagent | deny |
 | `git push --delete origin main` | clean | main | ask |
@@ -1436,79 +1431,79 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git filter-repo --path secret --invert-paths` | clean | main | ask |
 | `git filter-repo --path secret --invert-paths` | clean | subagent | deny |
 | `git filter-repo --analyze` | clean | main | nothing |
-| `git filter-repo --analyze` | clean | subagent | nothing |
 | `git reflog expire --expire=now --all` | clean | main | ask |
 | `git reflog expire --expire=now --all` | clean | subagent | deny |
 | `git reflog expire --dry-run --all` | clean | main | nothing |
-| `git reflog expire --dry-run --all` | clean | subagent | nothing |
 | `git reflog delete HEAD@{0}` | clean | main | ask |
 | `git reflog delete HEAD@{0}` | clean | subagent | deny |
 | `git reflog drop --all` | clean | main | ask |
 | `git reflog drop --all` | clean | subagent | deny |
 | `git reflog` | clean | main | nothing |
-| `git reflog` | clean | subagent | nothing |
 | `git gc --prune=now` | clean | main | ask |
 | `git gc --prune=now` | clean | subagent | deny |
 | `git gc --prune=all` | clean | main | ask |
 | `git gc --prune=2.weeks.ago` | clean | main | nothing |
 | `git gc --no-prune` | clean | main | nothing |
 | `git gc` | clean | main | nothing |
-| `git gc` | clean | subagent | nothing |
 | `git -c gc.pruneExpire=now gc` | clean | main | ask |
 | `git config gc.pruneExpire now && git gc` | clean | main | ask |
 | `git prune` | clean | main | ask |
 | `git prune` | clean | subagent | deny |
 | `git prune -n` | clean | main | nothing |
-| `git prune -n` | clean | subagent | nothing |
 | `git worktree prune` | clean | main | nothing |
 | `git remote prune origin` | clean | main | nothing |
 | `git rm -f a.txt` | clean | main | nothing |
-| `git rm -f a.txt` | clean | subagent | nothing |
 | `git branch -D topic` | outside | main | ask |
-| `git branch -D topic` | outside | subagent | deny |
 | `git branch -f topic` | outside | main | ask |
-| `git branch -f topic` | outside | subagent | deny |
 | `git branch -M topic` | outside | main | ask |
-| `git branch -M topic` | outside | subagent | deny |
 | `git branch -C topic` | outside | main | ask |
-| `git branch -C topic` | outside | subagent | deny |
 | `git switch -C topic` | outside | main | ask |
-| `git switch -C topic` | outside | subagent | deny |
 | `git checkout -B topic` | outside | main | ask |
-| `git checkout -B topic` | outside | subagent | deny |
 | `git worktree add -B topic ../elsewhere` | outside | main | ask |
-| `git worktree add -B topic ../elsewhere` | outside | subagent | deny |
 | `git reset --keep HEAD~1` | outside | main | ask |
-| `git reset --keep HEAD~1` | outside | subagent | deny |
 | `git stash drop` | outside | main | ask |
-| `git stash drop` | outside | subagent | deny |
 | `git stash clear` | outside | main | ask |
-| `git stash clear` | outside | subagent | deny |
 | `git worktree remove elsewhere` | outside | main | ask |
-| `git worktree remove elsewhere` | outside | subagent | deny |
 | `git push --force` | outside | main | ask |
-| `git push --force` | outside | subagent | deny |
 | `git push --delete origin topic` | outside | main | ask |
+| `git push --mirror` | outside | main | ask |
+| `git push --prune origin` | outside | main | ask |
+| `git push origin +topic` | outside | main | ask |
+| `git push origin :topic` | outside | main | ask |
 | `git push --force-with-lease` | outside | main | ask |
-| `git push --force-with-lease` | outside | subagent | deny |
 | `git commit --amend` | outside | main | ask |
 | `git commit --amend` | outside | subagent | deny |
 | `git rebase main` | outside | main | ask |
-| `git rebase main` | outside | subagent | deny |
 | `git filter-branch HEAD` | outside | main | ask |
 | `git filter-repo --path a.txt` | outside | main | ask |
 | `git reflog expire --all` | outside | main | ask |
 | `git reflog delete HEAD@{0}` | outside | main | ask |
+| `git reflog drop --all` | outside | main | ask |
 | `git gc --prune=now` | outside | main | ask |
 | `git prune` | outside | main | ask |
 | `git rm -f a.txt` | outside | main | ask |
-| `git rm -f a.txt` | outside | subagent | deny |
+| `git init && git add -A && git commit -m init && git branch -M main` | outside | subagent | nothing |
+| `git init && git add -A && git commit -m init && git checkout -B main` | outside | subagent | nothing |
+| `git init && git add -A && git commit -m init && git switch -C main` | outside | subagent | nothing |
+| `git init && git add -A && git commit -m init && git commit --amend -m again` | outside | subagent | nothing |
+| `git init -q -b trunk .⏎git add -A⏎git commit -m init⏎git branch -M trunk main` | outside | subagent | nothing |
+| `git init && git add -A && git commit -m init && git remote add origin ../elsewhere && git branch -M main` | outside | main | nothing |
+| `git init && git add -A && git commit -m init && git remote add -f origin ../elsewhere && git branch -M main` | outside | main | ask |
+| `git init && git add -A && git commit -m init && git commit --allow-empty -m more && git checkout -B main HEAD~1` | outside | main | ask |
+| `git init && git add -A && git commit -m init && git checkout -B main "$BASE"` | outside | main | ask |
+| `git init && git add -A && git commit -m init && git reset --hard` | outside | main | ask |
+| `git init && git add -A && git commit -m init && git push --force` | outside | main | ask |
+| `git init sub && git commit --amend` | outside | main | ask |
+| `git init --bare && git commit --amend` | outside | main | ask |
+| `git -C sub init && git commit --amend` | outside | main | ask |
+| `git commit -m init && git branch -M main` | outside | main | ask |
+| `git init && git add -A && git commit -m init && git branch -M main` | broken | main | ask |
+| `git init && git commit --amend --no-edit` | pushed | main | ask |
 | `git branch -D topic` | broken | main | ask |
 | `git stash drop` | broken | main | ask |
 | `git commit --amend` | broken | main | ask |
 | `git push --force-with-lease` | broken | main | ask |
 | `git reset --hard main` | detached | main | ask |
-| `git reset --hard main` | detached | subagent | deny |
 | `git reset --hard` | detached | main | nothing |
 | `git switch main` | detached | main | nothing |
 | `git branch keep && git reset --hard main` | detached | main | nothing |
@@ -1531,32 +1526,32 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git commit -m more && git commit --amend --no-edit` | pushed | main | nothing |
 | `git commit -m more; git commit --amend --no-edit` | pushed | main | ask |
 | `git add -A && git commit --amend --no-edit && git push --force-with-lease` | pushed | main | ask |
-| `git add -A && git commit --amend --no-edit && git push --force-with-lease` | pushed | subagent | deny |
 | `git push && git commit --amend --no-edit` | pushed | main | ask |
+| `git switch -c fix && git commit --amend --no-edit` | pushed | main | nothing |
+| `git switch -c fix && git commit --amend --no-edit` | pushed | subagent | nothing |
+| `git checkout -b fix origin/topic && git commit --amend --no-edit` | pushed | main | ask |
+| `git checkout -b fix "$BASE" && git commit --amend --no-edit` | pushed | main | ask |
+| `git branch -m renamed && git commit --amend --no-edit` | pushed | main | ask |
+| `git switch -c fix && git branch -u origin/topic && git commit --amend --no-edit` | pushed | main | ask |
+| `git switch -c fix && git push -u origin fix && git commit --amend --no-edit` | pushed | main | ask |
+| `git switch --detach && git commit --amend --no-edit` | pushed | main | nothing |
 | `git rebase main` | pushed | main | nothing |
 | `git rebase main` | pushed | subagent | nothing |
 | `git rebase` | pushed | main | nothing |
-| `git rebase` | pushed | subagent | nothing |
 | `git rebase origin/main` | pushed | main | nothing |
 | `git rebase --onto other main` | pushed | main | ask |
 | `git rebase -i main` | pushed | main | ask |
-| `git rebase -i main` | pushed | subagent | deny |
 | `git rebase --root` | pushed | main | ask |
 | `git rebase --signoff main` | pushed | main | ask |
 | `git rebase "$BASE"` | pushed | main | ask |
 | `git fetch origin && git rebase origin/main` | pushed | main | ask |
 | `git rebase --continue` | pushed | main | nothing |
-| `git rebase --continue` | pushed | subagent | nothing |
 | `git rebase --abort` | pushed | main | nothing |
-| `git rebase --abort` | pushed | subagent | nothing |
 | `git rebase --skip` | pushed | main | nothing |
 | `git rebase --quit` | pushed | main | nothing |
 | `git push` | pushed | main | nothing |
-| `git push` | pushed | subagent | nothing |
 | `git push --force` | pushed | main | ask |
-| `git push --force` | pushed | subagent | deny |
 | `git push -f origin topic` | pushed | main | ask |
-| `git push -f origin topic` | pushed | subagent | deny |
 | `git push origin +topic` | pushed | main | ask |
 | `git push origin +topic` | pushed | subagent | deny |
 | `git push origin +HEAD:main` | pushed | main | ask |
@@ -1565,7 +1560,6 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git push --prune origin` | pushed | main | ask |
 | `git push --prune origin` | pushed | subagent | deny |
 | `git push origin --delete topic` | pushed | main | ask |
-| `git push origin --delete topic` | pushed | subagent | deny |
 | `git push -d origin topic` | pushed | main | ask |
 | `git push origin :topic` | pushed | main | ask |
 | `git push origin :topic` | pushed | subagent | deny |
@@ -1573,14 +1567,12 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git push origin --delete v1` | pushed | main | ask |
 | `git push --force "$REMOTE" "$BRANCH"` | pushed | main | ask |
 | `git push --force --dry-run` | pushed | main | nothing |
-| `git push --force --dry-run` | pushed | subagent | nothing |
 | `git push -n -f` | pushed | main | nothing |
 | `git push -nf` | pushed | main | nothing |
 | `git push origin --delete topic -n` | pushed | main | nothing |
 | `git push --force-with-lease` | pushed | main | nothing |
 | `git push --force-with-lease` | pushed | subagent | nothing |
 | `git push --force-with-lease origin topic` | pushed | main | nothing |
-| `git push --force-with-lease origin topic` | pushed | subagent | nothing |
 | `git push --force-with-lease origin main` | pushed | main | nothing |
 | `git push --force-with-lease origin main:topic` | pushed | main | ask |
 | `git push --force-with-lease origin "$BRANCH"` | pushed | main | ask |
@@ -1589,18 +1581,23 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git fetch origin main && git push --force-with-lease` | pushed | main | nothing |
 | `git reset --soft main && git commit -m squashed && git push --force-with-lease` | pushed | main | ask |
 | `git reset --hard HEAD~1` | pushed and ahead | main | ask |
-| `git reset --hard HEAD~1` | pushed and ahead | subagent | deny |
 | `git reset --hard origin/topic` | pushed and ahead | main | ask |
 | `git fetch origin && git reset --hard origin/topic` | pushed and ahead | main | ask |
 | `git reset --merge HEAD~1` | pushed and ahead | main | ask |
-| `git reset --merge HEAD~1` | pushed and ahead | subagent | deny |
 | `git reset --keep HEAD~1` | pushed and ahead | main | ask |
 | `git reset --keep HEAD~1` | pushed and ahead | subagent | deny |
 | `git reset --keep` | pushed and ahead | main | nothing |
 | `git reset --soft HEAD~1` | pushed and ahead | main | nothing |
-| `git reset --soft HEAD~1` | pushed and ahead | subagent | nothing |
 | `git reset HEAD~1` | pushed and ahead | main | nothing |
 | `git push && git reset --hard HEAD~1` | pushed and ahead | main | nothing |
+| `git push --tags && git reset --hard origin/main` | pushed and ahead | main | ask |
+| `git push --tags origin topic && git reset --hard origin/main` | pushed and ahead | main | nothing |
+| `git push --follow-tags && git reset --hard origin/main` | pushed and ahead | main | nothing |
+| `git push --recurse-submodules=only && git reset --hard origin/main` | pushed and ahead | main | ask |
+| `git push -- origin main && git reset --hard origin/main` | pushed and ahead | main | ask |
+| `git push --all && git branch -D topic` | branches | main | nothing |
+| `git push --branches origin && git branch -D topic` | branches | main | nothing |
+| `git checkout topic && git commit --allow-empty -m more && git push --all && git reset --hard origin/main` | branches | main | nothing |
 | `git commit --amend --no-edit` | pushed and ahead | main | nothing |
 | `git commit --amend --no-edit` | pushed and ahead | subagent | nothing |
 | `git push && git commit --amend --no-edit` | pushed and ahead | main | ask |
@@ -1608,9 +1605,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git add -A && git commit --amend --no-edit && git push --force-with-lease` | pushed and ahead | subagent | nothing |
 | `git rebase main` | pushed and ahead | main | nothing |
 | `git rebase -i HEAD~1` | pushed and ahead | main | nothing |
-| `git rebase -i HEAD~1` | pushed and ahead | subagent | nothing |
 | `git rebase -i HEAD~2` | pushed and ahead | main | ask |
-| `git rebase -i HEAD~2` | pushed and ahead | subagent | deny |
 | `git commit --fixup HEAD && git rebase -i --autosquash HEAD~2` | pushed and ahead | main | nothing |
 | `git commit --fixup HEAD && git rebase -i --autosquash HEAD~3` | pushed and ahead | main | ask |
 | `git push --force-with-lease` | pushed and ahead | main | nothing |
@@ -1629,6 +1624,16 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git rebase main` | behind | main | ask |
 | `git rebase main` | behind | subagent | deny |
 | `git rebase origin/main` | behind | main | ask |
+| `git switch -c stacked && git rebase main` | behind | main | nothing |
+| `git switch -c stacked && git rebase main` | behind | subagent | nothing |
+| `git switch --detach && git rebase main` | behind | main | nothing |
+| `git rebase main topic~0` | behind | main | nothing |
+| `git switch main && git rebase main topic` | behind | main | ask |
+| `git switch -c stacked && git rebase "$BASE"` | behind | main | nothing |
+| `git rebase main "$BRANCH"` | behind | main | ask |
+| `git rebase other "$BRANCH"` | clean | main | nothing |
+| `git switch "$BRANCH" && git commit --amend --no-edit` | pushed | main | ask |
+| `git switch "$BRANCH" && git commit --amend --no-edit` | clean | main | nothing |
 | `git rebase` | behind | main | nothing |
 | `git fetch origin && git rebase origin/main && git push --force-with-lease` | behind | main | ask |
 | `git merge main` | behind | main | nothing |
@@ -1638,20 +1643,31 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git push --force` | overtaken | main | ask |
 | `git fetch && git push --force-with-lease` | overtaken | main | ask |
 | `git stash drop` | stash | main | ask |
-| `git stash drop` | stash | subagent | deny |
 | `git stash drop stash@{0}` | stash | main | ask |
 | `git stash drop 0` | stash | main | ask |
 | `git stash drop --quiet stash@{0}` | stash | main | ask |
 | `git stash drop stash@{3}` | stash | main | nothing |
 | `git stash drop "$STASH"` | stash | main | ask |
 | `git stash clear` | stash | main | ask |
-| `git stash clear` | stash | subagent | deny |
 | `git stash list` | stash | main | nothing |
-| `git stash list` | stash | subagent | nothing |
 | `git stash pop` | stash | main | nothing |
-| `git stash pop` | stash | subagent | nothing |
 | `git stash push -m drop` | stash | main | nothing |
-| `git stash apply && git stash drop` | stash | main | ask |
+| `git stash apply && git stash drop` | stash | main | nothing |
+| `git stash apply stash@{0} && git stash drop 0` | stash | main | nothing |
+| `git stash apply && git stash clear` | stash | main | nothing |
+| `git stash apply; git stash drop` | stash | main | ask |
+| `git stash apply 1 && git stash drop` | stash | main | ask |
+| `git stash apply "$STASH" && git stash drop` | stash | main | ask |
+| `git stash apply && git stash push && git stash drop` | stash | main | ask |
+| `git -C "$FOLDER" stash apply && git stash drop` | stash | main | ask |
+| `git stash apply && git -C "$FOLDER" stash pop && git stash drop` | stash | main | ask |
+| `git stash apply && git stash pop "$STASH" && git stash drop` | stash | main | ask |
+| `echo more >>a.txt && git stash push && git stash pop && git stash drop` | stash | main | ask |
+| `git stash pop && git stash push && git stash drop` | stash | main | ask |
+| `git stash pop && git stash drop` | stash | main | nothing |
+| `git stash pop; git stash drop` | stash | main | ask |
+| `git stash branch wip && git stash drop` | stash | main | nothing |
+| `git stash && git stash apply && git stash drop` | unstaged | main | nothing |
 | `git stash && git stash drop` | unstaged | main | ask |
 | `git stash push -m wip && git stash drop` | unstaged | main | ask |
 | `git reset --hard other` | unstaged | main | ask |
@@ -1663,25 +1679,20 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git rm -f b.txt` | unstaged | main | nothing |
 | `git rm -f b.txt` | unstaged | subagent | nothing |
 | `git rm --cached -f a.txt` | unstaged | main | nothing |
-| `git rm --cached -f a.txt` | unstaged | subagent | nothing |
 | `git rm -f --dry-run a.txt` | unstaged | main | nothing |
 | `git rm -rf .` | unstaged | main | ask |
 | `git rm -rf sub` | unstaged | main | nothing |
 | `git rm a.txt` | unstaged | main | nothing |
 | `git rm -f "$FILE"` | unstaged | main | ask |
 | `git rm -f a.txt` | staged | main | ask |
-| `git rm -f a.txt` | staged | subagent | deny |
 | `git rm --cached -f a.txt` | staged | main | nothing |
 | `git rm -f lib` | submodule | main | ask |
 | `git worktree remove wt/clean` | worktrees | main | nothing |
 | `git worktree remove wt/clean` | worktrees | subagent | deny |
 | `git worktree remove clean` | worktrees | main | nothing |
 | `git worktree remove --force wt/clean` | worktrees | main | nothing |
-| `git worktree remove --force wt/clean` | worktrees | subagent | deny |
 | `git worktree remove wt/changed` | worktrees | main | nothing |
-| `git worktree remove wt/changed` | worktrees | subagent | deny |
 | `git worktree remove --force wt/changed` | worktrees | main | ask |
-| `git worktree remove --force wt/changed` | worktrees | subagent | deny |
 | `git worktree remove -f wt/new` | worktrees | main | ask |
 | `git worktree remove wt/new` | worktrees | main | nothing |
 | `git worktree remove wt/ignored` | worktrees | main | ask |
@@ -1694,20 +1705,21 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git worktree remove wt/rebasing` | worktrees | main | ask |
 | `git worktree remove .` | worktrees | main | nothing |
 | `git worktree remove "$WORKTREE"` | worktrees | main | ask |
+| `git worktree remove --force wt/ch*` | worktrees | main | ask |
+| `git worktree remove --force wt/chang?d` | worktrees | main | ask |
+| `git worktree remove --force wt/[c]hanged` | worktrees | main | ask |
+| `git worktree remove wt/*` | clean | main | nothing |
 | `git worktree remove wt/clean && git branch -D clean` | worktrees | main | nothing |
 | `git worktree remove wt/rebasing && git branch -D rebasing` | worktrees | main | ask |
 | `git -C wt/looking commit --allow-empty -m more && git worktree remove wt/looking` | worktrees | main | ask |
 | `git worktree move wt/ignored elsewhere && git worktree remove elsewhere` | worktrees | main | ask |
 | `git worktree list` | worktrees | main | nothing |
-| `git worktree list` | worktrees | subagent | nothing |
 | `git commit -n --amend --no-edit` | pushed | main | ask |
 | `git commit -n -m more && git commit --amend --no-edit` | pushed | main | nothing |
 | `git push --recurse-submodules check --force-with-lease origin topic` | rewritten | main | ask |
 | `git merge --no-ff --no-commit topic && git branch -D topic` | branches | main | ask |
 | `git rebase --onto main main topic` | branches | main | nothing |
-| `git rebase --onto main main topic` | branches | subagent | nothing |
 | `git rebase --onto main topic~0 topic` | branches | main | ask |
-| `git rebase --onto main topic~0 topic` | branches | subagent | deny |
 | `git checkout topic && git commit --allow-empty -m more && git rebase --onto main HEAD~1` | branches | main | ask |
 | `git rebase --onto main HEAD~1` | pushed and ahead | main | nothing |
 | `git branch --list keep topic && git branch -D topic` | branches | main | ask |
@@ -1747,6 +1759,14 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git remote prune origin && git branch -D shared` | branches | main | ask |
 | `git rebase main topic && git reset --hard main` | branches | main | ask |
 | `git tag --list keep topic && git branch -D topic` | branches | main | ask |
+| `git tag --points-at HEAD && git reset --hard HEAD~1` | pushed and ahead | main | ask |
+| `git tag --points-at HEAD keep && git reset --hard HEAD~1` | pushed and ahead | main | ask |
+| `git tag --contains HEAD && git reset --hard HEAD~1` | pushed and ahead | main | ask |
+| `git tag --no-contains HEAD && git reset --hard HEAD~1` | pushed and ahead | main | ask |
+| `git tag --sort refname --merged main && git reset --hard HEAD~1` | pushed and ahead | main | ask |
+| `git tag --format '%(refname)' --no-merged main && git reset --hard HEAD~1` | pushed and ahead | main | ask |
+| `git tag --sort refname keep && git reset --hard HEAD~1` | pushed and ahead | main | nothing |
+| `git tag --format '%(refname)' keep && git reset --hard HEAD~1` | pushed and ahead | main | nothing |
 | `git worktree add -b keep ../elsewhere topic && git branch -D topic` | branches | main | nothing |
 | `git push --dry-run -u origin topic && git branch -D topic` | branches | main | ask |
 | `git fetch origin +main:twin && git branch -D twin-too` | branches | main | ask |
@@ -1795,19 +1815,23 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git push --force-with-lease origin 'refs/heads/*'` | rewritten | main | ask |
 | `git stash drop` | unstaged | main | nothing |
 | `git rm -f --pathspec-from-file=list.txt` | unstaged | main | ask |
-| `git-rm -f a.txt` | unstaged | main | ask |
 | `git stash push && git stash drop stash@{1}` | stash | main | ask |
 | `git stash pop && git commit --amend --no-edit` | stash | main | nothing |
-| `git-stash drop` | stash | main | ask |
 | `git worktree remove -f changed` | worktrees | main | ask |
 | `git worktree remove -f wt/../wt/changed` | worktrees | main | ask |
-| `git-worktree remove -f wt/changed` | worktrees | main | ask |
 | `git merge topic \|\| git branch -D topic` | branches | main | ask |
 | `git checkout topic \|\| git checkout merged && git reset --hard main` | branches | main | ask |
 | `git checkout topic \|\| true \| git checkout merged && git reset --hard main` | branches | main | ask |
 | `false \|\| true; git merge topic && git branch -D topic` | branches | main | nothing |
 | `! git merge topic && git branch -D topic` | branches | main | ask |
 | `git merge topic && echo "$(date \|\| true)" && git branch -D topic` | branches | main | nothing |
+| `git diff --quiet \|\|⏎  git push origin topic && git branch -D topic` | branches | main | ask |
+| `git diff --quiet \|\| # or push it⏎⏎git push origin topic && git branch -D topic` | branches | main | ask |
+| `git push origin topic &&⏎  git branch -D topic` | branches | main | nothing |
+| `git push origin topic⏎git branch -D topic` | branches | main | ask |
+| `git push origin topic && >log.txt⏎git branch -D topic` | branches | main | ask |
+| `git push origin topic && <<END⏎END⏎git branch -D topic` | branches | main | ask |
+| `git push origin topic && <(true)⏎git branch -D topic` | branches | main | ask |
 | `(git merge topic; true) && git branch -D topic` | branches | main | ask |
 | `echo $(git merge topic) && git branch -D topic` | branches | main | ask |
 | `git switch --force topic` | branches | main | nothing |
@@ -1818,27 +1842,28 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git push --force-with-lease origin $(git symbolic-ref --short HEAD)` | pushed | main | nothing |
 | `git push --force --dry-run --no-dry-run` | pushed | main | ask |
 | `git-push --force` | pushed | main | ask |
-| `git-commit --amend` | pushed | main | ask |
 | `git checkout -B "$(git branch --show-current)" main` | pushed and ahead | main | ask |
 | `git -c core.editor=true commit --amend` | pushed and ahead | main | nothing |
 | `git -c commit.gpgsign=false commit --amend --no-edit` | pushed and ahead | main | nothing |
 | `git -c gpg.format=ssh commit --amend --no-edit` | pushed and ahead | main | nothing |
 | `git -c sequence.editor=true rebase -i HEAD~1` | pushed and ahead | main | nothing |
 | `git push --force-with-lease="topic:$COMMIT" origin topic` | rewritten | main | ask |
+| `git push --force-with-lease=topic:origin/topic origin topic` | rewritten | main | ask |
+| `git push --force-with-lease=refs/heads/topic:origin/topic origin topic` | pushed | main | nothing |
+| `git push --force-with-lease="topic:$(git rev-parse origin/topic)"` | pushed | main | ask |
+| `git push --force-with-lease="$LEASE" origin topic` | pushed | main | ask |
+| `git push --force-with-lease=topic:gone origin topic` | pushed | main | ask |
+| `git push --force-with-lease=main:gone origin topic` | pushed | main | nothing |
+| `git push --force-with-lease=topic --force-with-lease=topic:gone origin topic` | pushed | main | nothing |
+| `git push --force-with-lease=new: origin main:new` | pushed and ahead | main | nothing |
+| `git commit -m more && git push --force-with-lease=topic:HEAD origin topic` | pushed | main | ask |
 | `$GIT rebase main` | behind | main | ask |
-| `git-rebase main` | behind | main | ask |
 | `git switch other && git commit --allow-empty -m more && git rebase --onto="$BASE" HEAD~1` | clean | main | ask |
-| `git-gc --prune=now` | clean | main | ask |
-| `git-prune` | clean | main | ask |
-| `git-reflog expire --all` | clean | main | ask |
-| `git-filter-branch HEAD` | clean | main | ask |
-| `git-filter-repo --path a.txt` | clean | main | ask |
 | `git rebase -h` | outside | main | nothing |
 | `git worktree add ../elsewhere && git reset --hard` | untracked | main | nothing |
 | `git gc && git reflog && git reset --hard` | untracked | main | nothing |
 | `git rebase main && git checkout HEAD~0 -- .` | untracked | main | ask |
 | `git reset --soft HEAD~1 && git reset --hard main` | pushed and ahead | main | ask |
-| `git reset --soft HEAD~1 && git reset --hard main` | pushed and ahead | subagent | deny |
 | `git reset --soft HEAD~1 && git reset --hard` | pushed and ahead | main | ask |
 | `git reset HEAD~1 && git checkout -- .` | pushed and ahead | main | ask |
 | `git reset HEAD~1 && git clean -fd` | pushed and ahead | main | ask |

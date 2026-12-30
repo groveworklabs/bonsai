@@ -1,6 +1,7 @@
 //! The listed forms that lose commits, stashes or worktrees, and what any call of git does to the branches that a later
 //! form rests on.
 
+use super::Fetched;
 use super::forms::{Call, Destroys, Form, Given, Push, Rebase, branch, hides_word, is, split};
 use crate::shell::UNKNOWN;
 
@@ -367,6 +368,14 @@ fn push(arguments: &[&str]) -> Option<Form> {
         return None;
     };
     let leased = name.ends_with("lease");
+    let lease = |(name, value): &(&str, Option<&str>)| {
+        let value = value.filter(|_| is(name, "--force-with-lease"))?;
+        let (name, commit) = value.split_once(':').unzip();
+        // All of it may be in a variable.
+        let commit = commit.or(value.contains(UNKNOWN).then_some(value));
+        Some((name.unwrap_or(value).to_owned(), commit.map(str::to_owned)))
+    };
+    let leases = given.options.iter().filter_map(lease).collect();
     // Of the others, only these go with force.
     if !(forced || deletes || leased) {
         let mut at = 0;
@@ -384,6 +393,7 @@ fn push(arguments: &[&str]) -> Option<Form> {
             words: words.into_iter().map(str::to_owned).collect(),
             deletes,
             leased,
+            leases,
         }),
         ordinary: leased,
     })
@@ -421,9 +431,14 @@ fn always(subcommand: &str, arguments: &[&str], settings: bool) -> Option<Form> 
     })
 }
 
+/// The name with which a push gives every branch.
+pub(super) const EVERY: &str = "refs/heads/*";
+
 /// What a command does to the branches, as far as its words tell.
 #[derive(Debug)]
 pub(super) enum Act {
+    /// Makes a repository in this folder, unless there is one.
+    Starts,
     /// Puts a new commit on top, or in the place of the last one.
     Commits {
         amends: bool,
@@ -466,7 +481,13 @@ pub(super) enum Act {
     },
     /// Gives a remote the commits of these names.
     Pushes(Vec<String>),
+    /// Puts a stash on top of the others, when there is anything to stash.
     Stashes,
+    /// Takes a stash off the list, or all of them with no name. One that stays has its changes in the folder again.
+    Unstashes {
+        which: Option<String>,
+        drops: bool,
+    },
     /// Makes a branch follow another one.
     Follows,
     /// Puts a worktree in another folder.
@@ -499,6 +520,15 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
         }]
     };
     match call.subcommand {
+        "init" => {
+            let given = Given::new(&before, "b", &["--initial-branch"]);
+            let plain = |(name, _): &(&str, Option<&str>)| {
+                ["q", "b"].contains(name) || is(name, "--quiet") || is(name, "--initial-branch")
+            };
+            let here = given.words.iter().all(|word| *word == ".");
+            let starts = here && given.options.iter().all(plain);
+            starts.then_some(Act::Starts).into_iter().collect()
+        }
         "commit" => {
             let given = commit(&call.arguments);
             let amends = given.has("", "--amend");
@@ -553,6 +583,8 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
         "fetch" => fetches(call, &before),
         "remote" => match before.first() {
             Some(&("remove" | "rm" | "prune")) => vec![Act::Forgets { tags: false }],
+            // Alone, it only names the remote.
+            Some(&"add") if call.fetches() == Fetched::Nothing => Vec::new(),
             // After these, the branches of the remote are others.
             Some(&("set-head" | "add" | "rename")) => vec![Act::Fetches(Vec::new())],
             Some(&"update") => {
@@ -602,12 +634,23 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
             }],
         },
         "tag" => {
-            let given = Given::new(&before, "mFu", &["--message", "--file", "--local-user"]);
+            // With any of these it lists tags.
+            let asks = [
+                "--points-at",
+                "--contains",
+                "--no-contains",
+                "--merged",
+                "--no-merged",
+            ];
+            let names = ["--message", "--file", "--local-user", "--sort", "--format"];
+            let given = Given::new(&before, "mFu", &[&names[..], &asks].concat());
             if given.has("d", "--delete") || given.has("f", "--force") {
                 return vec![Act::Forgets { tags: true }];
             }
-            let lists =
-                given.has("l", "--list") || given.has("n", "") || given.has("v", "--verify");
+            let lists = given.has("l", "--list")
+                || given.has("n", "")
+                || given.has("v", "--verify")
+                || asks.iter().any(|option| given.has("", option));
             match given.words.as_slice() {
                 [name, rest @ ..] if !lists => {
                     let to = rest.first().copied().unwrap_or("HEAD");
@@ -627,6 +670,8 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
         }
         "push" => {
             let given = push_words(&before);
+            let words = [given.words.as_slice(), &after.unwrap_or_default()].concat();
+            let has = |option: &&str| given.has("", option);
             let from = |word: &&str| {
                 word.trim_start_matches('+')
                     .split(':')
@@ -634,27 +679,44 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
                     .map(branch)
                     .map(str::to_owned)
             };
-            let mut names: Vec<String> = given.words.iter().skip(1).filter_map(from).collect();
-            if names.is_empty() {
+            let mut names: Vec<String> = words.iter().skip(1).filter_map(from).collect();
+            if ["--all", "--branches", "--mirror"].iter().any(has) {
+                names = vec![EVERY.to_owned()];
+            } else if names.is_empty() && !has(&"--tags") {
                 names.push("HEAD".to_owned());
             }
             names.retain(|name| !name.is_empty());
-            // One that deletes gives nothing.
-            if given.has("d", "--delete") {
+            // One that deletes gives nothing, nor does one that pushes only what the submodules have.
+            if given.has("d", "--delete") || given.value("", "--recurse-submodules") == Some("only")
+            {
                 names.clear();
             }
             // The guard does not follow a push to this repository itself.
-            if given.dry() || given.words.first() == Some(&".") {
+            if given.dry() || words.first() == Some(&".") {
                 Vec::new()
             } else {
                 vec![Act::Pushes(names)]
             }
         }
-        "stash" => match stash(&call.arguments).words.first() {
-            Some(&"branch") => vec![Act::Stashes, Act::Strays],
-            Some(&("list" | "show" | "create")) => Vec::new(),
-            _ => vec![Act::Stashes],
-        },
+        "stash" => {
+            let words = stash(&call.arguments).words;
+            let takes = |which: usize, drops| Act::Unstashes {
+                which: Some(words.get(which).copied().unwrap_or("0").to_owned()),
+                drops,
+            };
+            match words.first() {
+                Some(&("list" | "show" | "create")) => Vec::new(),
+                Some(&"apply") => vec![takes(1, false)],
+                Some(&"pop") => vec![takes(1, true)],
+                Some(&"drop") => vec![takes(1, true)],
+                Some(&"branch") => vec![takes(2, true), Act::Strays],
+                Some(&"clear") => vec![Act::Unstashes {
+                    which: None,
+                    drops: true,
+                }],
+                _ => vec![Act::Stashes],
+            }
+        }
         "bisect" => vec![Act::Strays],
         _ => Vec::new(),
     }
