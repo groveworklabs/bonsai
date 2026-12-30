@@ -9,6 +9,7 @@ function fault(skill, what) { print skill ": " what }
 function unread(what) {
   if (!(skill in broken)) fault(skill, what)
   broken[skill] = 1
+  unreadable = 1
 }
 
 # Puts each name that stands between backquotes in a list, with a value, and returns how many there were.
@@ -67,14 +68,24 @@ front && next_key >= 1 && next_key <= keys {
   if ($0 !~ "^  " this ": " name_form "( " name_form ")*$")
     unread("line " FNR " has to be `  " this ": ` and lowercase names, with one space between them and no more")
   value[skill, this] = substr($0, length(this) + 5)
+  n = split(value[skill, this], word, " ")
+  for (i = 1; i <= n; i++) {
+    if (word[i] == "none" && n > 1) unread("line " FNR ": `none` stands alone")
+    if (given[skill, this, word[i]]++) unread("line " FNR " names `" word[i] "` twice")
+  }
   next
 }
 
 front {
   if ($0 == "metadata:" && !next_key) next_key = 1
   else if (/^name: ./ && !(skill in name)) name[skill] = substr($0, 7)
-  else if (/^description: ./ && !(skill in description)) description[skill] = substr($0, 14)
-  else unread("line " FNR " does not belong in the front matter: it holds `name`, `description` and `metadata`, once each, on one line, and no other key")
+  else if (/^description: ./ && !(skill in description)) {
+    description[skill] = substr($0, 14)
+    # What a plain value of YAML can start with, and what would end it early.
+    if (description[skill] !~ /^[A-Za-z\200-\377]/ || description[skill] ~ /:[ \t]|[ \t]#|:$/ || tolower(description[skill]) ~ keyword)
+      unread("line " FNR ": YAML reads this description as something else: start with a letter, and write no `: `, no ` #` and no `:` at the end")
+    if (/bonsai:[A-Za-z0-9_-]/) unread("line " FNR ": a description loads no skill: write its name without `bonsai:`")
+  } else unread("line " FNR " does not belong in the front matter: it holds `name`, `description` and `metadata`, once each, on one line, and no other key")
   next
 }
 
@@ -112,9 +123,10 @@ FILENAME == "./bonsai/SKILL.md" && /^ *\|/ {
   }
 }
 
+# The level a skill stands on: above them all for the front door, and below for the conventions.
 function place(skill) {
-  if (skill == "bonsai") return 0
-  return skill == "conventions" ? 99 : level[value[skill, "layer"]]
+  if (skill == "conventions") return 99
+  return (value[skill, "layer"] in level) ? level[value[skill, "layer"]] : 0
 }
 
 function check_name(skill) {
@@ -146,14 +158,14 @@ function check_calls(skill, calls,    n, i, call, to) {
   for (i = 1; i <= n; i++) {
     to = call[i]
     declared[skill, to] = 1
-    if (to == "none") {
-      if (n > 1) fault(skill, "`none` stands alone in `calls`")
-    } else if (to == "any") {
+    if (to == "none") continue
+    if (to == "any") {
       if (skill != "bonsai") fault(skill, "`calls: any` is for the front door only: name the skills")
     } else if (to == "conventions") fault(skill, "`conventions` is not listed in `calls`, because every skill loads it")
     else if (!(to in exists)) fault(skill, "calls `" to "`, but there is no such skill")
     else {
-      if (!(skill in broken) && !(to in broken) && place(to) <= place(skill))
+      # A layer that is not known has no level to compare.
+      if ((to in outside || (value[to, "layer"] in level)) && place(to) <= place(skill))
         fault(skill, "calls `" to "`, which is not on a level below its own: calls go downward only")
       if (!((skill, to) in loads)) fault(skill, "declares that it calls `" to "`, but its text never says `bonsai:" to "`")
     }
@@ -164,7 +176,7 @@ function check_calls(skill, calls,    n, i, call, to) {
     if (to == "conventions" || (skill, to) in declared) continue
     if (!(to in exists)) fault(skill, "its text says `bonsai:" to "`, but there is no such skill")
     else if (calls != "any")
-      fault(skill, "its text says `bonsai:" to "`, which `calls` does not list: add it, or write `/bonsai " to "` to tell the user of it")
+      fault(skill, "its text says `bonsai:" to "`, which `calls` does not list: add it, write `/bonsai " to "` to tell the user of it, or write `" to "` without the prefix if this is no call")
   }
   if (!(skill in outside) && !((skill, "conventions") in loads_at_start))
     fault(skill, "its SKILL.md has to say that it loads `bonsai:conventions`")
@@ -173,9 +185,8 @@ function check_calls(skill, calls,    n, i, call, to) {
 function check_documents(skill, way,    n, i, document) {
   n = split(value[skill, way], document, " ")
   for (i = 1; i <= n; i++) {
-    if (document[i] == "none") {
-      if (n > 1) fault(skill, "`none` stands alone in `" way "`")
-    } else if (!(document[i] in kind)) fault(skill, "`" way ": " document[i] "` is not one of the kinds in the conventions")
+    if (document[i] == "none") continue
+    if (!(document[i] in kind)) fault(skill, "`" way ": " document[i] "` is not one of the kinds in the conventions")
     else if (way == "writes") written[document[i]] = 1
     else readers[++reading] = skill " " document[i]
   }
@@ -228,7 +239,8 @@ END {
   if (described >= 7000) fault("all skills", "their descriptions hold " described " characters and have to stay under 7000: shorten the longest")
   for (i = 1; i <= reading; i++) {
     split(readers[i], pair, " ")
-    if (!(pair[2] in written)) fault(pair[1], "reads `" pair[2] "`, which no skill writes: declare it once a skill does")
+    # A skill whose header cannot be read may be the one that writes it.
+    if (!unreadable && !(pair[2] in written)) fault(pair[1], "reads `" pair[2] "`, which no skill writes: declare it once a skill does")
   }
   for (i = 1; i <= row_count; i++) {
     split(rows[i], pair, " ")

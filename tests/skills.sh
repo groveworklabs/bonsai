@@ -37,8 +37,13 @@ check() {
   for dir in "$1"/skills/*/; do
     [ -s "$dir/SKILL.md" ] || echo "$(basename "$dir"): has no SKILL.md"
   done
-  # shellcheck disable=SC2046 # One argument for each file; a name with a space in it is not read, and fails.
-  (cd "$1/skills" && awk -f "$root/tests/skills.awk" "$bundled" $(find . -name '*.md' | sort)) ||
+  # Any other file would be one that nobody checks. A name with a space in it would be two arguments below.
+  readable='^\./[^/ ]+/(SKILL|references/[^ ]+)\.md$'
+  (cd "$1/skills" && find . ! -type d ! -name .DS_Store) | sort >"$tmp/files"
+  grep -vE "$readable" "$tmp/files" |
+    sed 's|^\./\(.*\)|skills/\1: a skill holds only SKILL.md, and .md files in references/ with no space in the name|'
+  # shellcheck disable=SC2046 # One argument for each file.
+  (cd "$1/skills" && awk -f "$root/tests/skills.awk" "$bundled" $(grep -E "$readable" "$tmp/files")) ||
     echo "all skills: awk could not read them"
 
   rules=$(characters <"$1/standing-rules.md")
@@ -46,9 +51,16 @@ check() {
   rm -rf "$far"
   mkdir -p "$far"
   cp "$1/launcher" "$1/standing-rules.md" "$1/engine-pin" "$far/"
+  # Every command that a hook runs is measured here, but for one: the guard's answer is the engine's, and so is its limit.
+  measured='session-start|subagent-start'
+  run=$(tr -d ' \n' <"$1/hooks/hooks.json" | grep -o '"command":"[^"]*"\(,"args":\[[^]]*]\)*')
+  [ -n "$run" ] || echo "hooks.json: no command can be read from it"
+  printf '%s\n' "$run" |
+    grep -vxE "(\"command\":\"\\$\{CLAUDE_PLUGIN_ROOT}/launcher\",\"args\":\[\"($measured|guard)\"])?" |
+    sed 's|^|hooks.json: tests/skills.sh has to measure this command, or exempt it with the reason: |'
   # Half of the 10,000 characters that Claude Code passes on whole. Which line follows the rules depends on where the
   # launcher looked for the engine: in the cache, where BONSAI_ENGINE says, or beside itself.
-  for hook in session-start subagent-start; do
+  for hook in $(echo "$measured" | tr '|' ' '); do
     rm -f "$far/bonsai"
     size=$({
       printed "$hook" ''
@@ -86,6 +98,7 @@ plugin() {
   made="$tmp/$1"
   mkdir -p "$made/skills"
   cp plugin/launcher plugin/standing-rules.md plugin/engine-pin "$made/"
+  cp -R plugin/hooks "$made/"
   cp -R plugin/skills/bonsai plugin/skills/conventions "$made/skills/"
   awk '!/^\| [a-z]/ || /^\| (front-door|conventions) /' plugin/skills/bonsai/SKILL.md >"$made/skills/bonsai/SKILL.md"
   description='Does one thing.'
@@ -176,17 +189,13 @@ skill sand technique debug none none none
 filler 3999 | sed 's/x/é/g' >"$made/standing-rules.md"
 verdict
 
-plugin 'a set with one fault in each skill'
-# Together the descriptions of so many skills are too long.
-description=$(filler 180)
-expect 'all skills: their descriptions hold'
-skill saw technique none none none none
-skill draw stage plan none none report
-
+plugin 'a set whose headers cannot be read'
 edited 'has no front matter' headless '1d'
 edited 'line 4 does not belong' tools "s/^metadata:/allowed-tools: Bash$newline&/"
 edited 'line 4 does not belong' folded "s/^metadata:/  and more$newline&/"
 edited 'line 4 does not belong' named-twice "s/^metadata:/name: named-twice$newline&/"
+edited 'line 4 does not belong' described-twice "s/^metadata:/description: And this.$newline&/"
+edited 'line 3 does not belong' described-as-nothing 's/^\(description: \).*/\1/'
 edited 'its front matter needs' undescribed '/^description:/d'
 edited 'its front matter needs' unfinished '/^  writes:/d'
 edited 'line 7 has to be `  calls: `' keyless '/^  calls:/d'
@@ -197,31 +206,63 @@ edited 'line 6 has to be `  stage: `' tabbed "s/^  stage/$(printf '\t')stage/"
 edited 'line 8 has to be `  reads: `' listed 's/^  reads: none/  reads: [report]/'
 edited 'line 8 has to be `  reads: `' numbered 's/^  reads: none/  reads: 7/'
 edited 'line 8 has to be `  reads: `' trailing 's/^  reads: none/& /'
+bad 'line 7: `none` stands alone' none-and-more loop none 'none saw' none none 'Load bonsai:saw.'
+bad 'line 9 names `report` twice' written-twice technique none none none 'report report'
+# YAML ends the first three early, and reads no text at all in the others.
+n=0
+for description in 'Answers a review, such as #12.' 'Takes one step: the next.' 'Takes these steps:' \
+  '>' '"Quoted."' '# later' '[one]' null Yes; do
+  n=$((n + 1))
+  bad 'line 3: YAML reads this description' "yaml-$n" technique none none none none
+done
+description='Does what bonsai:saw does.'
+bad 'line 3: a description loads no skill' loading technique none none none none
+description='Does one thing.'
+# No fault: one of the skills above may be the one that writes it.
+skill patient technique none none handoff none
+verdict
+
+plugin 'a set with one fault in each skill'
+skill saw technique none none none none
+skill draw stage plan none none report
 
 edited 'the name in its front matter' renamed 's/^name: .*/name: another/'
 bad 'a name is lowercase' Capital technique none none none none
 bad 'a name is lowercase' 404 technique none none none none
 bad 'YAML or a header gives' off technique none none none none
 bad 'YAML or a header gives' any technique none none none none
+bad 'YAML or a header gives' none technique none none none none
 bad 'Claude Code bundles' review technique none none none none
 expect 'empty: has no SKILL.md'
 mkdir "$made/skills/empty"
-edited 'the front door has to list it' unlisted ''
+bad 'the front door has to list it' unlisted technique none none none none
 change skills/bonsai/SKILL.md '/`unlisted`/d'
+bad 'the front door has to list it' listed-twice technique none none none none
+echo '| technique | `listed-twice` | Does one thing. |' >>"$made/skills/bonsai/SKILL.md"
 expect 'bonsai: its table lists `stage gone`'
 echo '| stage | `gone` | Is not there. |' >>"$made/skills/bonsai/SKILL.md"
 
-bad '`branch` is not one of the layers' no-layer branch none none none none
+# The first two have the same layer, and what calls one of them has no fault.
+bad '`branch` is not one of the layers' no-layer branch none saw none none 'Load bonsai:saw.'
+bad '`branch` is not one of the layers' no-layer-either branch none none none none
+skill of-no-layer loop none no-layer none none 'Load bonsai:no-layer.'
 bad '`front-door` is not one of the layers' second-door front-door none none none none
 bad '`sleep` is not one of the stages' no-stage technique sleep none none none
 bad '`debug verify` is not one of the stages' two-stages technique 'debug verify' none none none
 bad 'a stage skill owns a stage' ownerless stage none none none none
 bad 'the stage `plan` belongs to `draw`' second-owner loop plan none none none
 bad 'a skill of the layer `project` owns no stage' project-owner project verify none none none
+expect 'bonsai: a skill of the layer `front-door` owns no stage'
+change skills/bonsai/SKILL.md 's/^  stage: none/  stage: commit/'
+expect 'conventions: a skill of the layer `conventions` owns no stage'
+change skills/conventions/SKILL.md 's/^  stage: none/  stage: learn/'
 
 bad 'calls `draw`, which is not on a level below' upward technique none draw none none 'Load bonsai:draw.'
 bad 'calls `draw`, which is not on a level below' sideways style none draw none none 'Load bonsai:draw.'
 bad 'calls `bonsai`, which is not on a level below' to-the-door loop none bonsai none none 'Load bonsai:bonsai.'
+expect 'conventions: calls `saw`, which is not on a level below'
+change skills/conventions/SKILL.md 's/^  calls: none/  calls: saw/'
+echo 'Load bonsai:saw.' >>"$made/skills/conventions/SKILL.md"
 bad 'calls `nobody`, but there is no such skill' to-nobody loop none nobody none none 'Load bonsai:nobody.'
 bad 'declares that it calls `saw`' silent loop none saw none none 'Say that /bonsai saw comes next.'
 bad 'its text says `bonsai:saw`' undeclared loop none none none none 'Load bonsai:saw.'
@@ -232,39 +273,61 @@ bad '`conventions` is not listed in `calls`' over-declared loop none conventions
 edited 'its SKILL.md has to say that it loads' unruly 's/bonsai:conventions/the conventions/'
 reference unruly 'Load bonsai:conventions.'
 bad '`calls: any` is for the front door' anything loop none any none none
-bad '`none` stands alone in `calls`' none-and-saw loop none 'none saw' none none 'Load bonsai:saw.'
 
-bad '`none` stands alone in `writes`' none-and-report stage triage none none 'none report'
 bad '`reads: diary` is not one of the kinds' reads-diary technique none none diary none
 bad '`writes: diary` is not one of the kinds' writes-diary technique none none none diary
 bad 'reads `handoff`, which no skill writes' waiting technique none none handoff none
 
-edited 'SKILL.md holds 8000 bytes' heavy ''
-pad heavy 8000
-description=$(filler 200)
-edited 'its description holds 200 characters' wordy ''
-description=$(filler 180)
+skill holder technique none none none none
+reference holder 'Nothing to load.'
+for file in holder/notes.md holder/references/more.txt holder/references/other.MD 'holder/references/a name.md' loose.md; do
+  expect "skills/$file: a skill holds only"
+  echo 'Load bonsai:nobody.' >"$made/skills/$file"
+done
 
-# The largest chain that fits, and one that is a token longer. In each, ten skills are counted once, however often they
-# are called: the conventions, the loop skill, `middle` and seven that are as large as they may be.
+# Quotes that the JSON for a subagent has to escape.
+filler 3000 | tr x '"' >"$made/standing-rules.md"
+expect 'launcher subagent-start: prints up to'
+expect 'hooks.json: tests/skills.sh has to measure this command, or exempt it with the reason: "command":"${CLAUDE_PLUGIN_ROOT}/launcher","args":["stop"]'
+change hooks/hooks.json 's/"guard"/"stop"/'
+verdict
+
+plugin 'a set in which everything is as large as it may be'
+# Ten skills that a loop can load, each counted once: the conventions, itself, `middle` and seven of the largest.
+description=$(filler 190)
 seven='load-1 load-2 load-3 load-4 load-5 load-6 load-7'
 for n in 1 2 3 4 5 6 7; do
   skill "load-$n" technique none none none none
   pad "load-$n" 7999
 done
-loads=$(echo "$seven" | sed 's/load/bonsai:load/g')
-skill middle stage audit "$seven" none none "$loads"
+skill middle stage audit "$seven" none none "$(echo "$seven" | sed 's/load/bonsai:load/g')"
 pad middle 1000
-conventions=$(wc -c <"$made/skills/conventions/SKILL.md")
-fits=$(((25000 - 10 * 250) * 3 - conventions - 7 * 7999 - 1000))
-skill longest-chain loop none "middle $seven" none none "bonsai:middle $loads"
-pad longest-chain "$fits"
-bad 'the skills it can load come to more than' too-long-chain loop none middle none none 'Load bonsai:middle.'
-pad too-long-chain $((fits + 3))
+skill longest-chain loop none 'middle load-1' none none 'Load bonsai:middle and bonsai:load-1.'
+pad longest-chain $(((25000 - 10 * 250) * 3 - $(wc -c <"$made/skills/conventions/SKILL.md") - 7 * 7999 - 1000))
+skill heavy technique none none none none
+pad heavy 7999
+description=$(filler 199)
+skill wordy technique none none none none
+description=$(filler 190)
+left=$((6999 - $(sed -n 's/^description: //p' "$made"/skills/*/SKILL.md | tr -d '\n' | wc -c)))
+while [ "$left" -gt 190 ]; do
+  skill "more-$left" technique none none none none
+  left=$((left - 190))
+done
+description=$(filler "$left")
+skill last technique none none none none
+filler 3999 >"$made/standing-rules.md"
+verdict
 
-# Quotes that the JSON for a subagent has to escape.
-filler 3000 | tr x '"' >"$made/standing-rules.md"
-expect 'launcher subagent-start: prints up to'
+# One character more of each.
+expect "longest-chain: the skills it can load come to more than"
+expect "heavy: SKILL.md holds 8000 bytes"
+for name in longest-chain heavy; do change "skills/$name/SKILL.md" '/^Load/s/$/x/'; done
+expect 'wordy: its description holds 200 characters'
+expect 'all skills: their descriptions hold 7000 characters'
+change skills/wordy/SKILL.md 's/^description: /&x/'
+expect 'standing-rules.md: holds 4000 characters'
+printf x >>"$made/standing-rules.md"
 verdict
 
 plugin 'a set whose lists cannot be read'
@@ -278,21 +341,30 @@ change skills/bonsai/SKILL.md 's/calls: any/calls: none/'
 expect 'conventions: its layer has to be'
 change skills/conventions/SKILL.md 's/layer: conventions/layer: project/'
 change skills/bonsai/SKILL.md 's/^| conventions |/| project |/'
-filler 4400 >"$made/standing-rules.md"
-expect 'standing-rules.md: holds 4400 characters'
-expect 'launcher session-start: prints up to'
+expect 'launcher session-start: prints less'
+expect 'launcher subagent-start: prints less'
+echo 'exit 0' >"$made/launcher"
+expect 'hooks.json: no command can be read'
+echo '{}' >"$made/hooks/hooks.json"
 verdict
 
-plugin 'a set with another launcher and a file that cannot be read'
-# One hook prints nothing. The other prints too much, but only where BONSAI_ENGINE names an engine.
-cat >"$made/launcher" <<'END'
-#!/bin/sh
-[ "$1" != session-start ] || [ -z "$BONSAI_ENGINE" ] || head -c 5000 /dev/zero | tr '\0' x
-END
-expect 'launcher session-start: prints up to 5000'
-expect 'launcher subagent-start: prints less'
+plugin 'a set with a file that is not there'
+ln -s nowhere "$made/skills/conventions/references/gone.md"
 expect 'all skills: awk could not read'
-echo 'A name with a space.' >"$made/skills/conventions/references/a name.md"
 verdict
+
+# One character over the limit for one hook and one place of the engine, and just under it for every other.
+for most in 'session-start cache' 'session-start variable' 'session-start beside' 'subagent-start cache'; do
+  plugin "a set with a launcher that prints most at $most"
+  cat >"$made/launcher" <<END
+#!/bin/sh
+if [ -n "\$BONSAI_ENGINE" ]; then place=variable; elif [ -f "\${0%/*}/bonsai" ]; then place=beside; else place=cache; fi
+size=4999
+[ "\$1 \$place" != "$most" ] || size=5000
+head -c \$size /dev/zero | tr '\\0' x
+END
+  expect "launcher ${most% *}: prints up to 5000"
+  verdict
+done
 
 exit "$failed"
