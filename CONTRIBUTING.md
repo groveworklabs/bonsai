@@ -26,6 +26,8 @@ Where GitHub offers rulesets to this repository, three active GitHub Repository 
 - **Required status checks and code scanning results:** The same as `main`. A pull request need not be brought up to date with the epic's branch before it merges, so a merge does not re-run CI on every other open pull request; the next task pull request and the epic pull request test the combined state.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
 
+**`Engine (macOS)` is skipped for documents.** GitHub has too few Apple silicon machines, so a job can wait a long time for one, and the job is skipped when every file that a pull request into an epic's branch changes is on the list in `scripts/documents-only.sh`. GitHub counts a skipped job as passed, so anything else makes it run: one other file, a comparison that fails, a pull request into `main` and a push to `main`. A document that the engine's tests or the launcher read, such as `engine/guard-list.md`, stays off the list. The skills are on it, because `tests/skills.sh` reads them in the same way on Linux. After the base of a pull request is changed, close it and open it again: GitHub does not run CI again for that by itself. The checks on Linux always run, because they start at once and take about two minutes.
+
 To keep GitHub Actions time down, nothing runs on a push to an epic's branch, and the epic pull request is opened only when the epic's sub-issues are done.
 
 That includes CodeQL, so a task pull request has no analysis of its base to be compared with. Its `CodeQL` check needs none: it reports the alerts inside the lines the pull request changes. The epic pull request is analysed too, and its lines are the whole epic's. Analysing each push would add about three minutes of runner time to every merge, only to show earlier what the epic pull request shows.
@@ -94,7 +96,7 @@ PR titles and squash commit messages must follow [Conventional Commits](https://
 Allowed types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `perf`, `security`, `build`, `revert`.
 Use `!` before `:` (e.g., `feat(api)!: ...`) for breaking changes.
 
-> **Enforced automatically:** The `PR Conventions` GitHub Actions workflow validates the branch name, the PR title and where the pull request points on every pull request.
+> **Enforced automatically:** The `PR Conventions` GitHub Actions workflow validates the branch name, the PR title, where the pull request points, its `area:` labels and its milestone on every pull request.
 
 **Examples:**
 
@@ -115,6 +117,7 @@ All pre-GA work is tracked under the single **`v1.0.0`** GitHub Milestone:
 - **`[v0.N.0]` Parent Issues (`epic`):** Track each vertical release phase and its exit criteria.
 - **Sub-Issues:** Linked natively under their parent phase issue.
 - **Linking PRs:** The task pull request that completes a sub-issue uses `Closes #<number>` in its description; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`. GitHub acts on `Closes` only in a pull request that targets the default branch, so a sub-issue is closed by hand when its task pull request merges, which updates its parent's progress. The epic pull request targets `main`, and its `Closes #<number>` closes the epic.
+- **Labels and milestone:** Every pull request carries the `area:` labels of its issue, or those that fit when it has none, and its issue's milestone, if the issue has one. The `epic` label is for the parent issue only. The `PR Conventions` check refuses a pull request with no `area:` label, or without the milestone of the issue that a line of its description closes or refers to. A contributor from outside cannot set them, so a maintainer does.
 
 Each sub-issue is sized for one or two focused task pull requests and owns one task branch. No branch carries work for two issues, and each task pull request addresses exactly one sub-issue.
 
@@ -148,7 +151,7 @@ Two kinds of pull request are the exception. They target `main` directly, and th
 
 Before requesting review or merging a PR, verify:
 
-1. Branch name and PR title pass the `PR Conventions` check.
+1. Branch name, PR title, `area:` labels and milestone pass the `PR Conventions` check.
 2. A task PR links its one sub-issue with `Closes #N`, or `Refs #N` if a later PR will complete it; an epic PR links its epic.
 3. Tests cover both happy paths and failure/edge cases, and `make lint`, `make test` and `make build` pass.
 4. A task PR targets its epic's branch. A fresh subagent has reviewed the diff, and its findings are triaged.
