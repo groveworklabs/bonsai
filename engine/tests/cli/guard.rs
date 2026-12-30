@@ -1,8 +1,10 @@
-//! Holds the guard to `engine/guard-list.md`. Every repository here is made for one test, in a temporary folder.
+//! Holds the guard to `docs/guard-list.md`. Every repository here is made for one test, in a temporary folder.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -249,8 +251,11 @@ fn submodule(folder: &Path, state: &str) {
 }
 
 /// Runs the guard on a hook's input, from a file so that nothing waits on a pipe.
-fn guard_on(folder: &Path, input: &str, change: impl FnOnce(&mut Command)) -> Output {
-    let file = folder.with_extension("input");
+fn guard_on(input: &str, change: impl FnOnce(&mut Command)) -> Output {
+    static INPUTS: AtomicUsize = AtomicUsize::new(0);
+    let number = INPUTS.fetch_add(1, Ordering::Relaxed);
+    let name = format!("bonsai-{}-{number}.input", std::process::id());
+    let file = std::env::temp_dir().join(name);
     fs::write(&file, input).unwrap();
     let mut engine = super::engine(&["guard"]);
     isolated(&mut engine).stdin(fs::File::open(&file).unwrap());
@@ -294,63 +299,126 @@ fn answer(output: &Output) -> Option<(String, String)> {
 
 fn ask(folder: &Path, command: &str) -> Option<(String, String)> {
     let input = input(command, folder, false).to_string();
-    answer(&guard_on(folder, &input, |_| {}))
+    answer(&guard_on(&input, |_| {}))
 }
 
-/// Runs the guard on one row of the list, and says what is wrong with its answer.
-fn check(number: usize, row: &str) -> Option<String> {
-    let cells = row.strip_suffix(" |").unwrap().rsplitn(4, " | ");
-    let [expected, by, state, command] = cells.collect::<Vec<_>>().try_into().unwrap();
-    let command = command.strip_prefix("| ").unwrap();
-    // A command that holds a backquote stands between two of them and spaces.
-    let command = match command.strip_prefix("``") {
-        Some(command) => command.strip_suffix(" ``").unwrap(),
-        None => command.trim_matches('`'),
-    };
-    let command = command.replace("\\|", "|");
-    let command = command.replace('⏎', "\n").replace('␍', "\r");
-    let subagent = match by {
-        "main" => false,
-        "subagent" => true,
-        _ => panic!("nobody the guard knows: {by}"),
-    };
+/// One row of the list.
+struct Row {
+    text: &'static str,
+    command: String,
+    state: &'static str,
+    subagent: bool,
+    expected: &'static str,
+}
 
-    let folder = Folder::new(&format!("list-{number}"));
-    let inside = repository(&folder.0, state);
-    let status = || match state {
-        "outside" | "broken" => String::new(),
-        _ => git(&folder.0, "status --porcelain --ignored") + &git(&folder.0, "stash list"),
-    };
-    let before = status();
-    let input = input(&command, &inside, subagent).to_string();
-    let answer = answer(&guard_on(&folder.0, &input, |_| {}));
-    assert_eq!(status(), before, "the guard changed something: {row}");
-    let given = answer.as_ref().map_or("nothing", |(decision, _)| decision);
-    (given != expected).then(|| format!("{row}\n    the guard answered {answer:?}"))
+impl Row {
+    fn new(text: &'static str) -> Self {
+        let cells = text.strip_suffix(" |").unwrap().rsplitn(4, " | ");
+        let [expected, by, state, command] = cells.collect::<Vec<_>>().try_into().unwrap();
+        let command = command.strip_prefix("| ").unwrap();
+        // A command that holds a backquote stands between two of them and spaces.
+        let command = match command.strip_prefix("``") {
+            Some(command) => command.strip_suffix(" ``").unwrap(),
+            None => command.trim_matches('`'),
+        };
+        let command = command.replace("\\|", "|");
+        Self {
+            text,
+            command: command.replace('⏎', "\n").replace('␍', "\r"),
+            state,
+            subagent: match by {
+                "main" => false,
+                "subagent" => true,
+                _ => panic!("nobody the guard knows: {by}"),
+            },
+            expected,
+        }
+    }
+
+    /// Runs the guard on it in the folder of its state, and says what is wrong with the answer.
+    fn check(&self, inside: &Path) -> Option<String> {
+        let input = input(&self.command, inside, self.subagent).to_string();
+        let answer = answer(&guard_on(&input, |_| {}));
+        let given = answer.as_ref().map_or("nothing", |(decision, _)| decision);
+        (given != self.expected)
+            .then(|| format!("{}\n    the guard answered {answer:?}", self.text))
+    }
+}
+
+/// A repository in a state of the list. The guard only reads, so every row about the state shares it.
+struct State {
+    name: &'static str,
+    folder: Folder,
+    inside: PathBuf,
+    before: String,
+}
+
+impl State {
+    fn new(name: &'static str) -> Self {
+        let folder = Folder::new(name);
+        let inside = repository(&folder.0, name);
+        let before = Self::status(name, &folder.0);
+        Self {
+            name,
+            folder,
+            inside,
+            before,
+        }
+    }
+
+    fn status(name: &str, folder: &Path) -> String {
+        match name {
+            "outside" | "broken" => String::new(),
+            _ => git(folder, "status --porcelain --ignored") + &git(folder, "stash list"),
+        }
+    }
+}
+
+/// Does the same to every item, eight at a time.
+fn on_each<Item: Sync, Result: Send>(
+    items: &[Item],
+    work: impl Fn(&Item) -> Result + Sync,
+) -> Vec<Result> {
+    let next = AtomicUsize::new(0);
+    let take = || items.get(next.fetch_add(1, Ordering::Relaxed));
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..8)
+            .map(|_| scope.spawn(|| std::iter::from_fn(take).map(&work).collect::<Vec<_>>()))
+            .collect();
+        let results = threads
+            .into_iter()
+            .flat_map(|thread| thread.join().unwrap());
+        results.collect()
+    })
 }
 
 #[test]
 fn every_command_on_the_list_gets_its_answer() {
-    let (_, table) = include_str!("../../guard-list.md")
+    let (_, table) = include_str!("../../../docs/guard-list.md")
         .split_once("| Command | State | Run by | Answer |\n")
         .unwrap();
-    let rows: Vec<_> = table.lines().skip(1).enumerate().collect();
+    let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
     assert_eq!(rows.len(), 696);
-    let wrong: Vec<String> = std::thread::scope(|scope| {
-        let parts: Vec<_> = rows
-            .chunks(rows.len().div_ceil(8))
-            .map(|part| {
-                scope.spawn(|| {
-                    let wrong = part.iter().filter_map(|(number, row)| check(*number, row));
-                    wrong.collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        let parts = parts.into_iter().flat_map(|part| part.join().unwrap());
-        parts.collect()
-    });
+    let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
+    let states = on_each(&Vec::from_iter(names), |name| State::new(name));
+    let places: BTreeMap<_, _> = states
+        .iter()
+        .map(|state| (state.name, state.inside.as_path()))
+        .collect();
+    let wrong = on_each(&rows, |row| row.check(places[row.state]));
+    let wrong: Vec<_> = wrong.into_iter().flatten().collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    for State {
+        name,
+        folder,
+        before,
+        ..
+    } in &states
+    {
+        let after = State::status(name, &folder.0);
+        assert_eq!(&after, before, "the guard changed something: {name}");
+    }
 }
 
 #[test]
@@ -450,7 +518,6 @@ fn the_question_says_why_the_guard_cannot_tell() {
 
 #[test]
 fn an_input_with_no_command_gets_no_answer() {
-    let folder = Folder::new("inputs");
     for input in [
         "",
         "git reset --hard",
@@ -462,7 +529,7 @@ fn an_input_with_no_command_gets_no_answer() {
         r#"{"tool_input": "git reset --hard"}"#,
         &"[".repeat(100_000),
     ] {
-        let output = guard_on(&folder.0, input, |_| {});
+        let output = guard_on(input, |_| {});
         assert_eq!(answer(&output), None, "{input:.60}");
     }
 }
@@ -471,7 +538,7 @@ fn an_input_with_no_command_gets_no_answer() {
 fn what_the_guard_cannot_read_is_asked_about() {
     let folder = Folder::new("unread");
     repository(&folder.0, "clean");
-    let decision = |input: &str| answer(&guard_on(&folder.0, input, |_| {})).unwrap();
+    let decision = |input: &str| answer(&guard_on(input, |_| {})).unwrap();
 
     let long = format!("git status # {}", "x".repeat(5 << 20));
     let (oversized, reason) = decision(&input(&long, &folder.0, false).to_string());
@@ -527,7 +594,7 @@ fn a_missing_or_slow_git_is_asked_about_in_time() {
     let harmless = input("git status", &folder.0, false).to_string();
     let with_programs = |input: &str| {
         let start = Instant::now();
-        let output = guard_on(&folder.0, input, |engine| {
+        let output = guard_on(input, |engine| {
             engine.env("PATH", &programs.0);
         });
         assert!(start.elapsed() < Duration::from_millis(1950), "{input}");
@@ -581,7 +648,7 @@ fn a_git_that_ends_its_output_and_stays_is_asked_about() {
     program(&programs.0, &stays);
     let listed = input("git reset --hard", &folder.0, false).to_string();
     let start = Instant::now();
-    let output = guard_on(&folder.0, &listed, |engine| {
+    let output = guard_on(&listed, |engine| {
         engine.env("PATH", &programs.0);
     });
     // Far from both the guard's deadline and the end of the sleep, so that a slow machine passes.
@@ -609,7 +676,7 @@ fn a_command_that_is_not_listed_starts_no_git() {
     program(&programs.0, &format!("echo x > '{}'\n", mark.display()));
     let marks = |command: &str| {
         let input = input(command, &folder.0, false).to_string();
-        guard_on(&folder.0, &input, |engine| {
+        guard_on(&input, |engine| {
             engine.env("PATH", &programs.0);
         });
         mark.exists()
@@ -647,7 +714,7 @@ fn a_filter_of_the_repository_does_not_run() {
     fs::write(&file, settings).unwrap();
     let asked = |command: &str, global: &Path| {
         let input = input(command, &folder.0, false).to_string();
-        answer(&guard_on(&folder.0, &input, |engine| {
+        answer(&guard_on(&input, |engine| {
             engine.env("GIT_CONFIG_GLOBAL", global);
         }))
         .map(|(decision, reason)| {
@@ -835,7 +902,7 @@ fn an_inherited_way_to_match_paths_can_be_turned_off_in_the_command() {
     repository(&folder.0, "unstaged");
     let command = r#"git --no-literal-pathspecs checkout "*.txt""#;
     let input = input(command, &folder.0, false).to_string();
-    let output = guard_on(&folder.0, &input, |engine| {
+    let output = guard_on(&input, |engine| {
         engine.env("GIT_LITERAL_PATHSPECS", "1");
     });
     assert_eq!(answer(&output).unwrap().0, "ask");

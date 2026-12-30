@@ -1,5 +1,5 @@
 //! The guard: answers whether a shell command may run without the user being asked. The forms it knows, and the answer
-//! to each, are in `engine/guard-list.md`; the two change together.
+//! to each, are in `docs/guard-list.md`; the two change together.
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, Read};
