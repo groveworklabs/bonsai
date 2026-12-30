@@ -62,7 +62,7 @@ These are the rules of the chosen stack: Markdown skills, a POSIX shell launcher
 - **Launcher hygiene:** POSIX `sh` only, clean under ShellCheck, and tested under more than one shell. In hook mode it prints only the standing rules, the lines that say the engine cannot be run, or what the engine printed.
 - **Fixtures are written by hand.** There is no earlier implementation to record them from, so a fixture states what the output should be, not what it happened to be.
 - **Before changing a skill, a hook or the manifest, read Claude Code's plugin documentation.** `docs/platform-findings.md` says which of the platform behaviours ADR-0001 rests on hold, under which conditions, and what has not been tried.
-- **Verification before pushing:** run `make lint`, `make test` and `make build`. Between them they run every check of the CI workflow. `make fmt` applies the formatting that `make lint` checks. `CONTRIBUTING.md` section 7 lists the tools they need.
+- **Verification before pushing:** run `make lint`, `make test` and `make build`. Between them they run every check of the CI workflow but one: on the way to `main`, CI also refuses a pinned version with no checksums. `make fmt` applies the formatting that `make lint` checks. `CONTRIBUTING.md` section 7 lists the tools they need.
 
 ## 4. Git, Branch and Pull Request Workflow
 
