@@ -20,7 +20,7 @@ A verdict does not cover what stands under "Not tried".
 | 9 | A long poll is held for minutes and its event reaches the agent | Held | Live mode waits with a background command, not with the Monitor tool | An interactive session; longer than six minutes | [#82] |
 | 10 | Which browser saves a picture, of what area, size and density | Held: both do | The window only, with fewer pixels than the screen; the Browser pane also changes colours | Any pixel density but 2; a second window size | [#82] |
 
-Every run was made on 2026-12-28 or 2026-12-29 and on macOS; the machine runs 27.3 (build 26C62), read on 2026-12-29 after the runs. No Claude Code session was run on Linux. "Headless" means `claude -p`. A "scripted model" is a local stand-in for the model API: it records what Claude Code sends and returns prepared replies, while Claude Code, its hooks and its permission handling are real.
+Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and on macOS; the machine runs 27.3 (build 26C62), read on 2026-12-29 after the runs. No Claude Code session was run on Linux. "Headless" means `claude -p`. A "scripted model" is a local stand-in for the model API: it records what Claude Code sends and returns prepared replies, while Claude Code, its hooks and its permission handling are real.
 
 ## 1. The front door
 
@@ -49,7 +49,7 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS; the machine runs 27
 - **What to know:**
   - A subagent is recognised by `agent_id` in the hook's input. `agent_type` is no sign of one, because a main session started with `--agent` has it too.
   - The hook's working folder follows a `cd` from an earlier shell call, by [a comment on #12](https://github.com/groveworklabs/bonsai/issues/12#issuecomment-8173495535).
-- **Not tried:** `deny` for a subagent in `auto`, which would not start against a scripted model; `auto` with its own classifier deciding, because an allow rule was in place; `ask` on screen in `bypassPermissions` and `dontAsk`; a real model. The guard has changed since, in the review of #77 and in [#79]. On Claude Code 2.1.358 the review of the whole epic ran part of this again ([#88]), with the guard as it was at `1820f7e`: `ask` on screen in `auto`, and `ask` and a subagent's `deny` in headless sessions with Bash allowed and in `bypassPermissions`. The work was kept every time.
+- **Not tried:** `deny` for a subagent in `auto`, which would not start against a scripted model; `auto` with its own classifier deciding, because an allow rule was in place; `ask` on screen in `bypassPermissions` and `dontAsk`. The guard has changed since, in the review of #77 and in [#79]. On Claude Code 2.1.358 the review of the whole epic ran part of this again ([#88]), with the guard as it was at `1820f7e`: `ask` on screen in `auto`, and `ask` and a subagent's `deny` in headless sessions with Bash allowed and in `bypassPermissions`. The work was kept every time. Section 5 says how the published engine did with a real model.
 
 ## 4. After compaction
 

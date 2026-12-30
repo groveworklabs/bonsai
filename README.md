@@ -19,7 +19,7 @@ Then start a new Claude Code session. `/bonsai` lists the skills, and `/bonsai <
 
 **Install the engine too: without it there is no guard,** and Bonsai does not ask before a git command destroys uncommitted work. In the new session, ask the agent to install Bonsai's engine. Bonsai has told it the command, which downloads one file from this repository's releases and checks it against a checksum in the plugin. There is an engine for Macs with Apple silicon and for Linux.
 
-If the agent says that this copy of the plugin has no engine to install, the copy is older than the first engine. Run `claude plugin marketplace update bonsai`, then uninstall the plugin and install it again: an update of the plugin does not bring it.
+If the agent says on one of these machines that this copy of the plugin has no engine to install, the copy is older than the first engine. Run `claude plugin marketplace update bonsai`, uninstall the plugin and install it again, because an update of the plugin does not bring the engine. Then start a new session and ask again.
 
 ## Why Bonsai?
 
