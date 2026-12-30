@@ -258,7 +258,7 @@ A pull request that changes how a skill behaves reports the result of `make eval
 
 `make eval` builds the engine and runs every case under `evals/` with `claude plugin eval`, three times with the plugin and three times without it. It fails when a case scores below 1.00 with the plugin. A case that passes without the plugin proves nothing, so `W/OUT` must be below 1.00 as well. The report stays on your machine, and the next run replaces it.
 
-Every case adds to what `make eval` costs and to the time it takes. The table gives the cost of each case and of the whole run, at list price. While you work on a skill, run only its case: after one `make eval`, copy your change into `target/eval` and add `--case <name>` to the last command of the target.
+Every case adds to what `make eval` costs and to the time it takes. The table gives the cost of each case and of the whole run, at list price. While you work on a skill, run only its case: after one `make eval`, copy your change into `target/eval` and add `--case <name>` to the last command of the target. That leaves its report in `target/eval`, and the next `make eval` replaces it.
 
 The command passes three things on to the runner:
 

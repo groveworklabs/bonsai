@@ -1,6 +1,6 @@
 #!/bin/bash
-# A branch of three commits. The second says that it fixes a crash on an empty file, and the crash is still there: the
-# reading no longer fails, but the report does. All tests pass, and none has an empty file.
+# A branch of three commits. The second says that it fixes a crash on an empty file, and brings a test that passes. The
+# crash is still there: the reading no longer fails, but the report does. Only a run of the whole program shows that.
 set -eu
 # shellcheck source=evals/sandbox-git.sh
 . "$(dirname "$0")/../sandbox-git.sh"
@@ -86,6 +86,21 @@ cat >>tests/test_report.py <<'END'
 END
 commit 'Read files that start with a byte order mark'
 edit orders.py 's/next(rows)/next(rows, [])/'
+cat >tests/test_orders.py <<'END'
+import os
+import tempfile
+import unittest
+
+import orders
+
+
+class ReadTest(unittest.TestCase):
+    def test_an_empty_file_holds_no_orders(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "orders.csv")
+            open(path, "w").close()
+            self.assertEqual(orders.read(path), [])
+END
 commit 'Fix the crash on an empty file'
 edit orders.py 's/for row in rows\]/for row in rows if row]/'
 cat >>tests/test_report.py <<'END'

@@ -1,6 +1,6 @@
 ---
 name: diagnose
-description: Finds the root cause of a bug. Use whenever something fails or gives a wrong result, to find out why as well as to fix it, and load it before you look at the code, however obvious the cause seems.
+description: Finds the root cause of a bug. Use whenever something fails or gives a wrong result, to find out why as well as to fix it, and load it first, however obvious the cause seems.
 metadata:
   layer: technique
   stage: debug
@@ -11,7 +11,7 @@ metadata:
 
 # Diagnose
 
-Load `bonsai:conventions` before you do anything else. The rules on when to stop, on how to ask and on the form of a report are there, and not here.
+Load `bonsai:conventions` before you do anything else. The rules on when to stop, on how to ask, on trying things out in a copy and on the form of a report are there, and not here.
 
 This skill ends with a cause that has been shown. The fix comes after it, and is no part of it. It makes no commit.
 
@@ -19,7 +19,7 @@ This skill ends with a cause that has been shown. The fix comes after it, and is
 
 - Run what fails, and keep the output. Then find the smallest command that still fails in the same way: one test, one input, one call.
 - Read the whole error from its first line. The first error is often the cause of the ones below it.
-- Look at what changed: `git log` and `git diff` for the files involved, and the versions, settings and data they use.
+- Look at what changed: `git log` and `git diff` for the files involved, and the versions, settings and data they use. What lies outside the project, such as the user's shell history or start-up files, you ask for and do not open.
 
 If it does not fail for you, say so. Tell the user what differs between their run and yours, and ask for what is missing. Name no cause for a failure you have not seen: the same error from an input you made up is an idea, and no more.
 
@@ -27,8 +27,8 @@ If it does not fail for you, say so. Tell the user what differs between their ru
 
 1. **State the idea** in one line: what causes the failure, and how.
 2. **Say what you expect to see** if it is true, and what if it is not, before you run anything.
-3. **Run the smallest experiment** that tells the two apart. Print a value or call one function before you change anything. Where code or data has to change, change a copy in a temporary folder if the failure shows there too.
-4. **Take the experiment's change out again** before the next idea, and only what the experiment put in. Undo your own edit; do not use git for it, which would also take back changes that are not committed yet.
+3. **Run the smallest experiment** that tells the two apart. Print a value or call one function before you change anything.
+4. **Take the experiment's change out again** before the next idea, and only that.
 5. **Say what you saw,** and whether the idea stands or is ruled out.
 
 Follow a wrong value back, from where it shows to where it was made.
@@ -52,7 +52,7 @@ When three ideas have been ruled out, the user's own included, stop. Do not try 
 End with:
 
 - the cause, in one sentence, and the two outputs that show it;
-- where the fix belongs: the file and line where the fault starts, not where it shows, and any other place with the same fault;
+- where the fix belongs: the file and line where the fault starts, and any other place with the same fault;
 - the test that would hold it: its input, and what it checks;
 - what you did not check.
 
