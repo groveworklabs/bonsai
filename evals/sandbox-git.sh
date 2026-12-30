@@ -1,0 +1,13 @@
+# shellcheck shell=sh
+# A scaffold script sources this file, so that `git` runs in the eval runner's sandbox on a Mac. `/usr/bin/git` there
+# only looks up the real one, and the sandbox refuses to read where that is.
+# It writes into the temporary home that the runner gives each run, and into no other.
+eval "own=~$(id -un)"
+if [ "$HOME" != "${own:?}" ] && [ ! -e "$HOME/.zshrc" ] && tools=$(xcode-select -p 2>/dev/null); then
+  mkdir -p "$HOME/bin"
+  printf '#!/bin/sh\nexec "%s/usr/bin/git" "$@"\n' "$tools" >"$HOME/bin/git"
+  chmod +x "$HOME/bin/git"
+  for file in .zshenv .zshrc .bashrc; do
+    echo "export PATH=\"$HOME/bin:\$PATH\"" >"$HOME/$file"
+  done
+fi
