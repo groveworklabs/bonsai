@@ -78,8 +78,8 @@ The orders page gets a button that downloads the orders on show as a CSV file.
 
 - **A tick, `- [x]`, means that the step's proof was run and passed, or that the user gave it, and that the step is committed.** Tick the step after the proof has passed, and commit the tick together with the step. A tick that is not committed does not count. If git does not track the plan, tick the step after its commit.
 - **To start a plan, or to go on with one:**
-  1. Find its latest copy, even when the plan says `branch: none`. A plan changes on its own branch, so the copy in front of you can be old, or missing. `git log --all --source --oneline -- <plan>` names the branch of each change.
+  1. Run `git fetch`, and find its latest copy, even when the plan says `branch: none`. A plan changes on its own branch, so the copy in front of you can be old, or missing. `git log --all --source --oneline -- <plan>` names the branch of each change.
   2. Look at `git status` before you switch to that branch. Changes that are there already are not the step's: leave them out of every commit.
   3. Where `git worktree list` shows the branch in another worktree, work there. Otherwise switch to it, or create it if no copy names one. If git refuses, or if a step has to change a file that holds such changes, stop and ask.
-  4. Read the plan again on its branch, and start at the first step with no tick in the committed copy, `git show HEAD:<plan>`. Uncommitted changes that were already on that branch are probably that step's unfinished work: look at them, and do not discard them.
+  4. Read the plan again on its branch, and start at the first step with no tick in the committed copy, `git show HEAD:<plan>`, or in the file itself if git does not track it. Uncommitted changes that were already on that branch are probably that step's unfinished work: look at them, and do not discard them.
 - **When the plan has to change,** change it once the user has agreed, and change only steps with no tick. A ticked step stays as it is. A fault in one gets a new step, after the last ticked one, with the next free number.

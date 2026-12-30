@@ -30,25 +30,25 @@ At each of these four points, show the user what is asked for here and wait for 
 
 - Look, do not guess, in the checkout the step is about: `git -C <path>` for another worktree. Read what the commands print first: never look and remove in one command.
   - Files: `git status --short --ignored --untracked-files=normal`. Look inside a folder that it shows as one line.
-  - Commits: `git log <branch, or HEAD> --not <main branch> --remotes`. `--remotes` is what this clone last saw, so count a commit as pushed only if `git ls-remote --heads <remote> <branch>` shows the same commit as `<remote>/<branch>`.
+  - Commits: `git log HEAD <branch> --not --remotes <main branch>`, without `<main branch>` when the step changes that one. `--remotes` is what this clone last saw, so count a commit as pushed only if `git ls-remote <remote> refs/heads/<branch>` shows the same commit as `<remote>/<branch>`.
   - Stashes and worktrees: `git stash list`, `git worktree list`.
   - Before a force push: `git fetch`, then `git log <remote>/<branch> --not <branch>`. Everyone loses those commits.
-- List by name what would be lost, and separately what git could give back. If nothing would be lost, say so and still wait. No answer means nothing is removed.
+- List by name what would be lost, and separately what git could give back. If nothing would be lost, say so and still wait.
 - Four things need no question. Say afterwards what you removed or changed. In doubt whether you made a thing in this session, or whether it holds work, ask.
   - A file that an approved plan names for removal, or that is in a folder it names, if that file holds no work.
   - A temporary file or folder that you made in this session, outside the project, if nobody else has written to it.
-  - A worktree or a branch that you made in this session, once the commands above, run in that worktree, show no work.
+  - A worktree or a branch that you made in this session, once the commands for files and commits, run in that worktree, show no work. Never force it.
   - Amending a commit that you made in this session and never pushed.
 
 **2. Before anything is published:** a push, a pull request, a comment, a release, an upload, or anything else that others could then see. Say what goes where and who can see it.
 
 **3. When the plan does not fit:** when a step cannot be done as written, needs a file that the plan does not name, or needs a decision that the user would notice or that is hard to reverse. The plan itself and a skill's own documents need no naming. Stop even when the way round looks obvious. Say what the plan says, what you found and what the options are, and write the answer into the plan before you go on.
 
-**4. Before you overwrite a file whose content git does not hold,** because it has uncommitted changes or is not tracked. Show the difference between what is there and what you would write. An edit that leaves the rest as it was, such as a tick in a plan or a change the user has just asked for, is not overwriting.
+**4. Before you overwrite a file whose content git does not hold,** because it has uncommitted changes or is not tracked, unless you wrote all of it in this session, or it is output that a build or a test writes anew each time. Show the difference between the two. An edit that leaves the rest as it was, such as a tick in a plan, is not overwriting.
 
 ## Private values
 
-A value from a file that git ignores stays in that file, however harmless it looks, and also when a command has printed it. Write it nowhere else: not into a document, a commit, a message to others or your reply to the user. Name the file, and say what kind of thing it holds or what is wrong with it: "the limit in `settings.local` is over the maximum".
+A value from a file that git ignores stays in that file, however harmless it looks, and also when a command has printed it. Results that a build or a test wrote are not such values. Write it into no document, commit or message to others, and into your reply only when the user asks for it. Name the file, and say what kind of thing it holds or what is wrong with it: "the limit in `settings.local` is over the maximum".
 
 ## Evidence
 
@@ -67,7 +67,7 @@ Skills hand work to each other through documents in the user's repository, under
 | `product-brief`, `roadmap`, `design-notes`, `upkeep-notes` | `<kind>.md` |
 | `spec`, `decision-record`, `plan`, `mock`, `report`, `handoff` | `<kind>s/<date>-<name>.md` |
 
-`<date>` is the day the document was begun, and `<name>` a few lowercase words with hyphens, as in `specs/2026-12-30-csv-export.md`. Documents about one change share the name. If that file exists and is another document, add a word. A document keeps its file name for good.
+`<date>` is the day the document was begun, and `<name>` a few lowercase words with hyphens. Documents about one change share the name. If that file exists and is another document, add a word. A document keeps its file name for good.
 
 Each starts with this header: these keys, in this order, one on a line, without quotes or comments.
 
@@ -79,7 +79,6 @@ from: docs/bonsai/roadmap.md
 ---
 ```
 
-- **`kind`** is one of the ten names above.
 - **`status`** is `draft`, and `approved` once the user has approved it. A plan goes on to `building` and `done`. A `report`, `upkeep-notes` and a `handoff` need no approval: they are `open`, and `done` once nothing in them waits. A document given up or replaced is `dropped`, and the first line under its title says why.
 - **`from`** is the document this one was made from, as a path from the repository's root, or `none`.
 
