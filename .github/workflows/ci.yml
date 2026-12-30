@@ -131,6 +131,11 @@ jobs:
       - name: Plugin validation, ShellCheck and Biome
         run: make lint-plugin
 
+      # `make test` runs it too, under every shell, in the jobs that have Rust.
+      - name: Layers, hand-offs and size budgets of the skills
+        if: ${{ !cancelled() }}
+        run: sh tests/skills.sh
+
       - name: Every engine binary the pin names exists and matches
         if: ${{ !cancelled() }}
         env:

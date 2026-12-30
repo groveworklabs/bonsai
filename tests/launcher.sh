@@ -69,7 +69,6 @@ rules_and_beside="$rules_and_line
 The engine to run is '$plugin/bonsai', so the user must rebuild it or remove it."
 
 [ -x "$root/plugin/launcher" ] || fail "the launcher is not executable"
-[ "$(wc -c <"$root/plugin/standing-rules.md")" -lt 4000 ] || fail "the standing rules are over their budget"
 # The launcher escapes only what a line of Markdown needs, and JSON allows no raw control character.
 if LC_ALL=C grep -q '[[:cntrl:]]' "$root/plugin/standing-rules.md"; then
   fail "the standing rules hold a tab or another control character"
