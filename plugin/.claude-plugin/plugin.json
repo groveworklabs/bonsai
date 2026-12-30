@@ -12,6 +12,14 @@
   "engines": {
     "claude-code": ">=2.1.139"
   },
+  "userConfig": {
+    "guard": {
+      "type": "boolean",
+      "title": "Guard",
+      "description": "Ask before a git command destroys work. Turned off, such a command runs unasked.",
+      "default": true
+    }
+  },
   "network": {
     "hosts": ["github.com", "release-assets.githubusercontent.com"]
   }

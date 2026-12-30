@@ -118,6 +118,12 @@ right_version() {
   esac
 }
 
+# Succeeds when the plugin's `guard` option, which Claude Code hands to every hook, turns the guard off.
+# Until the user sets the option there is no variable, whatever default the manifest names, so only `false` means off.
+guard_off() {
+  [ "$CLAUDE_PLUGIN_OPTION_GUARD" = false ]
+}
+
 # Prints a path as one word for a shell, whatever characters it holds.
 quoted() {
   printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
@@ -126,7 +132,10 @@ quoted() {
 case $1 in
   session-start)
     cat "$dir/standing-rules.md"
-    if ! { find_engine && right_version; }; then
+    # The guard is all the engine does so far, so with it off a missing engine needs no line of its own.
+    if guard_off; then
+      printf '\n%s\n' "Bonsai's guard is turned off by its setting: Bonsai does not ask before a git command destroys work. Before you run one that could, look at what would be lost and ask the user yourself. Do not change the setting unless the user asks you to."
+    elif ! { find_engine && right_version; }; then
       printf '\n%s\n' "Bonsai's engine is not installed or is out of date, so its guard is off: Bonsai does not ask before a git command destroys uncommitted work."
       # Installing helps only when the installed engine is the one that would run.
       case $source in
@@ -154,7 +163,7 @@ case $1 in
     # Two runs of two seconds each fit in the hook's five: the guard, and before it the checksum of a cached engine or
     # the version of another. The checksum already ties a cached one to the pin's version.
     # The engine's exit code goes no further: its usage error is 2, which would block the command.
-    if find_engine && { [ "$source" = cache ] || right_version; }; then
+    if ! guard_off && find_engine && { [ "$source" = cache ] || right_version; }; then
       decision=$(answer "$engine" guard 3<&0)
       [ -z "$decision" ] || printf '%s\n' "$decision"
     fi

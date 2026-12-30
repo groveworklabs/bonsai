@@ -241,7 +241,7 @@ flowchart LR
 - **Overlay.** A script the helper server gives to the user's page during a live session: it lets the user select an element and choose, and it can collect the snapshot of a page. It is the only code of Bonsai's that runs in a page.
 - **Collector.** The same snapshot logic as a script the page loads from the helper server when a snapshot is wanted and no live session is open.
 - **Launcher.** A small script inside the plugin that every hook and the `style` skill call. It prints the standing rules itself, so they need no engine. For everything else it finds the engine pinned for this version of the plugin, verifies it and runs it. Only its install command downloads, and only that command touches the network (guarantees 2 and 4).
-- **Hooks.** Five moments at which Claude Code runs the launcher: when a session starts, when a subagent starts, before a shell command, after an edit to an interface file, and when the agent stops. Each exists because the thing must happen whether or not the agent remembers. A setting on the user's machine turns the guard or the design hooks off.
+- **Hooks.** Five moments at which Claude Code runs the launcher: when a session starts, when a subagent starts, before a shell command, after an edit to an interface file, and when the agent stops. Each exists because the thing must happen whether or not the agent remembers. An option of the plugin, in Claude Code's own settings on the user's machine, turns the guard off, and another the design hooks. With the guard off, session start says so.
 - **The agent's own tools.** Opening a page in the harness's browser and photographing it, editing files, running git and tests, running an analyser such as CodeQL where the project has one, opening a pull request and searching the web are done by Claude Code under the user's permissions.
 
 ### Data model
@@ -257,7 +257,7 @@ flowchart LR
   - *Report:* the findings of a review, an audit, a diagnosis, a triage, a prototype or a piece of research, with what was done about each. Read by `bloom` and `tend`.
   - *Upkeep notes:* deferred shortcuts, what to remove, and what a retrospective decided.
   - *Hand-off:* where a session stopped. Written and read by `handoff`.
-- **Settings,** in the user's repository: which detector rules, files or values to ignore. On the user's machine: whether the guard and the design hooks are on.
+- **Settings,** in the user's repository: which detector rules, files or values to ignore. On the user's machine, as options of the plugin in Claude Code's own settings: whether the guard and the design hooks are on.
 - **Direction catalog,** shipped inside the plugin and read-only: visual directions, each with a lasting identifier, a description and a reference image.
 - **Record of picks,** in the user's own configuration directory, outside any project: which directions were dealt and which was chosen, kept in the shape the later catalog service would receive, so that adding the service changes nothing here.
 - **Live session record,** in the user's repository and ignored by git: the script tag and each wrap a session made, and where, so that each can be undone.
@@ -266,7 +266,7 @@ flowchart LR
 Constraints that enforce the guarantees:
 
 - Each skill's header declares which kinds of document it reads and which it writes, and a test checks that every kind that is read is written by some skill (guarantee 5).
-- Documents and settings live in the user's repository; the record of picks lives on the user's machine; nothing lives on a server. Uninstalling Bonsai loses no project data (guarantees 1 and 4).
+- Documents and the project's settings live in the user's repository; the user's own settings and the record of picks live on the user's machine; nothing lives on a server. Uninstalling Bonsai loses no project data (guarantees 1 and 4).
 - A skill does not overwrite a file whose content git does not hold, such as a document with uncommitted changes, without showing the difference and asking (guarantee 1).
 - While a live session is open, the guard asks before a commit and `commit` refuses, so that a wrap or the script tag does not reach the project's history unnoticed (guarantee 1).
 - The engine pin, its checksums and the plugin's version change together in one commit, and every commit on the main branch is installable (guarantee 2). That means each commit `main` points at, from the first epic's merge on, because that is what a user installs. It does not mean the commits a merge brings in with it.

@@ -21,6 +21,8 @@ Then start a new Claude Code session. `/bonsai` lists the skills, and `/bonsai <
 
 If the agent says on one of these machines that this copy of the plugin has no engine to install, the copy is older than the first engine. Run `claude plugin marketplace update bonsai`, uninstall the plugin and install it again, because an update of the plugin does not bring the engine. Then start a new session and ask again.
 
+**To turn the guard off,** run `/config`, find `Guard` and switch it off; the same row switches it on again. It counts from the next command on, and the next session tells the agent. `/config` lists it from Claude Code 2.1.269 on: with an older version, or where there is no `/config`, put `"pluginConfigs": {"bonsai@bonsai": {"options": {"guard": false}}}` into `~/.claude/settings.json`, or `true` to turn it on, and start a new session.
+
 ## Why Bonsai?
 
 A developer who wants a coding agent to follow good practice at every stage installs several plugins today, and they were written separately.
