@@ -444,6 +444,8 @@ pub(super) enum Act {
         amends: bool,
         /// There may be more than one.
         several: bool,
+        /// It takes them from elsewhere, so the files change too.
+        picks: bool,
     },
     /// Brings a branch on, or `HEAD`'s, and it then holds the commits of these names too.
     Advances {
@@ -496,6 +498,20 @@ pub(super) enum Act {
     Strays,
 }
 
+impl Act {
+    /// Whether it puts the files of the commit in the folder where it leaves `HEAD`.
+    pub(super) fn lays_files(&self) -> bool {
+        match self {
+            Self::Commits { picks, .. } => *picks,
+            Self::Resets { keeps, .. } => !keeps,
+            Self::Points { switches, .. } => *switches,
+            Self::Advances { branch, .. } => branch.is_none(),
+            Self::Rebases(_) | Self::Switches { .. } | Self::Strays => true,
+            _ => false,
+        }
+    }
+}
+
 /// The name of a branch in full.
 pub(super) fn full(name: &str) -> String {
     let name = name.strip_prefix("refs/").unwrap_or(name);
@@ -536,6 +552,7 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
                 .then_some(Act::Commits {
                     amends,
                     several: false,
+                    picks: false,
                 })
                 .into_iter()
                 .collect()
@@ -552,6 +569,7 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
                 vec![Act::Commits {
                     amends: false,
                     several: !one || call.subcommand == "am",
+                    picks: true,
                 }]
             }
         }

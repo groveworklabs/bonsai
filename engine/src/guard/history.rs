@@ -1,5 +1,4 @@
-//! Judges the forms that lose commits, stashes or worktrees. The earlier parts of the command are gone through first, on
-//! paper, so that a form is judged by where they leave the branches.
+//! Judges a form by where the earlier parts of the command leave the repository. They are gone through first, on paper.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -7,7 +6,7 @@ use std::path::Path;
 use super::commits::{Act, EVERY, full};
 use super::forms::{Destroys, Push, Rebase, hides_word};
 use super::repository::{FAILED, Failure, Repository, first_few, instead, named, quoted};
-use super::{IN_VARIABLE, Loss};
+use super::{IN_VARIABLE, Listed, Loss};
 use crate::shell::UNKNOWN;
 
 const MISSING: Failure = "the commit or branch it names is not in this repository";
@@ -16,7 +15,7 @@ const MOVED: Failure = "an earlier part of the command may move the branch";
 const EARLIER: Failure = "an earlier part of the command may change which branches there are";
 const FAILS: Failure = "an earlier part of the command may fail";
 const UNDOES: Failure = "an earlier part of the command turns it into changes";
-const FETCHES: Failure = "an earlier part of the command fetches commits";
+pub(super) const FETCHES: Failure = "an earlier part of the command fetches commits";
 const PUSHES: Failure = "an earlier part of the command pushes";
 const ELSEWHERE: Failure =
     "an earlier part of the command works in a folder that the guard does not follow";
@@ -30,6 +29,21 @@ pub(super) struct Step {
     pub(super) chain: Option<usize>,
 }
 
+impl Step {
+    /// Whether it matters to the form if this one fails. What the first two do counts in any case.
+    fn matters(&self, destroys: &Destroys) -> bool {
+        match (&self.act, destroys) {
+            (Act::Fetches(_) | Act::Stashes, _) => false,
+            (Act::Resets { .. }, _) => true,
+            (act, Destroys::Untracked { .. }) => act.lays_files(),
+            (_, Destroys::Changes(overwrite)) => {
+                !matches!(overwrite.from.as_deref(), None | Some("HEAD"))
+            }
+            _ => true,
+        }
+    }
+}
+
 /// More ways than this in which the steps may go are not tried.
 const MOST_WAYS: usize = 64;
 
@@ -38,10 +52,9 @@ const MOST_WAYS: usize = 64;
 pub(super) fn losses(
     repository: &Repository,
     steps: &[Step],
-    chain: Option<usize>,
-    destroys: &Destroys,
-    changed: bool,
+    listed: &Listed,
 ) -> Result<Vec<Loss>, Failure> {
+    let (chain, destroys) = (listed.chain, &listed.form.destroys);
     if is_new(repository, steps, destroys) {
         return Ok(Vec::new());
     }
@@ -52,11 +65,8 @@ pub(super) fn losses(
         let together = |step: &&Step| of.is_some() && step.chain == of;
         let before = steps[..last].iter().rev().take_while(together).count();
         let first = last - before.max(1);
-        let unsure = (first..last).filter(|at| {
-            let act = &steps[*at].act;
-            // What these do counts in any case.
-            (of.is_none() || of != chain) && !matches!(act, Act::Fetches(_) | Act::Stashes)
-        });
+        let unsure = (first..last)
+            .filter(|at| (of.is_none() || of != chain) && steps[*at].matters(destroys));
         let whole = ways.clone();
         for stop in unsure {
             for way in &whole {
@@ -72,7 +82,7 @@ pub(super) fn losses(
     }
     for (number, way) in ways.iter().enumerate() {
         repository.in_time()?;
-        let mut losses = History::new(repository, steps, way)?.losses(destroys, changed)?;
+        let mut losses = History::new(repository, steps, way)?.losses(listed)?;
         if losses.is_empty() {
             continue;
         }
@@ -105,8 +115,8 @@ fn is_new(repository: &Repository, steps: &[Step], destroys: &Destroys) -> bool 
 }
 
 /// Where a branch or `HEAD` stands.
-#[derive(Clone, Default)]
-struct Tip {
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct Tip {
     /// A commit that it surely holds, when the guard knows one.
     commit: Option<String>,
     /// How many commits it stands above that one, when the guard knows.
@@ -130,6 +140,11 @@ impl Tip {
 
     fn is_exact(&self) -> bool {
         self.above == Some(0)
+    }
+
+    /// The commit it stands at, when the guard knows which.
+    pub(super) fn exact(&self) -> Option<&str> {
+        self.commit.as_deref().filter(|_| self.is_exact())
     }
 
     /// Every commit that it is known to hold.
@@ -156,7 +171,7 @@ struct Target {
     from: Option<Tip>,
 }
 
-struct History<'a> {
+pub(super) struct History<'a> {
     repository: &'a Repository<'a>,
     /// Git's own folder for the work tree the form runs in.
     place: String,
@@ -164,6 +179,8 @@ struct History<'a> {
     heads: BTreeMap<String, Head>,
     /// The work trees in which a step changed that.
     switched: BTreeSet<String>,
+    /// The commit whose files a step put in the folder of the form, when one did.
+    pub(super) laid: Option<Tip>,
     /// The branches and tags that a step changed, by their full names. One without a place is gone.
     refs: BTreeMap<String, Option<Tip>>,
     /// What a step gave a remote.
@@ -199,7 +216,7 @@ struct History<'a> {
 
 impl<'a> History<'a> {
     /// Goes through the steps, of which the guard takes only some to do what they are told to.
-    fn new(
+    pub(super) fn new(
         repository: &'a Repository<'a>,
         steps: &[Step],
         works: &[bool],
@@ -211,6 +228,7 @@ impl<'a> History<'a> {
                 .map_err(|why| instead(why, "it cannot read a git repository in this folder"))?,
             heads: BTreeMap::new(),
             switched: BTreeSet::new(),
+            laid: None,
             refs: BTreeMap::new(),
             given: Vec::new(),
             undone: Vec::new(),
@@ -229,14 +247,28 @@ impl<'a> History<'a> {
             strayed: false,
         };
         for (number, (step, works)) in steps.iter().zip(works).enumerate() {
-            history.follow(number, step, *works)?;
+            if !works || !step.act.lays_files() {
+                history.follow(number, step, *works)?;
+                continue;
+            }
+            let place = history.place.clone();
+            let before = history.stands(repository, &place)?;
+            history.follow(number, step, true)?;
+            let after = history.stands(repository, &place)?;
+            if step.within.is_none() {
+                history.laid = Some(Tip::default());
+            } else if after != before {
+                history.laid = Some(after);
+            }
         }
         Ok(history)
     }
 
-    /// What a form would destroy where the steps leave the repository. The files may have `changed` too.
-    fn losses(&mut self, destroys: &Destroys, changed: bool) -> Result<Vec<Loss>, Failure> {
-        if self.strayed && !matches!(destroys, Destroys::Stashes(_)) {
+    /// What a form would destroy where the steps leave the repository.
+    fn losses(&mut self, listed: &Listed) -> Result<Vec<Loss>, Failure> {
+        let destroys = &listed.form.destroys;
+        let of_files = matches!(destroys, Destroys::Changes(_) | Destroys::Untracked { .. });
+        if self.strayed && !of_files && !matches!(destroys, Destroys::Stashes(_)) {
             return Err(ELSEWHERE);
         }
         match destroys {
@@ -245,18 +277,61 @@ impl<'a> History<'a> {
             Destroys::Rebased(rebase) => self.rebased(rebase),
             Destroys::Pushed(push) => self.dropped(push),
             Destroys::Stashes(which) => self.dropped_stashes(which.as_deref()),
-            Destroys::Worktree { path, forced } => self.worktree(path, *forced, changed),
+            Destroys::Worktree { path, forced } => {
+                let changed = listed.before.changed || listed.steps > 0;
+                self.worktree(path, *forced, changed)
+            }
             Destroys::Changes(_) | Destroys::Untracked { .. } => {
-                let place = self.place.clone();
-                let head = self.stands(self.repository, &place)?;
-                let mut losses = self.lost(&self.undone, &[], Some(&head))?;
-                for loss in &mut losses {
-                    loss.unsure = Some(UNDOES);
+                let repository = self.repository;
+                let mut losses = repository.at_risk(listed, self)?;
+                if !self.undone.is_empty() {
+                    let place = self.place.clone();
+                    let head = self.stands(repository, &place)?;
+                    let undone = self.lost(&self.undone, &[], Some(&head))?;
+                    losses.extend(undone.into_iter().map(|loss| Loss {
+                        unsure: Some(UNDOES),
+                        ..loss
+                    }));
                 }
                 Ok(losses)
             }
             Destroys::Always(_) => Ok(Vec::new()),
         }
+    }
+
+    /// The commit that the index holds without its files in the folder, when a reset left it so.
+    pub(super) fn indexed(&mut self) -> Result<Option<Tip>, Failure> {
+        if self.undone.is_empty() {
+            return Ok(None);
+        }
+        let place = self.place.clone();
+        self.stands(self.repository, &place).map(Some)
+    }
+
+    /// The commit that a name stands for where the form runs, or nothing when git does not know it.
+    pub(super) fn names(&mut self, name: &str) -> Result<Option<Tip>, Failure> {
+        if self.strayed {
+            return Ok(Some(Tip::default()));
+        }
+        let place = self.place.clone();
+        self.resolve(self.repository, &place, name)
+    }
+
+    /// Why it may not know that commit.
+    pub(super) fn doubt(&self) -> Failure {
+        if self.strayed {
+            ELSEWHERE
+        } else if self.fetched.is_some() {
+            FETCHES
+        } else {
+            MOVED
+        }
+    }
+
+    /// Whether a step made a branch or a tag of this name.
+    pub(super) fn made(&self, name: &str) -> bool {
+        let tip = |name: String| self.refs.get(&name).is_some_and(Option::is_some);
+        tip(full(name)) || tip(format!("refs/tags/{name}"))
     }
 
     fn follow(&mut self, number: usize, step: &Step, works: bool) -> Result<(), Failure> {
@@ -297,7 +372,9 @@ impl<'a> History<'a> {
             }
         };
         match &step.act {
-            Act::Commits { amends, several } => {
+            Act::Commits {
+                amends, several, ..
+            } => {
                 let mut tip = self.stands(there, &place)?;
                 if *amends && tip.made {
                     tip.fresh.pop();

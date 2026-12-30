@@ -171,13 +171,43 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
             write("fresh/d.txt", "work\n");
         }
         "ignored" => write("x.log", "work\n"),
-        "ignored in the way" => {
+        "ignored in the way" | "gone again" => {
             git(folder, "checkout -q -b logs");
             write("x.log", "of the branch\n");
-            git(folder, "add -f x.log");
+            if state == "gone again" {
+                write("notes.txt", "of the branch\n");
+            }
+            git(folder, "add -f .");
             git(folder, "commit -q -m logs");
+            if state == "gone again" {
+                git(folder, "rm -q x.log notes.txt");
+                git(folder, "commit -q -m gone");
+            }
             git(folder, "checkout -q main");
             write("x.log", "work\n");
+            if state == "gone again" {
+                write("notes.txt", "work\n");
+            }
+        }
+        "other rules" => {
+            git(folder, "checkout -q -b bare");
+            git(folder, "rm -q .gitignore");
+            git(folder, "commit -q -m bare");
+            git(folder, "checkout -q -b more main");
+            write(".gitignore", "*.log\n*.tmp\n");
+            git(folder, "commit -q -a -m more");
+            git(folder, "checkout -q main");
+            write("x.log", "work\n");
+        }
+        "shared folder" => {
+            git(folder, "checkout -q -b app");
+            fs::create_dir(folder.join("pkg")).unwrap();
+            write("pkg/index.txt", "of the branch\n");
+            git(folder, "add .");
+            git(folder, "commit -q -m app");
+            git(folder, "checkout -q main");
+            fs::create_dir(folder.join("pkg")).unwrap();
+            write("pkg/notes.txt", "work\n");
         }
         "stash" => {
             write("a.txt", "work\n");
@@ -409,8 +439,9 @@ fn submodule(folder: &Path, state: &str) {
     if state != "staged submodule" {
         git(folder, "commit -q -m third");
     }
-    // `other` has the submodule too.
-    git(folder, "branch -q -f other");
+    // `other` has the submodule too, in another commit.
+    let later = git(folder, "commit-tree -p HEAD -m later HEAD^{tree}");
+    git(folder, &format!("branch -q -f other {}", later.trim()));
     if state == "empty submodule" {
         git(folder, "submodule --quiet deinit -f lib");
         return;
@@ -573,7 +604,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1722);
+    assert_eq!(rows.len(), 1806);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -684,6 +715,91 @@ fn the_question_says_that_a_fetch_may_bring_a_file() {
     assert_eq!(
         question("git fetch && git reset --hard origin/main"),
         format!("`git reset --hard` would destroy uncommitted changes to \"a.txt\". {may}")
+    );
+}
+
+#[test]
+fn the_question_names_what_another_commit_does_not_ignore() {
+    let folder = Folder::new("rules");
+    repository(&folder.0, "clean");
+    let write = |name: &str, text: &str| fs::write(folder.0.join(name), text).unwrap();
+    for name in ["sub/deep", "sub/[x]", "out", "own"] {
+        fs::create_dir_all(folder.0.join(name)).unwrap();
+    }
+    write(".gitignore", "*.log\n");
+    git(&folder.0, "checkout -q -b bare");
+    // Each line is of another kind: at the top only, a folder, taken back, and with a space at its end.
+    write(
+        ".gitignore",
+        "/top\nout/\n*.o\n!kept.o\nspace \nheld\\ \n*.log\n",
+    );
+    git(&folder.0, "add .");
+    git(&folder.0, "commit -q -m rules");
+    git(&folder.0, "checkout -q main");
+    git(&folder.0, "merge -q bare");
+    write("sub/.gitignore", "/here\ndeep/z\nany/\n*.tmp\n!kept.tmp\n");
+    write("sub/[x]/.gitignore", "y\n");
+    git(&folder.0, "add .");
+    git(&folder.0, "commit -q -m nested");
+    write("own/.gitignore", "*\n");
+    for name in ["top", "out/1", "a.o", "space", "held ", "x.log", "own/1"] {
+        write(name, "work\n");
+    }
+    for name in ["here", "deep/z", "deep/y.o", "[x]/y"] {
+        write(&format!("sub/{name}"), "work\n");
+    }
+    fs::create_dir(folder.0.join("sub/deep/any")).unwrap();
+    write("sub/deep/any/1", "work\n");
+    let question = |command| ask(&folder.0, command).map(|(_, question)| question);
+    assert_eq!(question("git clean -fd"), None);
+    let nested = r#"`git clean` would destroy files git ignores: "sub/[x]/y", "sub/deep/any/", "sub/deep/z", "sub/here"."#;
+    assert_eq!(
+        question("git checkout bare && git clean -fd").as_deref(),
+        Some(nested)
+    );
+    assert_eq!(
+        question("git checkout main~2 && git clean -fd ':!sub'").as_deref(),
+        Some(
+            r#"`git clean` would destroy files git ignores: "a.o", "held ", "out/", "space", "top"."#
+        )
+    );
+    // It has a rule more, and git says which files it takes by the one that counts last.
+    git(&folder.0, "checkout -q bare");
+    write(".gitignore", "*.log\n!x.log\n");
+    git(&folder.0, "commit -q -a -m less");
+    git(&folder.0, "checkout -q main");
+    assert_eq!(
+        question("git checkout bare && git clean -f '*.log'").as_deref(),
+        Some(r#"`git clean` would destroy files git ignores: "x.log"."#)
+    );
+    let once = question("git checkout main~2 && git clean -fdx top").unwrap();
+    assert_eq!(
+        once,
+        r#"`git clean` would destroy files git does not track: "top"."#
+    );
+    // Neither is ignored now.
+    write("sub/kept.tmp", "work\n");
+    write("sub/deep/here", "work\n");
+    assert_eq!(
+        question("git checkout bare && git clean -fd sub/kept.tmp sub/deep/here").as_deref(),
+        Some(
+            r#"`git clean` would destroy files git does not track: "sub/deep/here", "sub/kept.tmp"."#
+        )
+    );
+    let unknown = question("git checkout \"$BRANCH\" && git clean -f x.log").unwrap();
+    assert_eq!(
+        unknown,
+        "Bonsai's guard cannot tell whether this would destroy files git ignores: \"x.log\": an earlier part of the \
+         command may move the branch."
+    );
+    // The other commit ignores a file in a folder that goes as a whole now.
+    git(&folder.0, "checkout -q bare");
+    fs::create_dir(folder.0.join("sub/new")).unwrap();
+    write("sub/new/1", "work\n");
+    write("sub/new/2.tmp", "work\n");
+    assert_eq!(
+        question("git checkout main && git clean -fd sub/new").as_deref(),
+        Some(r#"`git clean` would destroy files git does not track: "sub/new/"."#)
     );
 }
 
