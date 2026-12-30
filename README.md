@@ -19,9 +19,9 @@ Then start a new Claude Code session. `/bonsai` lists the skills, and `/bonsai <
 
 **Install the engine too: without it there is no guard,** and Bonsai does not ask before a git command destroys work. In the new session, ask the agent to install Bonsai's engine. Bonsai has told it the command, which downloads one file from this repository's releases and checks it against a checksum in the plugin. There is an engine for Macs with Apple silicon and for Linux.
 
-If the agent says on one of these machines that this copy of the plugin has no engine to install, the copy is older than the first engine. Run `claude plugin marketplace update bonsai`, uninstall the plugin and install it again, because an update of the plugin does not bring the engine. Then start a new session and ask again.
+**After an update of the plugin,** a newer engine may be needed. Until you install it, the guard runs the one you have, which may miss a git command that the new one asks about. The next session says so: ask the agent to install the engine, in the same way.
 
-When an update of the plugin needs a newer engine, the guard is off until that is installed. The next session says so: ask the agent to install it, in the same way.
+If the agent says on one of these machines that this copy of the plugin has no engine to install, the copy is older than the first engine. Run `claude plugin marketplace update bonsai`, uninstall the plugin and install it again, because an update of the plugin does not bring the engine. Then start a new session and ask again.
 
 **To turn the guard off,** run `/config`, find `Guard` and switch it off; the same row switches it on again. It counts from the next command on, and the next session tells the agent. While it is off, nothing asks before a git command destroys work, and a subagent is no longer refused. After you switch it on, start a new session: it says so if the engine is missing. The guard is on until you turn it off, so the note about an option that is not set yet, which the install prints, needs nothing from you.
 

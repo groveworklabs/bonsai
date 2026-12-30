@@ -17,7 +17,13 @@ fi
 
 assets=$(awk 'NR == 1 { version = $1; next } $1 == version && !seen[$2]++ { n++ } END { print n + 0 }' "$pin")
 case $assets in
-  3) ;;
+  3)
+    # Until a user installs the pinned version, the launcher runs the last other one in the pin that they have.
+    if [ "$(tail -n 1 "$pin" | cut -d ' ' -f 1)" != "$(head -n 1 "$pin")" ]; then
+      echo "engine-pin holds the lines of another version below those of $(head -n 1 "$pin"), the version it pins. The latest version's lines come last." >&2
+      exit 1
+    fi
+    ;;
   0)
     if [ "${1:-}" = main ]; then
       echo "engine-pin holds no checksum for $(head -n 1 "$pin"), the version it pins, so nobody could install the engine from main." >&2

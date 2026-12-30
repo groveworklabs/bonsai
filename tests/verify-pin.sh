@@ -57,6 +57,15 @@ verify "every binary matches" pass 4 main <<EOF
 EOF
 sed 's/-o .*\/binary /-o FILE /' "$tmp/requests" | diff - "$tmp/expected" || fail "curl was asked for something else"
 
+verify "the pinned version's lines above an earlier one's" fail 0 <<EOF
+0.2.0
+0.2.0 bonsai-macos-aarch64 $sum
+0.2.0 bonsai-linux-x86_64 $sum
+0.2.0 bonsai-linux-aarch64 $sum
+0.1.0 bonsai-linux-x86_64 $sum
+EOF
+grep -q 'come last' "$tmp/out" || fail "the pinned version's lines above an earlier one's: the output does not say so"
+
 # A release branch before its engine is published: the only lines are an earlier version's.
 cat >"$tmp/unpublished" <<EOF
 0.2.0
