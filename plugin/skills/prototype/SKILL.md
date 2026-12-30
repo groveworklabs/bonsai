@@ -30,7 +30,9 @@ Then see whether the project, the documentation or a search settles it. If so, g
 - Build only what the question needs. No tests, no polish, and no handling of cases that the question does not ask about.
 - Make up the values it needs. If it cannot run without a private one, ask the user.
 
-Some questions hang on the project's own code. Then copy the files that matter into the temporary folder, or clone the whole project there with `git clone`, and try things out on the copy. A clone holds no uncommitted changes, so add those that matter, and never push from it, because its remote is the user's project. Some questions can only be settled inside the project, because they need a running service, real data or a device. Then say what you would do there, how you would undo it and what it could touch, and ask before you start.
+Some questions hang on the project's own code. Then try things out on a copy in the temporary folder: copy the files that matter, or clone the whole project with `git clone`. Never copy `.git`: in a linked worktree it points back at the user's repository. Where you need git, clone. A clone holds no uncommitted changes, so add those that matter, and never push from it, because its remote is the user's project. Point the copy at a database of its own before you run it.
+
+Some questions can only be settled inside the project, because they need a running service, real data or a device. Then say what you would do there, how you would undo it and what it could touch, and ask before you start.
 
 ## 3. Run it
 
@@ -40,16 +42,10 @@ If the user asked to see it, or the answer is theirs to judge, your own look at 
 
 ## 4. Record the answer
 
-Write a `report`, as the conventions' `documents.md` describes it. Its status is `done`, or `open` if the question still is. It holds:
-
-- the question, and what was to settle it;
-- the answer, in its first lines;
-- the evidence: the command, the lines of its output that decide, and the versions and the machine if they matter;
-- how the prototype was built, in a few sentences, so that someone could build it again;
-- what was not checked, such as another platform or a larger size.
+Write a `report`, as the conventions' `documents.md` describes it for a question. Its status is `done`, or `open` if the question still is. As evidence, give the command, the lines of its output that decide, and the versions and the machine if they matter. Add how the prototype was built, in a few sentences, so that someone could build it again.
 
 The report is the only file that this skill leaves in the project.
 
 ## 5. Delete the prototype
 
-Once the report is written, delete the temporary folder by its path, and say so. The conventions say when that needs no question. Move none of its code into the project: the real thing is written anew, with its tests.
+Once the report is written, stop what you started for the prototype, delete the temporary folder by its path, and say so. The conventions say when that needs no question. Move none of its code into the project: the real thing is written anew, with its tests.

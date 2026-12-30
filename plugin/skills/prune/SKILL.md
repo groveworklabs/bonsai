@@ -17,7 +17,7 @@ This skill makes a change smaller. It adds no feature, corrects no fault and com
 
 ## Find the change
 
-- It is the step, the commits or the branch you were given. If you were given none, it is the uncommitted work: `git diff HEAD`, and the new files that `git status --short` shows. If there is none of that either, ask which change is meant.
+- It is the step, the commits or the branch you were given. If you were given none, it is what you wrote in this session, or else the uncommitted work: `git diff HEAD`, and the new files that `git status --short` shows. If there is none of that either, ask which change is meant.
 - The change is its lines, not the whole of each file it touches. Old code belongs to it only where the change itself left that code without a use. Leave all other code as it is, however much there is to cut.
 - Find out what was asked for, in the request, the plan or the spec. The code still has to do all of that when you are done.
 
@@ -33,20 +33,21 @@ Run the tests that cover the change, before you edit anything, and count the lin
 Go through the change line by line and look for:
 
 - **Code that nothing uses:** a function, a parameter, an import, a branch that is never taken. Search the whole project for a name before you cut it, in settings and templates too.
-- **What nobody asked for:** an option, a setting, or a layer with one use that only passes things on.
-- **What is there already:** in the project, in the language, or in a dependency that the project has. Look before you decide that it is not.
+- **What nobody asked for:** an option, a setting, a class where a function would do, or a layer with one use that only passes things on.
+- **What is there already,** in the places where the standing rules say to look.
 - **A check that cannot fail,** because the lines above it or its only caller settled the matter.
 - **A comment that repeats the code.**
 
 What has to stay, however much code it takes, is in the standing rules. A line that is only shorter and harder to read is not a cut. Where you cannot tell whether somebody asked for a thing, leave it in and name it at the end.
 
-Four limits:
+Five limits:
 
 - Change no test, not even one that covers something nobody asked for. What it covers stays as well.
 - Cut with edits that leave the rest of the file as it was. Do not write a file anew.
 - When a cut breaks a test, write the code back in by hand. Never take a cut back with git: the change may not be committed, and git would then take all of it.
-- To remove a whole file is to delete it, also when your cuts left it without a use. Make the other cuts first. Then do what point 1 of "When to stop and ask" in the conventions says for that file.
+- To remove a whole file is to delete it, also when your cuts left it without a use. A cut that leaves it without a use is only an edit, so make that one unasked, like the others. Then do what point 1 of "When to stop and ask" in the conventions says for that file.
+- Uncommitted code that you did not write in this session is the user's work, and git could not give it back. A function or a block of it that nothing uses may only be unfinished. Make the other cuts first, then show it and ask, as for a file.
 
 ## After the last cut
 
-Run the same tests again. Then say in a few lines what went, and how many lines the change added before and adds now. If there was nothing to cut, say that. Do not list what else could be better.
+Run the same tests again. Then say in a few lines what went, and how many lines the change added before and adds now. If there was nothing to cut, say that. Do not list what else could be shorter.
