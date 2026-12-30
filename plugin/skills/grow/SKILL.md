@@ -52,7 +52,7 @@ Otherwise end here, with the questions. Build no step before the answer, not eve
 
 Do what `documents.md` says. For a worktree, load `bonsai:worktree` and give it the branch and the commit to start from.
 
-The first commit also adds a line under `## Decisions` that says who builds, such as "A subagent builds each step.", so that no later session asks again.
+The first commit also adds a line that says who builds, such as "A subagent builds each step.", so that no later session asks again. It goes under `## Decisions`, which you add if the plan has none.
 
 ## 5. Build one step
 
