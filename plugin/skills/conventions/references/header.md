@@ -17,7 +17,7 @@ Each key is always present, and sits on one line with its whole value. A value i
 
 - **`layer`** is one of `loop`, `stage`, `style`, `project` and `technique`. Two skills sit outside those five and are each a layer of their own: the front door is `front-door`, and the conventions are `conventions`.
 - **`stage`** is the one lifecycle stage the skill owns, by its name in the list below. No two skills own the same stage. Every stage skill owns one. A loop skill, a technique skill or `style` may own one. A project skill, the front door and the conventions own none, and a skill that owns none says `none`.
-- **`calls`** names the skills this one loads, by the rule below. Every skill but the front door and the conventions loads `conventions` as it starts, so no header lists it. The front door declares `any`, because it loads whichever skill it is given; no other skill may.
+- **`calls`** names the skills this one loads, by the rule below. In a skill's text and its reference files, `bonsai:<name>` stands for loading that skill, so the text and `calls` name the same ones. `/bonsai <name>` only tells the user what they could start, and is no call. Every skill but the front door and the conventions loads `conventions` as it starts: its `SKILL.md` names `bonsai:conventions`, and no header lists it. The front door declares `any`, because it loads whichever skill it is given; no other skill may.
 - **`reads`** names the kinds of document the skill takes as input, and **`writes`** the kinds it creates or updates. The kinds are the ten that the conventions name.
 
 ## Which skills a skill may call
