@@ -171,13 +171,49 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
             write("fresh/d.txt", "work\n");
         }
         "ignored" => write("x.log", "work\n"),
-        "ignored in the way" => {
+        "ignored in the way" | "gone again" => {
             git(folder, "checkout -q -b logs");
             write("x.log", "of the branch\n");
-            git(folder, "add -f x.log");
+            if state == "gone again" {
+                write("notes.txt", "of the branch\n");
+            }
+            git(folder, "add -f .");
             git(folder, "commit -q -m logs");
+            if state == "gone again" {
+                git(folder, "rm -q x.log notes.txt");
+                git(folder, "commit -q -m gone");
+            }
             git(folder, "checkout -q main");
             write("x.log", "work\n");
+            if state == "gone again" {
+                write("notes.txt", "work\n");
+            }
+        }
+        "other rules" | "clone with other rules" => {
+            git(folder, "checkout -q -b bare");
+            git(folder, "rm -q .gitignore");
+            git(folder, "commit -q -m bare");
+            git(folder, "checkout -q -b more main");
+            write(".gitignore", "*.log\n*.tmp\n");
+            git(folder, "commit -q -a -m more");
+            git(folder, "checkout -q main");
+            write("x.log", "work\n");
+            if state == "clone with other rules" {
+                remote(folder, &["main", "bare", "more"]);
+                git(folder, "branch -q -u origin/bare more");
+                git(folder, "branch -q -D bare");
+            }
+        }
+        "shared folder" => {
+            git(folder, "checkout -q -b app");
+            fs::create_dir(folder.join("pkg")).unwrap();
+            write("pkg/index.txt", "of the branch\n");
+            git(folder, "add .");
+            git(folder, "commit -q -m app");
+            git(folder, "checkout -q main");
+            fs::create_dir(folder.join("pkg")).unwrap();
+            write("pkg/notes.txt", "work\n");
+            remote(folder, &["main", "app"]);
         }
         "stash" => {
             write("a.txt", "work\n");
@@ -223,9 +259,24 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
                 std::os::unix::fs::symlink("subrepo/deep", folder.join("link")).unwrap();
             }
         }
-        "excluded by a setting" => {
-            write(".git/excluded", "kept.txt\n");
-            git(folder, "config core.excludesFile .git/excluded");
+        "excluded by a setting" | "excluded in the repository" => {
+            git(folder, "checkout -q -b bare");
+            git(folder, "rm -q .gitignore");
+            git(folder, "commit -q -m bare");
+            git(folder, "checkout -q -b back main");
+            write(".gitignore", "*.log\n!kept.txt\n");
+            git(folder, "commit -q -a -m back");
+            git(folder, "checkout -q main");
+            fs::create_dir_all(folder.join(".git/info")).unwrap();
+            write(".git/info/exclude", "kept.txt\n");
+            if state == "excluded by a setting" {
+                fs::rename(
+                    folder.join(".git/info/exclude"),
+                    folder.join(".git/excluded"),
+                )
+                .unwrap();
+                git(folder, "config core.excludesFile .git/excluded");
+            }
             write("kept.txt", "work\n");
         }
         "own filter" => {
@@ -409,8 +460,9 @@ fn submodule(folder: &Path, state: &str) {
     if state != "staged submodule" {
         git(folder, "commit -q -m third");
     }
-    // `other` has the submodule too.
-    git(folder, "branch -q -f other");
+    // `other` has the submodule too, in another commit.
+    let later = git(folder, "commit-tree -p HEAD -m later HEAD^{tree}");
+    git(folder, &format!("branch -q -f other {}", later.trim()));
     if state == "empty submodule" {
         git(folder, "submodule --quiet deinit -f lib");
         return;
@@ -529,7 +581,7 @@ struct State {
 
 impl State {
     fn new(name: &'static str) -> Self {
-        let folder = Folder::new(name);
+        let folder = Folder::new(&name.replace('/', "-"));
         let inside = repository(&folder.0, name);
         let before = Self::status(name, &folder.0);
         Self {
@@ -573,7 +625,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1722);
+    assert_eq!(rows.len(), 1883);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -685,6 +737,239 @@ fn the_question_says_that_a_fetch_may_bring_a_file() {
         question("git fetch && git reset --hard origin/main"),
         format!("`git reset --hard` would destroy uncommitted changes to \"a.txt\". {may}")
     );
+}
+
+#[test]
+fn the_question_names_what_another_commit_does_not_ignore() {
+    let folder = Folder::new("rules");
+    repository(&folder.0, "clean");
+    let write = |name: &str, text: &str| fs::write(folder.0.join(name), text).unwrap();
+    for name in ["sub/deep", "sub/[x]", "out", "own"] {
+        fs::create_dir_all(folder.0.join(name)).unwrap();
+    }
+    write(".gitignore", "*.log\n");
+    git(&folder.0, "checkout -q -b bare");
+    // Each line is of another kind: at the top only, a folder, taken back, and with a space at its end.
+    write(
+        ".gitignore",
+        "/top\nout/\n*.o\n!kept.o\nspace \nheld\\ \n*.log\n",
+    );
+    git(&folder.0, "add .");
+    git(&folder.0, "commit -q -m rules");
+    git(&folder.0, "checkout -q main");
+    git(&folder.0, "merge -q bare");
+    write("sub/.gitignore", "/here\ndeep/z\nany/\n*.tmp\n!kept.tmp\n");
+    write("sub/[x]/.gitignore", "y\n");
+    git(&folder.0, "add .");
+    git(&folder.0, "commit -q -m nested");
+    write("own/.gitignore", "*\n");
+    for name in ["top", "out/1", "a.o", "space", "held ", "x.log", "own/1"] {
+        write(name, "work\n");
+    }
+    for name in ["here", "deep/z", "deep/y.o", "[x]/y"] {
+        write(&format!("sub/{name}"), "work\n");
+    }
+    fs::create_dir(folder.0.join("sub/deep/any")).unwrap();
+    write("sub/deep/any/1", "work\n");
+    let question = |command| ask(&folder.0, command).map(|(_, question)| question);
+    assert_eq!(question("git clean -fd"), None);
+    let nested = r#"`git clean` would destroy files git ignores: "sub/[x]/y", "sub/deep/any/", "sub/deep/z", "sub/here"."#;
+    assert_eq!(
+        question("git checkout bare && git clean -fd").as_deref(),
+        Some(nested)
+    );
+    assert_eq!(
+        question("git checkout main~2 && git clean -fd ':!sub'").as_deref(),
+        Some(
+            r#"`git clean` would destroy files git ignores: "a.o", "held ", "out/", "space", "top"."#
+        )
+    );
+    // It has a rule more, and git says which files it takes by the one that counts last.
+    git(&folder.0, "checkout -q bare");
+    write(".gitignore", "*.log\n!x.log\n");
+    git(&folder.0, "commit -q -a -m less");
+    git(&folder.0, "checkout -q main");
+    assert_eq!(
+        question("git checkout bare && git clean -f '*.log'").as_deref(),
+        Some(r#"`git clean` would destroy files git ignores: "x.log"."#)
+    );
+    let once = question("git checkout main~2 && git clean -fdx top").unwrap();
+    assert_eq!(
+        once,
+        r#"`git clean` would destroy files git does not track: "top"."#
+    );
+    // Neither is ignored now.
+    write("sub/kept.tmp", "work\n");
+    write("sub/deep/here", "work\n");
+    assert_eq!(
+        question("git checkout bare && git clean -fd sub/kept.tmp sub/deep/here").as_deref(),
+        Some(
+            r#"`git clean` would destroy files git does not track: "sub/deep/here", "sub/kept.tmp"."#
+        )
+    );
+    let unknown = question("git checkout \"$BRANCH\" && git clean -f x.log").unwrap();
+    assert_eq!(
+        unknown,
+        "Bonsai's guard cannot tell whether this would destroy files git ignores: \"x.log\": an earlier part of the \
+         command may move the branch."
+    );
+    // The other commit ignores a file in a folder that goes as a whole now.
+    git(&folder.0, "checkout -q bare");
+    fs::create_dir(folder.0.join("sub/new")).unwrap();
+    write("sub/new/1", "work\n");
+    write("sub/new/2.tmp", "work\n");
+    assert_eq!(
+        question("git checkout main && git clean -fd sub/new").as_deref(),
+        Some(r#"`git clean` would destroy files git does not track: "sub/new/"."#)
+    );
+}
+
+#[test]
+fn the_rules_of_a_commit_are_read_as_git_reads_them() {
+    let folder = Folder::new("reads");
+    repository(&folder.0, "other rules");
+    let write = |name: &str, text: &str| {
+        let file = folder.0.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    let commit = |name: &str| {
+        git(&folder.0, "add .");
+        git(&folder.0, &format!("commit -q -m {name}"));
+    };
+    let question = |command| ask(&folder.0, command).map(|(_, question)| question);
+    let loses = |kind: &str, names: &str| {
+        let question = format!("`git clean` would destroy files git {kind}: {names}.");
+        Some(question)
+    };
+    let to_bare = "git checkout bare && git clean -fd";
+
+    // Each of these changes what git prints about the rules.
+    write(".gitignore", "*.log\nout/\n");
+    write(".gitattributes", "* binary\n");
+    commit("binary");
+    write("out/1", "work\n");
+    let both = loses("ignores", r#""out/", "x.log""#);
+    assert_eq!(question(to_bare), both);
+    for setting in [
+        "color.ui always",
+        "grep.lineNumber true",
+        "grep.column true",
+        "grep.patternType fixed",
+    ] {
+        git(&folder.0, &format!("config {setting}"));
+        assert_eq!(question(to_bare), both, "{setting}");
+    }
+    let sub = ask(
+        &folder.0.join("sub"),
+        "git checkout bare && git clean -fd ..",
+    );
+    assert_eq!(
+        sub.unwrap().1,
+        both.unwrap()
+            .replace("\"out", "\"../out")
+            .replace("\"x", "\"../x")
+    );
+
+    // A merge may keep the rules of either.
+    let mixed = question("git merge bare && git clean -fd").unwrap();
+    assert!(mixed.contains("cannot tell"), "{mixed}");
+
+    // Below a path, git goes into a folder that has no tracked file also without `-d`.
+    let out = question("git checkout bare && git clean -f out");
+    assert_eq!(out, loses("ignores", r#""out/""#));
+    let top = question("git checkout bare && git clean -f");
+    assert_eq!(top, loses("ignores", r#""x.log""#));
+
+    // The first tracks a file in a folder of `sub`, and the rules of the second stand in a folder that sorts before the
+    // file at the top.
+    git(&folder.0, "checkout -q -b deep bare");
+    write("sub/deep/tracked.txt", "of the branch\n");
+    git(&folder.0, "add sub");
+    git(&folder.0, "commit -q -m deep");
+    git(&folder.0, "checkout -q -b above main");
+    write(".github/.gitignore", "!x.log\n");
+    git(&folder.0, "add .github");
+    git(&folder.0, "commit -q -m above");
+    git(&folder.0, "checkout -q main");
+    fs::remove_file(folder.0.join("x.log")).unwrap();
+    write(".github/x.log", "work\n");
+    let above = question("git checkout above && git clean -fd");
+    assert_eq!(above, loses("ignores", r#"".github/""#));
+    fs::remove_dir_all(folder.0.join(".github")).unwrap();
+    write("sub/x.log", "work\n");
+    write("sub/deep/1", "work\n");
+    let deep = question("git checkout deep && git clean -f").unwrap();
+    assert!(deep.contains(r#"git ignores: "sub/x.log""#), "{deep}");
+    fs::remove_dir_all(folder.0.join("sub/deep")).unwrap();
+    fs::remove_file(folder.0.join("sub/x.log")).unwrap();
+    fs::remove_dir_all(folder.0.join("out")).unwrap();
+
+    // Only what the other commit ignores goes with `-X`.
+    write("notes.txt", "work\n");
+    write("x.tmp", "work\n");
+    let only = question("git checkout more && git clean -fdX");
+    assert_eq!(only, loses("does not track", r#""x.tmp""#));
+    fs::remove_file(folder.0.join("notes.txt")).unwrap();
+    fs::remove_file(folder.0.join("x.tmp")).unwrap();
+
+    // An editor may put a mark before the first rule, and a comment is none.
+    write(".gitignore", "\u{feff}*.log\n#note\nown.txt\n");
+    commit("marked");
+    write("x.log", "work\n");
+    write("#note", "work\n");
+    let marked = question(to_bare).unwrap();
+    let names = r##"git does not track: "#note", and files git ignores: "x.log"."##;
+    assert!(marked.ends_with(names), "{marked}");
+    fs::remove_file(folder.0.join("#note")).unwrap();
+
+    // What the user's own rules ignore too, where no setting names a file, stays ignored.
+    write(".git/home/.config/git/ignore", "own.txt\n");
+    write("own.txt", "work\n");
+    fs::remove_file(folder.0.join("x.log")).unwrap();
+    let homes = [
+        ("HOME", ".git/home"),
+        ("XDG_CONFIG_HOME", ".git/home/.config"),
+    ];
+    for (variable, home) in homes {
+        let output = guard_on(&input(to_bare, &folder.0, false).to_string(), |engine| {
+            engine
+                .env_remove("XDG_CONFIG_HOME")
+                .env(variable, folder.0.join(home));
+        });
+        assert_eq!(answer(&output), None, "{variable}");
+    }
+    fs::remove_file(folder.0.join("own.txt")).unwrap();
+
+    // Neither commit has a rule, and then git cannot read one of them.
+    git(&folder.0, "checkout -q bare");
+    git(&folder.0, "branch -q -f more deep");
+    write("notes.txt", "work\n");
+    let to_more = "git checkout more && git clean -fd -e notes.txt";
+    assert_eq!(question(to_more), None);
+    let tree = git(&folder.0, "rev-parse more^{tree}");
+    let (start, rest) = tree.trim().split_at(2);
+    fs::remove_file(folder.0.join(format!(".git/objects/{start}/{rest}"))).unwrap();
+    let unread = question(to_more).unwrap();
+    assert!(
+        unread.contains("git cannot read this repository"),
+        "{unread}"
+    );
+
+    // The other commit has the submodule at a commit that this clone does not have.
+    let folder = Folder::new("reads a submodule");
+    repository(&folder.0, "recursing submodule");
+    let entry = format!("160000,{},lib", "1".repeat(40));
+    git(&folder.0, &format!("update-index --cacheinfo {entry}"));
+    let tree = git(&folder.0, "write-tree");
+    let ahead = git(
+        &folder.0,
+        &format!("commit-tree -p HEAD -m ahead {}", tree.trim()),
+    );
+    git(&folder.0, &format!("branch ahead {}", ahead.trim()));
+    git(&folder.0, "read-tree HEAD");
+    let command = "git reset --soft ahead && git clean -fd";
+    assert_eq!(ask(&folder.0, command), None);
 }
 
 #[test]
