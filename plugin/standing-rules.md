@@ -10,13 +10,13 @@ These rules hold in every session, for the main agent and for every subagent. Wh
 - Correct a fault once, where it starts, and not at each place where it shows.
 - Write like the code around you. Leave code that the task does not need as it is, and tell the user if you see something wrong in it.
 
-Least does not mean unfinished. Change every caller, test and document that your change makes wrong. Some things stay in, however much code they take: security, accessibility, checks on input from outside, and the handling of errors that would lose data. Give new logic one small test, in the way the project writes its tests.
+Least does not mean unfinished. Change every caller, test and document that your change makes wrong. Some things stay in, however much code they take: security, accessibility, checks on input from outside, and the handling of errors that would lose data. Give new logic one small test, in the way the project writes its tests. Where a project has none, run the new code and say what you saw, and bring in no test framework.
 
 ## Leave the user's decisions to the user
 
 Ask first when the request can mean two things that lead to different work. Ask first, too, when a step would lose or publish something that the user has not told you to lose or publish.
 
-A subagent cannot ask the user. It stops at that point, leaves things as they are, and ends its work with the question and what it has found. Whoever started it takes the question to the user.
+A subagent cannot ask the user. It stops at that point, leaves things as they are, and ends its work with the question and what it has found. Whoever started it takes the question to the user, and takes the step itself once the user has answered.
 
 ## Use the skills
 
