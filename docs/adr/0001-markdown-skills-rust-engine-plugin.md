@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-28
 - **Decision makers:** `edward-sf` (owner)
-- **Corrected:** 2026-12-29, after the first phase had run. [Corrections of 2026-12-29](#corrections-of-2026-12-29) lists what changed and why.
+- **Corrected:** 2026-12-29, after the first phase had run. [Corrections of 2026-12-29](#corrections-of-2026-12-29) lists what changed and why. Again on 2026-12-30, for the layers: [Corrections of 2026-12-30](#corrections-of-2026-12-30).
 
 ## Context
 
@@ -88,7 +88,7 @@ Bonsai is one Claude Code plugin: a layered catalog of Markdown skills, and an e
 
 - **Package: one plugin named `bonsai`, in a `plugin/` directory of the repository,** with `.claude-plugin/marketplace.json` at the repository root pointing at it. The repository is the marketplace, so users install with Claude Code's own plugin commands, which is the owner's constraint. The subdirectory is Impeccable's layout: it keeps the engine's source, the tests and the repository's own `CLAUDE.md` out of what users install.
 - **Skills: Markdown in the Agent Skills format, one skill per entry in the catalog,** in layers: loop, stage, technique, project and style. Long or rarely needed material sits in `references/` beside each skill and is read at the step that needs it. Compound Engineering shows a catalog of 36 in layers, and superpowers shows technique skills the agent reaches for by itself (guarantee 3).
-- **The layers are enforced.** Each skill's header declares its layer, the skills it calls and the documents it reads and writes. A test fails on a call that goes upward, on a stage with two owners, and on a document that is read but never written. Without this the layers would be three ways to do one thing, which is the overlap Bonsai exists to remove (guarantee 5).
+- **The layers are enforced.** Each skill's header declares its layer, the stage it owns, the skills it calls and the documents it reads and writes. Calls go downward only, to any layer below: loop skills stand above stage skills, project skills and `style`, which stand on one level, and technique skills stand below them all. A test fails on a call that goes upward or stays on its level, on a stage with two owners, and on a document that is read but never written. Without this the layers would be three ways to do one thing, which is the overlap Bonsai exists to remove (guarantee 5).
 - **`style` is one skill whose commands are reference files,** as Impeccable ships its 24. The other skills are separate, because the agent finds a skill by its own description.
 - **Skill text names actions, not tools,** which is superpowers' rule and the cheap way to keep the owner's later harnesses possible.
 - **Front door: a thin skill named `bonsai`** that, given `<skill> [argument]`, has the agent load that skill, and given nothing, lists the catalog. Its body only dispatches. This keeps the brief's command shape and follows Impeccable and BMAD in having one visible entry.
@@ -291,3 +291,14 @@ The first phase ran the ten behaviours under "What must be proven first", on mac
 | Only some browsers can save a picture | Both that were tried do, of the window only, with fewer pixels than the screen at density 2 and, in the pane, with other colours | #82 |
 
 The Review Notes above are kept as they were written. Some of their statements are too strong for the same reasons, among them that evals cannot reach the guard, that any browser will do, and that the pin, checksums and version change in one commit.
+
+## Corrections of 2026-12-30
+
+Writing the conventions (#14) showed two gaps. This record said only that no call goes upward, while `docs/PRODUCT.md`, `AGENTS.md` and the first `conventions` skill stated the rest of the rule too narrowly. And nothing in a skill's header said which stage it owns. The owner approved both corrections. Neither changes the decision: calls still go downward only, and each stage still has one owner.
+
+| What was corrected | Why | From |
+| :--- | :--- | :--- |
+| A loop skill calls stage skills, and a stage skill calls technique skills | A skill may call any layer below its own, not only the next one. `grow` needs `test-first`, `prove` and `diagnose`, and no stage skill stands between them | #14 |
+| Nothing says what a project skill or `style` may call | They stand on one level with stage skills: a loop skill may call them, they may call technique skills, and none of the three calls another. A technique skill calls nothing | #14 |
+| A header declares a layer, calls and documents, and a test finds a stage with two owners | No such test was possible, because no header named a stage. Each header now names the one its skill owns, or none. A loop skill, a technique skill or `style` may own one as well | #14 |
+| Review, Integrate and Maintain are one stage each | Each had three skills, against the rule of one owner. `docs/PRODUCT.md` now splits them into one stage for each skill | #14 |

@@ -165,7 +165,7 @@ Before requesting review or merging a PR, verify:
    - Every `SKILL.md`, description, standing rule and hook output is within its size budget, and no budget was raised (invariant 6).
    - No network client crate enters the engine, the launcher requests one address only, and no page Bonsai writes refers to anything remote (invariant 7).
    - The helper server refuses a request with no token, from another host or from another origin, and passes a page's text to the agent as data (invariant 8).
-   - No skill restates a convention or a standing rule, and every skill declares its layer, its calls and its documents (invariant 9).
+   - No skill restates a convention or a standing rule, and every skill declares its layer, its stage, its calls and its documents (invariant 9).
 
 ---
 

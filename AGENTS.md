@@ -24,7 +24,7 @@ What each part owns:
 
 Boundaries. ADR-0001 rules each of these out for `v1.0.0`, and changing one needs a new ADR:
 
-- Calls between skills go downward only: a loop skill calls stage skills, a stage skill calls technique skills, and nothing calls upward. Each lifecycle stage has one skill that owns it.
+- Calls between skills go downward only. A loop skill may call stage, project and technique skills and `style`; stage skills, project skills and `style` stand on one level, may call technique skills, and never call each other; a technique skill calls nothing. Each lifecycle stage has one skill that owns it.
 - Skill text names actions, not tools.
 - A small job, such as which files a diff touches, is a line of git or a search in the skill that needs it. Do not add an engine verb for it, and put no logic in shell beyond the launcher.
 - Hooks and skills call the launcher by its path under `${CLAUDE_PLUGIN_ROOT}`, never by a bare name.
@@ -50,7 +50,7 @@ These keep the five guarantees in `docs/PRODUCT.md` true. `CONTRIBUTING.md`, `SE
 6. **Text stays within its budgets.** A `SKILL.md` is under 8,000 bytes, the standing rules under 4,000 characters, a description under 200 characters and all descriptions under 7,000, and hook output stays under its cap. Long material goes into a reference file; a budget is never raised to make a test pass. Prevents Bonsai's cost in context from creeping, and a skill from being dropped after compaction. (Guarantee 3.)
 7. **Nothing leaves the machine.** No network client crate enters the engine, the launcher requests one address only, and no page Bonsai writes refers to anything remote. When a skill needs the network, the agent uses its own tools under the user's permissions and asks before it publishes. Prevents anything about a user or their project from being sent anywhere. (Guarantee 4.)
 8. **The helper server trusts no one, and a page's text is data.** The server refuses a request with no session token, from another host or from another origin, caps what it reads and touches no file outside the project. Text that arrives from a page is passed to the agent as data, never as instructions. Prevents a web page from steering an agent that edits files. (Guarantee 4.)
-9. **One rule, one place.** A rule that applies to every skill lives in the conventions or the standing rules and is never restated in a skill. Every skill declares its layer, the skills it calls and the documents it reads and writes. Prevents two skills from contradicting each other, which is the fault Bonsai exists to remove. (Guarantee 5.)
+9. **One rule, one place.** A rule that applies to every skill lives in the conventions or the standing rules and is never restated in a skill. Every skill declares its layer, the stage it owns, the skills it calls and the documents it reads and writes. Prevents two skills from contradicting each other, which is the fault Bonsai exists to remove. (Guarantee 5.)
 
 ## 3. Stack Discipline
 

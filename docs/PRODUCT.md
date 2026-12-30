@@ -38,10 +38,10 @@ The owner can uninstall superpowers, Impeccable and Ponytail, take a real projec
 End to end runs from an idea in someone's head to released software that is being kept healthy, with what was learned feeding the next idea. Bonsai sees it as four loops and the concerns that cut across them:
 
 - **Product loop:** ideate, research, define the product, prioritise into a roadmap.
-- **Feature loop:** specify, design the experience, design the system, plan, then review and integrate.
-- **Inner loop:** implement, run and verify, debug, simplify.
-- **Release and upkeep loop:** release, triage what comes back, maintain, learn.
-- **Across all of them:** project setup and standing context, orchestration of subagents and sessions, and specialist passes such as security.
+- **Feature loop:** specify, design the experience, design the system, plan, review the document, then review the change, answer the review and integrate.
+- **Inner loop:** implement, run and verify, debug, simplify, commit.
+- **Release and upkeep loop:** release, triage what comes back, audit the codebase, track the debt, update the dependencies, learn.
+- **Across all of them:** project setup and standing context, orchestration of subagents and sessions, and specialist passes, of which the security review is a stage of its own.
 
 `v1.0.0` covers every stage of these loops. Deploying and operating software is the one stage it leaves for later.
 
@@ -51,59 +51,59 @@ The catalog is layered, and its size is not capped; each skill is kept small ins
 
 The names follow one rule, so that a user can type them from memory. The five loop skills take garden words that read as the life of a tree: `seed`, `sprout`, `grow`, `bloom`, `tend`. A skill whose plain name Claude Code already uses for a command of its own also takes one: `plot`, `inspect`, `prove`, `prune`, `style`. Every other skill keeps the plain word a developer would guess. Each is also `/bonsai:<name>`, and the bare `/<name>` works wherever no other command has taken it.
 
-The layers are a rule, not only a grouping: a loop skill calls stage skills, a stage skill calls technique skills, and nothing calls upward. Each skill declares its layer and what it calls, each lifecycle stage has one skill that owns it, and a test checks both.
+The layers are a rule, not only a grouping, and calls go downward only. A loop skill may call stage, project and technique skills and `style`. Stage skills, project skills and `style` stand on one level: they may call technique skills, and none of them calls another. A technique skill calls nothing. Each skill declares its layer, the stage it owns and what it calls. Each lifecycle stage has one skill that owns it, whatever its layer, and a test checks all of this. The tables below name the stages as the skills' headers do.
 
 **Loop skills** carry a piece of work through several stages.
 
-| Skill | Loop | What it does |
-| :--- | :--- | :--- |
-| `seed` | Product | Works out what is being built, and researches similar products for their strengths, weaknesses and gaps. Writes a product brief. The brief called it `product-design`. |
-| `sprout` | Feature | Turns an idea, or a file that describes one, into a spec, a design where there is an interface, and a plan. The brief called it `new-feature`. |
-| `grow` | Inner | Carries out a plan step by step on its own branch, recording progress in the plan so a new session can resume. Where the plan turns out to be wrong, it stops and asks instead of deciding by itself. |
-| `bloom` | Release and upkeep | Works out the version, writes the changelog and tags the release. Asks before it publishes anything. |
-| `tend` | Release and upkeep | A regular upkeep pass over released software: triage, audit, debt and dependency updates. |
+| Skill | Loop | Stage | What it does |
+| :--- | :--- | :--- | :--- |
+| `seed` | Product | `define` | Works out what is being built, and researches similar products for their strengths, weaknesses and gaps. Writes a product brief. The brief called it `product-design`. |
+| `sprout` | Feature | none | Turns an idea, or a file that describes one, into a spec, a design where there is an interface, and a plan. The brief called it `new-feature`. |
+| `grow` | Inner | `implement` | Carries out a plan step by step on its own branch, recording progress in the plan so a new session can resume. Where the plan turns out to be wrong, it stops and asks instead of deciding by itself. |
+| `bloom` | Release and upkeep | `release` | Works out the version, writes the changelog and tags the release. Asks before it publishes anything. |
+| `tend` | Release and upkeep | none | A regular upkeep pass over released software: triage, audit, debt and dependency updates. |
 
 **Stage skills** each own one stage, alone or inside a loop skill.
 
 | Skill | Stage | What it does |
 | :--- | :--- | :--- |
-| `ideate` | Ideate | Finds directions worth exploring, grounded in the project. |
-| `research` | Research | Studies the market, the users and similar products, with sources. |
-| `roadmap` | Prioritise | Orders what is to be built into phases. |
-| `spec` | Specify | Writes what one change must do, or refines a spec that exists. |
-| `architecture` | Design the system | Works out a technical design and records the decision. |
-| `plot` | Plan | Breaks a spec into a detailed plan for the user to approve: each step names its files, what changes in them and how it will be shown to work, so that the decisions are made in the plan and not during the build. |
-| `doc-review` | Review | Reviews a spec or a plan and reports findings. |
-| `inspect` | Review | Reviews the diff and reports findings, under a chosen directive such as CodeQL findings or test coverage. It changes nothing. The brief called it `code-review`. |
-| `security-audit` | Review | Looks for vulnerabilities by reading the code against a threat model, for the whole project, the diff or one file. Named in the brief. |
-| `commit` | Integrate | Makes commits in the project's own convention. |
-| `finish` | Integrate | Finishes a branch: merges it, opens a pull request with the project's own tool, keeps it, or discards it after asking. |
-| `review-feedback` | Integrate | Weighs review feedback and acts on what holds up. |
-| `triage` | Triage | Sorts reported problems into what to fix, defer or decline. |
-| `audit` | Maintain | Audits the whole codebase, not a diff: what breaks, what is untested, what to delete. |
-| `debt` | Maintain | Keeps the list of deferred shortcuts marked in the code. |
-| `dependencies` | Maintain | Updates dependencies, security advisories first. |
-| `retro` | Learn | Looks back over finished work and writes down what should change. |
+| `ideate` | `ideate` | Finds directions worth exploring, grounded in the project. |
+| `research` | `research` | Studies the market, the users and similar products, with sources. |
+| `roadmap` | `prioritise` | Orders what is to be built into phases. |
+| `spec` | `specify` | Writes what one change must do, or refines a spec that exists. |
+| `architecture` | `system-design` | Works out a technical design and records the decision. |
+| `plot` | `plan` | Breaks a spec into a detailed plan for the user to approve: each step names its files, what changes in them and how it will be shown to work, so that the decisions are made in the plan and not during the build. |
+| `doc-review` | `review-document` | Reviews a spec or a plan and reports findings. |
+| `inspect` | `review-change` | Reviews the diff and reports findings, under a chosen directive such as CodeQL findings or test coverage. It changes nothing. The brief called it `code-review`. |
+| `security-audit` | `review-security` | Looks for vulnerabilities by reading the code against a threat model, for the whole project, the diff or one file. Named in the brief. |
+| `commit` | `commit` | Makes commits in the project's own convention. |
+| `finish` | `integrate` | Finishes a branch: merges it, opens a pull request with the project's own tool, keeps it, or discards it after asking. |
+| `review-feedback` | `answer-review` | Weighs review feedback and acts on what holds up. |
+| `triage` | `triage` | Sorts reported problems into what to fix, defer or decline. |
+| `audit` | `audit` | Audits the whole codebase, not a diff: what breaks, what is untested, what to delete. |
+| `debt` | `track-debt` | Keeps the list of deferred shortcuts marked in the code. |
+| `dependencies` | `update-dependencies` | Updates dependencies, security advisories first. |
+| `retro` | `learn` | Looks back over finished work and writes down what should change. |
 
-**Technique skills** apply inside any stage, and the agent reaches for them without being asked.
+**Technique skills** apply inside any stage, and the agent reaches for them without being asked. Three of them own a stage of the inner loop.
 
-| Skill | What it does |
-| :--- | :--- |
-| `test-first` | Writes the failing test before the code. |
-| `prove` | Requires evidence, from a command that was run, before anything is called done. |
-| `diagnose` | Finds the root cause of a failure before changing anything. |
-| `prune` | Rewrites changed code down to the least that works. It changes code; the review and audit skills only report. |
-| `prototype` | Builds a throwaway version to settle a question, then records the answer. |
-| `worktree` | Isolates a piece of work from the rest of the checkout. |
+| Skill | Stage | What it does |
+| :--- | :--- | :--- |
+| `test-first` | none | Writes the failing test before the code. |
+| `prove` | `verify` | Requires evidence, from a command that was run, before anything is called done. |
+| `diagnose` | `debug` | Finds the root cause of a failure before changing anything. |
+| `prune` | `simplify` | Rewrites changed code down to the least that works. It changes code; the review and audit skills only report. |
+| `prototype` | none | Builds a throwaway version to settle a question, then records the answer. |
+| `worktree` | none | Isolates a piece of work from the rest of the checkout. |
 
-**Project skills** look after the project's relationship with Bonsai.
+**Project skills** look after the project's relationship with Bonsai, and own no stage.
 
 | Skill | What it does |
 | :--- | :--- |
 | `setup` | Prepares a project and checks its health: installs the engine, records where documents go and the project's conventions, and reports what is missing or broken. |
 | `handoff` | Writes where a session stopped, or picks one up, for work that is not a plan. A plan carries its own progress. |
 
-**Style commands** are one skill, `style`, with a command for each kind of interface work, as Impeccable has them: `shape` to plan an interface before code; `critique` and `audit` to review one; `polish`, `layout`, `typeset`, `colorize`, `animate`, `clarify`, `adapt`, `harden`, `onboard`, `optimize`, `distill`, `bolder`, `quieter`, `delight` and `overdrive` to refine one; `document` and `extract` to keep the design notes; `live` and `generate` to compare variants in the running app. They are backed by the engine below.
+**Style commands** are one skill, `style`, with a command for each kind of interface work, as Impeccable has them: `shape` to plan an interface before code; `critique` and `audit` to review one; `polish`, `layout`, `typeset`, `colorize`, `animate`, `clarify`, `adapt`, `harden`, `onboard`, `optimize`, `distill`, `bolder`, `quieter`, `delight` and `overdrive` to refine one; `document` and `extract` to keep the design notes; `live` and `generate` to compare variants in the running app. `style` owns the stage `experience-design`. The commands are backed by the engine below.
 
 With the front door and the shared conventions, that is 33 skills and 22 style commands.
 
@@ -207,7 +207,7 @@ Bonsai never breaks these five. Each names how it is checked, and the other proj
 2. **A Bonsai failure never blocks a session.** Installing the plugin adds its own files and nothing else. The engine is fetched by an explicit step, never by a hook, and is checked against a checksum that ships in the plugin. Every hook has a timeout and reports success whatever went wrong inside it. When the engine is missing or broken, the standing rules still load, the session-start text says which checks are off and how to restore them, and skills carry on as guidance. The helper server stops by itself when nothing is talking to it. *Checked by:* tests of each hook with the engine present, absent, slow and broken; tests of the launcher with a missing, corrupt and wrong binary; a check on every commit that each binary it names exists and matches its checksum; a test that the helper server exits once its poller is gone.
 3. **Bonsai's cost in context is bounded.** Every skill is far smaller than what Claude Code keeps of a skill after compaction, so that a loop skill and the skills it calls stay attached together. The session-start text, the subagent text, every description, the descriptions in total and every hook's output have a size budget. *Checked by:* a test for each budget, and a test that the longest chain of skills one loop can load fits what survives compaction.
 4. **Nothing about the user or their project leaves the machine.** Bonsai has no service, no account and no telemetry. The engine can open connections only to the machine it runs on, and its helper server answers only requests that carry the session's token, or for the files of a plain HTML page the session's key, and name no origin but that of the user's own app; the one request Bonsai makes is the launcher downloading the engine from Bonsai's own releases. The record of design picks stays on the user's machine. When a skill needs the network, for research, to generate an image or to open a pull request, the agent uses its own tools under the user's permissions, in plain view, and asks before it publishes anything. A page the user asks Bonsai to check is opened in a browser, which fetches what that page refers to, and what the agent's own browser tools do with it is the harness's affair. *Checked by:* a dependency rule that keeps network client libraries out of the engine; a test that the launcher requests one address only; a test that the page of directions refers to nothing remote; tests that the helper server refuses a request with no token, from another host or from another origin; a rule that keeps the engine's connections to the loopback address; an eval case for `bloom` and `finish`.
-5. **The skills agree with each other.** A rule that applies to every skill is written once. Every skill declares its layer, the skills it calls and the kinds of document it reads and writes; calls go downward only, each stage has one owner, and what one skill writes is what the next expects to read. *Checked by:* tests of those declarations; a test that the standing rules given to the main agent and to subagents are the same text; review, which rejects a skill that restates or contradicts a convention.
+5. **The skills agree with each other.** A rule that applies to every skill is written once. Every skill declares its layer, the stage it owns, the skills it calls and the kinds of document it reads and writes; calls go downward only, each stage has one owner, and what one skill writes is what the next expects to read. *Checked by:* tests of those declarations; a test that the standing rules given to the main agent and to subagents are the same text; review, which rejects a skill that restates or contradicts a convention.
 
 ## Architecture and Data Model
 
@@ -246,7 +246,7 @@ flowchart LR
 
 ### Data model
 
-- **Documents,** written by skills into the user's repository as Markdown with a short header, under `docs/bonsai/` unless the project's own agent instructions name another place:
+- **Documents,** written by skills into the user's repository as Markdown with a short header, under `docs/bonsai/` unless the project's own agent instructions name another place. The `conventions` skill gives each kind its name, its place and its format:
   - *Product brief:* what is being built and for whom, with the market research. Written by `seed`.
   - *Roadmap:* the phases. Written by `roadmap`.
   - *Spec:* what one change must do. Written by `spec`.
@@ -254,7 +254,7 @@ flowchart LR
   - *Plan:* the steps to build a spec, and which are done. Written by `plot`, carried out and updated by `grow`.
   - *Design notes:* the interface's durable visual decisions, and a brief for each screen. Written by `style`, read by `grow` and by the engine's detector.
   - *Mock:* an approved picture of a screen, with the record of who approved it and what was measured. Kept by `style`.
-  - *Report:* the findings of a review, an audit, a diagnosis, a triage or a piece of research, with what was done about each. Read by `bloom` and `tend`.
+  - *Report:* the findings of a review, an audit, a diagnosis, a triage, a prototype or a piece of research, with what was done about each. Read by `bloom` and `tend`.
   - *Upkeep notes:* deferred shortcuts, what to remove, and what a retrospective decided.
   - *Hand-off:* where a session stopped. Written and read by `handoff`.
 - **Settings,** in the user's repository: which detector rules, files or values to ignore. On the user's machine: whether the guard and the design hooks are on.
