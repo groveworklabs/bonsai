@@ -69,7 +69,7 @@ rules_and_beside="$rules_and_line
 The engine to run is '$plugin/bonsai', so the user must rebuild it or remove it."
 rules_and_setting="$rules
 
-Bonsai's guard is turned off by its setting: Bonsai does not ask before a git command destroys work. Before you run one that could, look at what would be lost and ask the user yourself. Do not change the setting unless the user asks you to."
+Bonsai's guard is turned off by its setting: Bonsai does not ask before a git command destroys work. Before you run one that could, look at what would be lost, and ask first as the rules above say. Do not change the setting unless the user asks you to."
 
 [ -x "$root/plugin/launcher" ] || fail "the launcher is not executable"
 [ "$(wc -c <"$root/plugin/standing-rules.md")" -lt 4000 ] || fail "the standing rules are over their budget"
@@ -332,7 +332,7 @@ for CLAUDE_PLUGIN_OPTION_GUARD in '' true False 0 'false '; do
 done
 rm -f "$tmp/mark"
 CLAUDE_PLUGIN_OPTION_GUARD=false
-guard "guard turned off" ''
+guard "guard turned off" '' 4
 check "guard turned off" "$rules_and_setting"
 [ ! -e "$tmp/mark" ] || fail "guard turned off: the engine was run"
 rm "$BONSAI_ENGINE"

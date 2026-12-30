@@ -134,7 +134,7 @@ case $1 in
     cat "$dir/standing-rules.md"
     # The guard is all the engine does so far, so with it off a missing engine needs no line of its own.
     if guard_off; then
-      printf '\n%s\n' "Bonsai's guard is turned off by its setting: Bonsai does not ask before a git command destroys work. Before you run one that could, look at what would be lost and ask the user yourself. Do not change the setting unless the user asks you to."
+      printf '\n%s\n' "Bonsai's guard is turned off by its setting: Bonsai does not ask before a git command destroys work. Before you run one that could, look at what would be lost, and ask first as the rules above say. Do not change the setting unless the user asks you to."
     elif ! { find_engine && right_version; }; then
       printf '\n%s\n' "Bonsai's engine is not installed or is out of date, so its guard is off: Bonsai does not ask before a git command destroys uncommitted work."
       # Installing helps only when the installed engine is the one that would run.
