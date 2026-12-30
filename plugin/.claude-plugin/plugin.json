@@ -1,0 +1,18 @@
+{
+  "name": "bonsai",
+  "version": "0.1.0",
+  "description": "One coherent set of skills, hooks and tools for a coding agent, across the whole development lifecycle.",
+  "author": {
+    "name": "Grovework Labs",
+    "url": "https://github.com/groveworklabs"
+  },
+  "homepage": "https://github.com/groveworklabs/bonsai#readme",
+  "repository": "https://github.com/groveworklabs/bonsai",
+  "license": "Apache-2.0",
+  "engines": {
+    "claude-code": ">=2.1.139"
+  },
+  "network": {
+    "hosts": ["github.com", "release-assets.githubusercontent.com"]
+  }
+}

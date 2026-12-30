@@ -21,12 +21,13 @@ You can expect an initial acknowledgment within **48 hours** and a remediation t
 
 ## Core Security Invariants in Scope
 
-- **Verified engine:** the launcher runs only a binary whose checksum matches the one that ships in the plugin, downloads it from one address, and does so only in its explicit install step, never from a hook (`AGENTS.md` invariants 5 and 7).
+- **Verified engine:** the launcher runs an installed engine only when its checksum matches the one that ships in the plugin, and checks that on every run, not only when it installs it. It requests the engine from one address, on `github.com`, which redirects to GitHub's own storage at `release-assets.githubusercontent.com`; it does so only in its explicit install step, never from a hook (`AGENTS.md` invariants 5 and 7). The checksum defends against a download or an installed file that is wrong or damaged, and not against a program that already runs as the user, which could as easily change the launcher. Two binaries run unverified, because the user put them there: the engine override below, and a build from source placed beside the launcher.
+- **Engine override:** `BONSAI_ENGINE` names a binary the user has chosen themselves; the launcher runs it unverified, and only when it is an absolute path.
 - **Launcher path:** hooks and skills call the launcher by its path inside the plugin, never by a bare name that another program on the user's `PATH` could answer.
 - **Nothing leaves the machine:** the engine holds no network client and opens connections only to the loopback address; Bonsai has no service and no telemetry; no page it writes refers to anything remote (invariant 7).
 - **Helper server:** it listens on the loopback address only, refuses any request that carries no session token, names another host or comes from another origin, caps what it reads, touches no file outside the project, and stops by itself when idle (invariant 8).
 - **A page's text is data:** text that reaches the agent from a page is never treated as instructions (invariant 8).
-- **The guard:** a command on the published list never runs in silence when work would be lost, and never runs from a subagent; no skill pre-approves a destructive command (invariants 1 and 2).
+- **The guard:** while the engine answers, a command on the published list never runs in silence when work would be lost, and never runs from a subagent. The guard fails open: with an engine that is missing, broken or too slow, the command runs unasked, and the list in `engine/guard-list.md` says what else it does not see. No skill pre-approves a destructive command (invariants 1 and 2).
 - **Recorded edits:** live mode changes a user's source only in ways it has recorded and can undo, and an interrupted session is cleaned up only on the user's answer (invariant 3).
 - **A failure never blocks:** a missing, slow or broken engine cannot block a command or keep the agent from stopping (invariant 4).
 - **Secrets:** no credential is committed to the repository, the engine holds no key, and an image service is called by the agent on the user's own key, never by the engine.

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>A page to take a picture of</title>
+    <style>
+      body {
+        margin: 0;
+        height: 300vh;
+        font: 16px/1.5 sans-serif;
+        background: repeating-linear-gradient(#fff 0 99px, #ccc 99px 100px);
+      }
+      /* Each is 100 by 100 CSS pixels, in a corner of the window wherever the page is scrolled to. */
+      .corner {
+        position: fixed;
+        width: 100px;
+        height: 100px;
+        color: #fff;
+      }
+      main {
+        padding: 100px 120px;
+      }
+      #end {
+        position: absolute;
+        top: calc(300vh - 1.5em);
+        left: 120px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="corner" style="top: 0; left: 0; background: #b00020">top left</div>
+    <div class="corner" style="top: 0; right: 0; background: #006b2d">top right</div>
+    <div class="corner" style="bottom: 0; left: 0; background: #0047ab">bottom left</div>
+    <div class="corner" style="bottom: 0; right: 0; background: #6a1b9a">bottom right</div>
+    <main>
+      <h1>A page to take a picture of</h1>
+      <p>Window: <strong id="window"></strong></p>
+      <p>Pixel density: <strong id="density"></strong></p>
+      <p>Whole page: <strong id="page"></strong></p>
+      <p>
+        Each corner of the window has a mark, 100 CSS pixels wide and high. The page is three windows tall, has a line
+        every 100 CSS pixels, and says where it ends.
+      </p>
+    </main>
+    <div id="end">The page ends here.</div>
+    <script>
+      const show = () => {
+        const size = (width, height) => {
+          const pixels = [width, height].map((length) => Math.round(length * devicePixelRatio));
+          return `${width} × ${height} CSS pixels, ${pixels.join(" × ")} at this density`;
+        };
+        document.getElementById("window").textContent = size(innerWidth, innerHeight);
+        document.getElementById("density").textContent = devicePixelRatio;
+        document.getElementById("page").textContent = size(innerWidth, document.documentElement.scrollHeight);
+      };
+      addEventListener("resize", show);
+      show();
+    </script>
+  </body>
+</html>

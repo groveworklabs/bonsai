@@ -1,0 +1,175 @@
+name: Release engine
+
+# A pull request that changes what the builds rest on only builds. CONTRIBUTING.md section 6 says how a release is cut.
+on:
+  push:
+    tags: ["engine-v*"]
+  pull_request:
+    branches: [main, "epic/**"]
+    paths:
+      - .github/workflows/release.yml
+      - rust-toolchain.toml
+      - Cargo.toml
+      - Cargo.lock
+      - Makefile
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the workspace's version, which a tag must name
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "engine-v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, and the workspace's version is $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.asset }}
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - asset: bonsai-macos-aarch64
+            runner: macos-latest
+            target: aarch64-apple-darwin
+          - asset: bonsai-linux-x86_64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - asset: bonsai-linux-aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    env:
+      ASSET: ${{ matrix.asset }}
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the toolchain rust-toolchain.toml pins, and the target
+        run: |
+          set -euo pipefail
+          rustup toolchain install --no-self-update
+          rustup target add "$CARGO_BUILD_TARGET"
+
+      - name: Release build
+        run: |
+          set -euo pipefail
+          make build
+          cp "target/$CARGO_BUILD_TARGET/release/bonsai" "$ASSET"
+
+      - name: The binary runs, and reports this version and platform
+        run: |
+          set -euo pipefail
+          health=$("./$ASSET" health)
+          echo "$health"
+          [ "$health" = "bonsai $VERSION ${ASSET#bonsai-}" ]
+
+      # A static binary names no loader and no shared library.
+      - name: The Linux binary is static
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          file "$ASSET"
+          readelf --wide --program-headers --dynamic "$ASSET" | tee "$RUNNER_TEMP/elf"
+          grep -q LOAD "$RUNNER_TEMP/elf"
+          if grep -E 'INTERP|NEEDED' "$RUNNER_TEMP/elf"; then
+            echo "::error::$ASSET is not static"
+            exit 1
+          fi
+
+      - name: Keep the binary for the draft release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that can write, so it checks out and runs nothing from the repository.
+  draft:
+    name: Draft release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      # A draft can only be found in the list: asking for a release by its tag finds a published one alone.
+      - name: Refuse a tag that already has a release
+        run: |
+          set -euo pipefail
+          releases=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.TAG) | if .draft then "draft" else "published" end')
+          case $releases in
+            '') ;;
+            *published*)
+              echo "::error::$TAG is published, and a published binary is never replaced. Release the next version."
+              exit 1
+              ;;
+            *)
+              echo "::error::$TAG already has a draft release. Delete the draft, then re-run this workflow."
+              exit 1
+              ;;
+          esac
+
+      - name: Download the three binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Create the draft release, unless the tag has moved
+        run: |
+          set -euo pipefail
+          # The full ref: a shorter form does not find an annotated tag's commit.
+          commit=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG names $commit, and this run built $GITHUB_SHA"
+            exit 1
+          fi
+          cd assets
+          {
+            echo "Built from commit $GITHUB_SHA."
+            echo
+            echo 'Lines for `plugin/engine-pin`:'
+            echo
+            echo '```text'
+            sha256sum bonsai-macos-aarch64 bonsai-linux-x86_64 bonsai-linux-aarch64 |
+              while read -r sum asset; do echo "$VERSION $asset $sum"; done
+            echo '```'
+          } > ../notes.md
+          cat ../notes.md >> "$GITHUB_STEP_SUMMARY"
+          gh release create "$TAG" --draft --verify-tag --title "Engine $VERSION" --notes-file ../notes.md \
+            bonsai-macos-aarch64 bonsai-linux-x86_64 bonsai-linux-aarch64

@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, "epic/**"]
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
@@ -27,8 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The scaffold sub-issue adds the project's languages here.
-        language: [actions]
+        language: [actions, javascript-typescript, rust]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

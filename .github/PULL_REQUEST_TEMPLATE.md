@@ -2,7 +2,7 @@
 <!-- Briefly describe what this PR changes and why. -->
 
 ## Linked Issue
-<!-- Use `Closes #<number>` for the sub-issue this PR completes, or `Refs #<number>` if a later PR will complete it. -->
+<!-- Use `Closes #<number>` for the sub-issue this PR completes, or `Refs #<number>` if a later PR will complete it. GitHub closes it only from a PR into `main`, so a sub-issue is closed by hand at the merge. An epic PR closes its epic. -->
 Closes #
 
 ## Type of Change
@@ -18,6 +18,8 @@ Closes #
 <!-- Describe how you tested these changes (unit tests, integration tests, manual verification). -->
 - [ ] Added/updated automated tests
 - [ ] Verified locally
+- [ ] If this changes how a skill behaves: the summary table `make eval` printed is above
+- [ ] A fresh subagent reviewed the diff, and its findings are triaged
 
 ## Project Invariants (check all that apply)
 - [ ] A skill asks before it destroys, and none pre-approves a destructive command (invariant 1)

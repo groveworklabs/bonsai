@@ -1,0 +1,842 @@
+//! Holds the guard to `engine/guard-list.md`. Every repository here is made for one test, in a temporary folder.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+/// A temporary folder, removed at the end.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("bonsai guard {}-{name}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn piped() -> (Stdio, Stdio) {
+    (Stdio::piped(), Stdio::piped())
+}
+
+/// Keeps git to the throwaway repository, whatever the environment of the test says.
+fn isolated(command: &mut Command) -> &mut Command {
+    command
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        // A folder with no repository stays so when the temporary folder is inside one.
+        .env("GIT_CEILING_DIRECTORIES", std::env::temp_dir())
+}
+
+fn git(folder: &Path, arguments: &str) -> String {
+    let mut git = Command::new("git");
+    git.args([
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+    ])
+    .args(arguments.split(' '))
+    .current_dir(folder);
+    let output = super::run(isolated(&mut git), piped);
+    assert!(output.status.success(), "git {arguments}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// Puts a new repository in a folder into a state of the list, and gives the folder the command runs in.
+fn repository(folder: &Path, state: &str) -> PathBuf {
+    let write = |name: &str, text: &str| fs::write(folder.join(name), text).unwrap();
+    if state == "outside" {
+        // The same, because outside a repository `git diff` compares two files.
+        write("a.txt", "work\n");
+        write("b.txt", "work\n");
+        return folder.to_owned();
+    }
+    git(folder, "init -q -b main");
+    fs::create_dir(folder.join("sub")).unwrap();
+    for name in ["a.txt", "b.txt", "sub/c.txt"] {
+        write(name, "committed\n");
+    }
+    write(".gitignore", "*.log\n");
+    git(folder, "add .");
+    git(folder, "commit -q -m first");
+    git(folder, "checkout -q -b other");
+    write("new.txt", "of the other branch\n");
+    git(folder, "add .");
+    git(folder, "commit -q -m second");
+    git(folder, "checkout -q main");
+
+    let (state, inside) = match state.split_once(", in ") {
+        Some((state, inside)) => (state, folder.join(inside)),
+        None => (state, folder.to_owned()),
+    };
+    match state {
+        "clean" => {}
+        "unstaged" => write("a.txt", "work\n"),
+        "staged" => {
+            write("a.txt", "work\n");
+            git(folder, "add a.txt");
+        }
+        "staged only" => {
+            write("a.txt", "work\n");
+            git(folder, "add a.txt");
+            write("a.txt", "committed\n");
+        }
+        "new file staged only" => {
+            write("draft.txt", "work\n");
+            git(folder, "add draft.txt");
+            fs::remove_file(folder.join("draft.txt")).unwrap();
+        }
+        "untracked" => write("new.txt", "work\n"),
+        "unrelated untracked" => write("notes.txt", "work\n"),
+        "clone" | "clone with notes" => {
+            git(folder, "remote add origin .");
+            git(folder, "update-ref refs/remotes/origin/main HEAD");
+            git(folder, "branch -q -u origin/main");
+            if state == "clone with notes" {
+                write("notes.txt", "work\n");
+            }
+        }
+        "submodule"
+        | "recursing submodule"
+        | "staged submodule"
+        | "moved submodule"
+        | "deep submodule"
+        | "magic submodule"
+        | "empty submodule" => submodule(folder, state),
+        "untracked folder" => {
+            fs::create_dir(folder.join("fresh")).unwrap();
+            write("fresh/d.txt", "work\n");
+        }
+        "ignored" => write("x.log", "work\n"),
+        "stash" => {
+            write("a.txt", "work\n");
+            git(folder, "stash -q");
+        }
+        "broken" => write(".git/HEAD", "nothing git knows\n"),
+        "long listing" => {
+            // Longer than the guard reads, with the file that matters at its end.
+            let blob = git(folder, "rev-parse HEAD:a.txt");
+            let entry = |name: &str| format!("100644 blob {}\t{name}\n", blob.trim());
+            let mut tree: String = (0..6_000)
+                .map(|number| entry(&format!("n{number:0>184}")))
+                .collect();
+            tree += &entry("scratch");
+            branch(folder, "many", tree.as_bytes());
+            write("scratch", "work\n");
+        }
+        "name not in UTF-8" => {
+            let blob = git(folder, "rev-parse HEAD:a.txt");
+            let entry = format!("100644 blob {}\t", blob.trim());
+            branch(folder, "latin", &[entry.as_bytes(), b"caf\xe9\n"].concat());
+        }
+        "skipped file" => {
+            git(folder, "update-index --skip-worktree a.txt");
+            write("a.txt", "work\n");
+        }
+        "magic name" => {
+            write(":b.txt", "committed\n");
+            git(folder, "add .");
+            git(folder, "commit -q -m third");
+            write(":b.txt", "work\n");
+        }
+        "nested repository" | "linked folder" => {
+            let nested = folder.join("subrepo");
+            fs::create_dir(&nested).unwrap();
+            git(&nested, "init -q -b trunk");
+            write("subrepo/main", "committed\n");
+            git(&nested, "add .");
+            git(&nested, "commit -q -m first");
+            write("subrepo/main", "work\n");
+            if state == "linked folder" {
+                fs::create_dir(nested.join("deep")).unwrap();
+                std::os::unix::fs::symlink("subrepo/deep", folder.join("link")).unwrap();
+            }
+        }
+        "excluded by a setting" => {
+            write(".git/excluded", "kept.txt\n");
+            git(folder, "config core.excludesFile .git/excluded");
+            write("kept.txt", "work\n");
+        }
+        "own filter" => {
+            git(folder, "config filter.own.clean cat");
+        }
+        _ => panic!("the list names a state no test makes: {state}"),
+    }
+    inside
+}
+
+/// Makes a branch with one commit on top of `HEAD`, whose tree holds what `git mktree` reads.
+fn branch(folder: &Path, name: &str, tree: &[u8]) {
+    let file = folder.join("tree");
+    fs::write(&file, tree).unwrap();
+    let mut mktree = Command::new("git");
+    mktree
+        .arg("mktree")
+        .current_dir(folder)
+        .stdin(fs::File::open(&file).unwrap());
+    let tree = super::run(isolated(&mut mktree), piped).stdout;
+    fs::remove_file(file).unwrap();
+    let tree = String::from_utf8(tree).unwrap();
+    let commit = format!("commit-tree -p HEAD -m {name} {}", tree.trim());
+    let commit = git(folder, &commit);
+    git(folder, &format!("branch {name} {}", commit.trim()));
+}
+
+/// Gives a repository a submodule `lib` with a change in it, and branches that put something else in its place.
+fn submodule(folder: &Path, state: &str) {
+    let write = |name: &str, text: &str| fs::write(folder.join(name), text).unwrap();
+    let (place, instead) = match state {
+        "deep submodule" => ("vendor/lib", "vendor"),
+        "magic submodule" => (":lib", ":lib"),
+        _ => ("lib", "lib"),
+    };
+    let lib = folder.join(place);
+    let file = lib.join("l.txt");
+    git(folder, "checkout -q -b file");
+    write(instead, "a file\n");
+    git(folder, "add .");
+    git(folder, "commit -q -m file");
+    git(folder, "checkout -q -b folder main");
+    fs::create_dir_all(&lib).unwrap();
+    fs::write(&file, "of a folder\n").unwrap();
+    git(folder, "add .");
+    git(folder, "commit -q -m folder");
+    git(folder, "checkout -q main");
+
+    fs::create_dir_all(&lib).unwrap();
+    git(&lib, "init -q");
+    fs::write(&file, "committed\n").unwrap();
+    git(&lib, "add .");
+    git(&lib, "commit -q -m first");
+    let config = "config -f .gitmodules submodule.lib";
+    git(folder, &format!("{config}.path {place}"));
+    git(folder, &format!("{config}.url ./lib"));
+    git(folder, "-c advice.addEmbeddedRepo=false add .");
+    // `git submodule` reads such a path as a pattern.
+    if state != "magic submodule" {
+        git(folder, "submodule -q init");
+        git(folder, "submodule --quiet absorbgitdirs");
+    }
+    if state != "staged submodule" {
+        git(folder, "commit -q -m third");
+    }
+    // `other` has the submodule too.
+    git(folder, "branch -q -f other");
+    if state == "empty submodule" {
+        git(folder, "submodule --quiet deinit -f lib");
+        return;
+    }
+    if state == "recursing submodule" {
+        git(folder, "config submodule.recurse true");
+    }
+    fs::write(&file, "work\n").unwrap();
+    if state == "moved submodule" {
+        git(&lib, "commit -q -a -m second");
+    }
+}
+
+/// Runs the guard on a hook's input, from a file so that nothing waits on a pipe.
+fn guard_on(folder: &Path, input: &str, change: impl FnOnce(&mut Command)) -> Output {
+    let file = folder.with_extension("input");
+    fs::write(&file, input).unwrap();
+    let mut engine = super::engine(&["guard"]);
+    isolated(&mut engine).stdin(fs::File::open(&file).unwrap());
+    change(&mut engine);
+    let output = super::run(&mut engine, piped);
+    fs::remove_file(file).unwrap();
+    output
+}
+
+/// The input Claude Code gives a hook that runs before a shell command.
+fn input(command: &str, folder: &Path, subagent: bool) -> Value {
+    let mut input = json!({
+        "session_id": "abc123",
+        "cwd": folder.to_str().unwrap(),
+        "permission_mode": "default",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": command, "description": "A test"},
+        // A session started with `--agent` has this field and is no subagent.
+        "agent_type": "general-purpose",
+    });
+    if subagent {
+        input["agent_id"] = json!("agent-abc123");
+    }
+    input
+}
+
+/// The decision and the reason in a hook's output, or nothing.
+fn answer(output: &Output) -> Option<(String, String)> {
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    if output.stdout.is_empty() {
+        return None;
+    }
+    let output: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let output = output["hookSpecificOutput"].as_object().unwrap();
+    assert_eq!(output["hookEventName"], "PreToolUse");
+    let text = |name: &str| output[name].as_str().unwrap().to_owned();
+    Some((text("permissionDecision"), text("permissionDecisionReason")))
+}
+
+fn ask(folder: &Path, command: &str) -> Option<(String, String)> {
+    let input = input(command, folder, false).to_string();
+    answer(&guard_on(folder, &input, |_| {}))
+}
+
+/// Runs the guard on one row of the list, and says what is wrong with its answer.
+fn check(number: usize, row: &str) -> Option<String> {
+    let cells = row.strip_suffix(" |").unwrap().rsplitn(4, " | ");
+    let [expected, by, state, command] = cells.collect::<Vec<_>>().try_into().unwrap();
+    let command = command.strip_prefix("| ").unwrap();
+    // A command that holds a backquote stands between two of them and spaces.
+    let command = match command.strip_prefix("``") {
+        Some(command) => command.strip_suffix(" ``").unwrap(),
+        None => command.trim_matches('`'),
+    };
+    let command = command.replace("\\|", "|");
+    let command = command.replace('⏎', "\n").replace('␍', "\r");
+    let subagent = match by {
+        "main" => false,
+        "subagent" => true,
+        _ => panic!("nobody the guard knows: {by}"),
+    };
+
+    let folder = Folder::new(&format!("list-{number}"));
+    let inside = repository(&folder.0, state);
+    let status = || match state {
+        "outside" | "broken" => String::new(),
+        _ => git(&folder.0, "status --porcelain --ignored") + &git(&folder.0, "stash list"),
+    };
+    let before = status();
+    let input = input(&command, &inside, subagent).to_string();
+    let answer = answer(&guard_on(&folder.0, &input, |_| {}));
+    assert_eq!(status(), before, "the guard changed something: {row}");
+    let given = answer.as_ref().map_or("nothing", |(decision, _)| decision);
+    (given != expected).then(|| format!("{row}\n    the guard answered {answer:?}"))
+}
+
+#[test]
+fn every_command_on_the_list_gets_its_answer() {
+    let (_, table) = include_str!("../../guard-list.md")
+        .split_once("| Command | State | Run by | Answer |\n")
+        .unwrap();
+    let rows: Vec<_> = table.lines().skip(1).enumerate().collect();
+    // Changes with the table, so that no row is lost unseen.
+    assert_eq!(rows.len(), 696);
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let parts: Vec<_> = rows
+            .chunks(rows.len().div_ceil(8))
+            .map(|part| {
+                scope.spawn(|| {
+                    let wrong = part.iter().filter_map(|(number, row)| check(*number, row));
+                    wrong.collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        let parts = parts.into_iter().flat_map(|part| part.join().unwrap());
+        parts.collect()
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_question_names_what_would_be_destroyed() {
+    let folder = Folder::new("names");
+    repository(&folder.0, "unstaged");
+    fs::write(folder.0.join("b.txt"), "work\n").unwrap();
+    for name in ["1", "2", "3", "4", "5\n\"6", "7"] {
+        fs::write(folder.0.join(name), "work\n").unwrap();
+    }
+    let question = |command| ask(&folder.0, command).unwrap().1;
+    assert_eq!(
+        question("git reset --hard"),
+        "`git reset --hard` would destroy uncommitted changes to \"a.txt\", \"b.txt\"."
+    );
+    assert_eq!(
+        question("git checkout -- a.txt"),
+        "`git checkout -- <paths>` would destroy uncommitted changes to \"a.txt\"."
+    );
+    assert_eq!(
+        question("git add . && git reset --hard"),
+        "`git reset --hard` would destroy uncommitted changes to \"a.txt\", \"b.txt\", \
+         and files git does not track: \"1\", \"2\", \"3\", \"4\", \"5\\n\\\"6\" and 1 more."
+    );
+    let both = question("git reset --hard && git clean -f");
+    assert!(
+        both.contains(
+            "`git reset --hard` would destroy uncommitted changes to \"a.txt\", \"b.txt\"."
+        )
+    );
+    assert!(both.contains("`git clean` would destroy files git does not track: "));
+    assert!(both.contains(r#""1", "2", "3", "4""#), "{both}");
+    // Where the command only may destroy these, the question does not say that it would.
+    for unsure in [
+        r#"git checkout "$BRANCH""#,
+        r#"git checkout "${1:-main}""#,
+        "git checkout $(git rev-parse --abbrev-ref HEAD)",
+        "git reset $(git merge-base main HEAD)",
+        r#"git checkout -- "$FILE""#,
+        r#"git clean "$FOLDER""#,
+    ] {
+        let unsure = question(unsure);
+        let start = "Bonsai's guard cannot tell whether this would destroy ";
+        assert!(unsure.starts_with(start), "{unsure}");
+    }
+    let sure = question(r#"git reset --hard "$COMMIT""#);
+    assert!(sure.starts_with("`git reset --hard` would"), "{sure}");
+    // Only the command's own paths, also after a command that may change what is at risk.
+    let own = question("git stash && git checkout -- b.txt");
+    assert!(own.ends_with(r#"uncommitted changes to "b.txt"."#), "{own}");
+}
+
+#[test]
+fn the_question_says_that_a_fetch_may_bring_a_file() {
+    let folder = Folder::new("fetch");
+    repository(&folder.0, "clone with notes");
+    let question = |command| ask(&folder.0, command).unwrap().1;
+    let may = "Bonsai's guard cannot tell whether this would destroy files git does not track: \
+               \"notes.txt\": an earlier part of the command fetches commits.";
+    for command in [
+        "git fetch && git reset --hard origin/main",
+        "git pull && git reset --hard origin/main",
+        "git fetch && git checkout origin/main -- .",
+    ] {
+        assert_eq!(question(command), may);
+    }
+    fs::write(folder.0.join("a.txt"), "work\n").unwrap();
+    assert_eq!(
+        question("git fetch && git reset --hard origin/main"),
+        format!("`git reset --hard` would destroy uncommitted changes to \"a.txt\". {may}")
+    );
+}
+
+#[test]
+fn a_name_in_the_question_cannot_pass_for_its_text() {
+    let folder = Folder::new("odd names");
+    repository(&folder.0, "clean");
+    for odd in ['\u{2028}', '\u{202e}', '\u{200b}', '\u{feff}'] {
+        let file = folder.0.join(format!("x{odd}y"));
+        fs::write(&file, "work\n").unwrap();
+        let (_, question) = ask(&folder.0, "git clean -f").unwrap();
+        fs::remove_file(file).unwrap();
+        let escaped = format!("\"x\\u{{{:x}}}y\".", u32::from(odd));
+        assert!(question.ends_with(&escaped), "{question}");
+    }
+}
+
+#[test]
+fn the_question_says_why_the_guard_cannot_tell() {
+    let folder = Folder::new("reasons");
+    let reason = |command| ask(&folder.0, command).unwrap().1;
+    assert!(reason("git reset --hard").contains("cannot read a git repository in this folder"));
+    repository(&folder.0, "clean");
+    assert!(reason("git reset --hard gone").contains("names is not in this repository"));
+    assert!(reason("git checkout gone -- a.txt").contains("names is not in this repository"));
+}
+
+#[test]
+fn an_input_with_no_command_gets_no_answer() {
+    let folder = Folder::new("inputs");
+    for input in [
+        "",
+        "git reset --hard",
+        r#"{"tool_input": {"command": "git reset --hard""#,
+        "[]",
+        "{}",
+        r#"{"tool_input": {}}"#,
+        r#"{"tool_input": {"command": 7}}"#,
+        r#"{"tool_input": "git reset --hard"}"#,
+        &"[".repeat(100_000),
+    ] {
+        let output = guard_on(&folder.0, input, |_| {});
+        assert_eq!(answer(&output), None, "{input:.60}");
+    }
+}
+
+#[test]
+fn what_the_guard_cannot_read_is_asked_about() {
+    let folder = Folder::new("unread");
+    repository(&folder.0, "clean");
+    let decision = |input: &str| answer(&guard_on(&folder.0, input, |_| {})).unwrap();
+
+    let long = format!("git status # {}", "x".repeat(5 << 20));
+    let (oversized, reason) = decision(&input(&long, &folder.0, false).to_string());
+    assert_eq!(oversized, "ask");
+    assert!(reason.contains("too long"), "{reason}");
+
+    let harmless = |length: usize| "git status".to_owned() + &" ".repeat(length - 10);
+    assert_eq!(ask(&folder.0, &harmless(64 << 10)), None);
+    let (_, reason) = ask(&folder.0, &harmless((64 << 10) + 1)).unwrap();
+    assert!(reason.contains("too long"), "{reason}");
+    let long = input(&harmless((64 << 10) + 1), &folder.0, true);
+    assert_eq!(decision(&long.to_string()).0, "deny");
+
+    // Text under the cap that nests, or that costs more to follow the longer it gets.
+    let doubled: Vec<_> = (0..60).map(|n| format!("A{}=$A{n}$A{n}", n + 1)).collect();
+    let doubled = format!("A0=xxxxxxxx;{}", doubled.join(";"));
+    let heredocs = "<<a ".repeat(8_000) + "\n" + &"x\n".repeat(16_000);
+    let fill = |part: &str| part.repeat((64 << 10) / part.len());
+    let nested = ["$(", "\"$(", "${a:-", "<(", "eval ", "a=(", "read a;"].map(fill);
+    // Not too deep, but every depth copies what is inside it.
+    let copied = "echo $(".repeat(31) + &" ".repeat(60_000) + &")".repeat(31);
+    // Every here-document looks at every word of its line, and `a` makes the text be read twice.
+    let scanned = "a=1;a=2;".to_owned()
+        + &"x ".repeat(16_300)
+        + &"<<a".repeat(6_000)
+        + "\n"
+        + &"a\n".repeat(6_000)
+        + "git reset --hard";
+    // Each unknown word may be the program, with all that follows as its arguments.
+    let unknown = "sudo ".to_owned() + &"$x ".repeat(20_000);
+    // The budget counts steps, so the answer is the same on a slow machine, and no clock is needed.
+    for costly in nested
+        .into_iter()
+        .chain([doubled, heredocs, copied, scanned, unknown])
+    {
+        let (decision, reason) = ask(&folder.0, &costly).unwrap();
+        assert_eq!(decision, "ask", "{costly:.20}");
+        assert!(reason.contains("nests too deep"), "{reason}");
+    }
+
+    let no_folder = r#"{"tool_input": {"command": "git reset --hard"}}"#;
+    assert_eq!(decision(no_folder).0, "ask");
+    let gone = input("git reset --hard", &folder.0.join("gone"), false);
+    assert_eq!(decision(&gone.to_string()).0, "ask");
+}
+
+#[test]
+fn a_missing_or_slow_git_is_asked_about_in_time() {
+    let folder = Folder::new("git");
+    repository(&folder.0, "clean");
+    let programs = Folder::new("programs");
+    let listed = input("git reset --hard", &folder.0, false).to_string();
+    let harmless = input("git status", &folder.0, false).to_string();
+    let with_programs = |input: &str| {
+        let start = Instant::now();
+        let output = guard_on(&folder.0, input, |engine| {
+            engine.env("PATH", &programs.0);
+        });
+        assert!(start.elapsed() < Duration::from_millis(1950), "{input}");
+        answer(&output)
+    };
+    let (decision, reason) = with_programs(&listed).unwrap();
+    assert_eq!(decision, "ask");
+    assert!(reason.contains("cannot run git"), "{reason}");
+    assert_eq!(with_programs(&harmless), None, "no git");
+
+    // Its child keeps the pipe open, and has to end with it.
+    let child = programs.0.join("child");
+    let slow = format!("/bin/sleep 30 &\necho $! > '{}'\nwait\n", child.display());
+    program(&programs.0, &slow);
+    let many = input(&"git reset --hard; ".repeat(1_000), &folder.0, false).to_string();
+    for listed in [&listed, &many] {
+        let (decision, reason) = with_programs(listed).unwrap();
+        assert_eq!(decision, "ask");
+        assert!(reason.contains("did not answer in time"), "{reason}");
+        assert_ends(&child);
+    }
+    assert_eq!(with_programs(&harmless), None, "slow git");
+}
+
+/// Waits for the process whose number a file holds to end.
+fn assert_ends(file: &Path) {
+    let process = fs::read_to_string(file).unwrap();
+    let alive = || {
+        let mut ps = Command::new("/bin/ps");
+        ps.args(["-o", "stat=", "-p", process.trim()]);
+        let state = super::run(&mut ps, piped).stdout;
+        // One that nothing has waited for yet is dead too.
+        !state.is_empty() && !state.starts_with(b"Z")
+    };
+    let end = Instant::now() + Duration::from_secs(5);
+    while alive() {
+        assert!(Instant::now() < end, "git's child outlived the guard");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_git_that_ends_its_output_and_stays_is_asked_about() {
+    let folder = Folder::new("stays");
+    let programs = Folder::new("staying");
+    let child = programs.0.join("child");
+    let stays = format!(
+        "exec >&-\n/bin/sleep 120 &\necho $! > '{}'\nwait\n",
+        child.display()
+    );
+    program(&programs.0, &stays);
+    let listed = input("git reset --hard", &folder.0, false).to_string();
+    let start = Instant::now();
+    let output = guard_on(&folder.0, &listed, |engine| {
+        engine.env("PATH", &programs.0);
+    });
+    // Far from both the guard's deadline and the end of the sleep, so that a slow machine passes.
+    assert!(start.elapsed() < Duration::from_secs(60));
+    let (decision, reason) = answer(&output).unwrap();
+    assert_eq!(decision, "ask");
+    assert!(reason.contains("did not answer in time"), "{reason}");
+    assert_ends(&child);
+}
+
+/// Puts a program named `git` in a folder.
+fn program(folder: &Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let path = folder.join("git");
+    fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_command_that_is_not_listed_starts_no_git() {
+    let folder = Folder::new("quiet");
+    let programs = Folder::new("marking");
+    let mark = programs.0.join("mark");
+    program(&programs.0, &format!("echo x > '{}'\n", mark.display()));
+    let marks = |command: &str| {
+        let input = input(command, &folder.0, false).to_string();
+        guard_on(&folder.0, &input, |engine| {
+            engine.env("PATH", &programs.0);
+        });
+        mark.exists()
+    };
+    for command in ["npm test", "git status", "git commit -m x && git push"] {
+        assert!(!marks(command), "{command}");
+    }
+    assert!(marks("git reset --hard"), "the mark was not made");
+}
+
+#[test]
+fn a_setting_that_drops_the_need_for_force_is_read() {
+    let folder = Folder::new("force");
+    repository(&folder.0, "untracked");
+    assert_eq!(ask(&folder.0, "git clean -d"), None);
+    git(&folder.0, "config clean.requireForce false");
+    assert!(ask(&folder.0, "git clean -d").is_some());
+}
+
+#[test]
+fn a_filter_of_the_repository_does_not_run() {
+    let folder = Folder::new("filter");
+    repository(&folder.0, "clean");
+    fs::write(folder.0.join(".gitattributes"), "*.txt filter=own\n").unwrap();
+    git(&folder.0, "add .");
+    git(&folder.0, "commit -q -m attributes");
+    let mark = folder.0.join("mark.log");
+    let settings = format!(
+        "[filter \"own\"]\n\tclean = \"echo x > '{}'; cat\"\n",
+        mark.display()
+    );
+    // The same size as before, so that git has to read it.
+    fs::write(folder.0.join("a.txt"), "Committed\n").unwrap();
+    let file = folder.0.with_extension("settings");
+    fs::write(&file, settings).unwrap();
+    let asked = |command: &str, global: &Path| {
+        let input = input(command, &folder.0, false).to_string();
+        answer(&guard_on(&folder.0, &input, |engine| {
+            engine.env("GIT_CONFIG_GLOBAL", global);
+        }))
+        .map(|(decision, reason)| {
+            assert_eq!(decision, "ask");
+            reason
+        })
+    };
+    let set = |place: &str| {
+        let mut set = Command::new("git");
+        set.args(["config", place, "include.path"])
+            .arg(&file)
+            .current_dir(&folder.0);
+        assert!(super::run(isolated(&mut set), piped).status.success());
+    };
+    let nowhere = Path::new("/dev/null");
+    let unset = |place: &str| git(&folder.0, &format!("config {place} --unset include.path"));
+    git(&folder.0, "config extensions.worktreeConfig true");
+    for place in ["--local", "--worktree"] {
+        set(place);
+        for command in [
+            "git reset --hard",
+            "git checkout -- .",
+            "git checkout other -- .",
+            "git add . && git reset --hard",
+            "git clean -fd",
+        ] {
+            let reason = asked(command, nowhere).unwrap();
+            assert!(reason.contains("filter"), "{command}: {reason}");
+            assert!(!mark.exists(), "{place}: {command} ran the filter");
+        }
+        unset(place);
+    }
+    // The user's own filter runs, or the guard would not see what git sees.
+    let reason = asked("git checkout -- .", &file).unwrap();
+    assert!(reason.contains("\"a.txt\""), "{reason}");
+    assert!(mark.exists(), "the user's filter did not run");
+    fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn a_program_of_a_submodule_does_not_run() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = Folder::new("submodule program");
+    repository(&folder.0, "submodule");
+    let lib = folder.0.join("lib");
+    fs::write(lib.join(".gitattributes"), "*.txt filter=own diff=own\n").unwrap();
+    // The same size as before, so that git has to read it.
+    fs::write(lib.join("l.txt"), "Committed\n").unwrap();
+    // One program for everything, in a place that git reads as one word.
+    let programs = Folder(std::env::temp_dir().join(format!("bonsai-{}-own", std::process::id())));
+    fs::create_dir(&programs.0).unwrap();
+    let mark = programs.0.join("mark");
+    program(&programs.0, &format!("echo x >'{}'\ncat\n", mark.display()));
+    let own = programs.0.join("git");
+    // A hook git may run when it writes the index.
+    fs::copy(&own, programs.0.join("post-index-change")).unwrap();
+    let mode = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(programs.0.join("post-index-change"), mode).unwrap();
+    for name in [
+        "filter.own.clean",
+        "filter.own.process",
+        "core.fsmonitor",
+        "diff.external",
+        "diff.own.command",
+        "diff.own.textconv",
+    ] {
+        git(&lib, &format!("config {name} {}", own.display()));
+    }
+    git(
+        &lib,
+        &format!("config core.hooksPath {}", programs.0.display()),
+    );
+    for command in [
+        "git reset --hard",
+        "git reset --hard --recurse-submodules",
+        "git reset --hard file",
+        "git reset --hard other",
+        r#"git reset --hard "$COMMIT""#,
+        "git checkout -- .",
+        "git checkout HEAD -- lib",
+        "git checkout file",
+        "git checkout lib",
+        "git add . && git reset --hard",
+        "git add -f . && git reset --hard",
+        "git checkout other && git clean -ffdx",
+        "git clean -ffdx",
+    ] {
+        ask(&folder.0, command);
+        assert!(!mark.exists(), "{command} ran a program of the submodule");
+    }
+    // The filter runs when git looks inside, also with the settings of the guard's own reads.
+    let mut diff = Command::new("git");
+    diff.args(["-c", "core.fsmonitor=false", "diff", "--name-only", "HEAD"])
+        .current_dir(&folder.0);
+    super::run(isolated(&mut diff), piped);
+    assert!(mark.exists(), "git has not run the submodule's program");
+}
+
+#[test]
+fn the_guard_runs_no_program_of_the_repository_and_writes_no_index_content() {
+    let folder = Folder::new("programs of its own");
+    repository(&folder.0, "unstaged");
+    // Settings that name programs. A filter has a test of its own.
+    let programs =
+        Folder(std::env::temp_dir().join(format!("bonsai-{}-hooks", std::process::id())));
+    fs::create_dir(&programs.0).unwrap();
+    let mark = programs.0.join("mark");
+    program(&programs.0, &format!("echo x >'{}'\n", mark.display()));
+    let own = programs.0.join("git");
+    let hooks = folder.0.join(".git/hooks");
+    fs::create_dir_all(&hooks).unwrap();
+    for place in [&programs.0, &hooks] {
+        fs::copy(&own, place.join("post-index-change")).unwrap();
+    }
+    fs::write(folder.0.join(".git/info/attributes"), "*.txt diff=own\n").unwrap();
+    for name in [
+        "core.pager",
+        "pager.status",
+        "pager.diff",
+        "core.editor",
+        "core.fsmonitor",
+        "core.sshCommand",
+        "core.askPass",
+        "core.alternateRefsCommand",
+        "diff.external",
+        "diff.own.command",
+        "diff.own.textconv",
+        "gpg.program",
+        "interactive.diffFilter",
+        "sequence.editor",
+        "alias.status",
+        "alias.ls-tree",
+    ] {
+        git(&folder.0, &format!("config {name} {}", own.display()));
+    }
+    git(&folder.0, "config status.submoduleSummary true");
+    let index = folder.0.join(".git/index");
+    let touched = fs::File::options()
+        .write(true)
+        .open(folder.0.join("b.txt"))
+        .unwrap();
+    let year = Duration::from_secs(365 * 24 * 60 * 60);
+    touched
+        .set_modified(std::time::SystemTime::now() - year)
+        .unwrap();
+    let _ = fs::remove_file(&mark);
+    let before = fs::read(&index).unwrap();
+    for hooks in ["", "a folder of its own"] {
+        if !hooks.is_empty() {
+            git(
+                &folder.0,
+                &format!("config core.hooksPath {}", programs.0.display()),
+            );
+        }
+        for command in [
+            "git reset --hard",
+            "git reset --hard other",
+            "git checkout -- .",
+            "git checkout other -- .",
+            "git checkout other",
+            "git clean -fdx",
+            "git add . && git reset --hard",
+            "git fetch && git reset --hard origin/main",
+        ] {
+            ask(&folder.0, command);
+            assert!(!mark.exists(), "{command} ran a program of the repository");
+            let same = fs::read(&index).unwrap() == before;
+            assert!(same, "{command} wrote the index");
+        }
+    }
+    // A file whose time alone changed holds no work.
+    assert_eq!(ask(&folder.0, "git checkout -- b.txt"), None);
+    // The hook runs, and the index is written, when git may do both.
+    git(
+        &folder.0,
+        "-c core.fsmonitor=false -c diff.external= diff --name-only",
+    );
+    assert!(mark.exists(), "the hook did not run");
+}
+
+#[test]
+fn an_inherited_way_to_match_paths_can_be_turned_off_in_the_command() {
+    let folder = Folder::new("inherited");
+    repository(&folder.0, "unstaged");
+    let command = r#"git --no-literal-pathspecs checkout "*.txt""#;
+    let input = input(command, &folder.0, false).to_string();
+    let output = guard_on(&folder.0, &input, |engine| {
+        engine.env("GIT_LITERAL_PATHSPECS", "1");
+    });
+    assert_eq!(answer(&output).unwrap().0, "ask");
+}

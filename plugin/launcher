@@ -1,0 +1,197 @@
+#!/bin/sh
+# Prints the standing rules for a hook, says when the engine cannot be run, and hands a hook's input to the engine's
+# guard. A hook never fails a session, so all three hooks exit with success whatever happened.
+# `install` downloads the engine. Nothing else here may touch the network.
+
+dir=$(dirname "$0")
+
+# Sets what the pin says for this machine: `version`, `asset`, and `pinned`, its checksum, which is empty when the pin
+# holds none. Sets `cache`, the folder that version is installed in, or nothing when no absolute path gives one.
+# In engine-pin the expected version is alone on the first line, and a line `<version> <asset> <sha256>` follows for
+# each binary.
+read_pin() {
+  case $(uname -sm) in
+    'Darwin arm64') asset=bonsai-macos-aarch64 ;;
+    'Linux x86_64') asset=bonsai-linux-x86_64 ;;
+    'Linux aarch64' | 'Linux arm64') asset=bonsai-linux-aarch64 ;;
+    *) asset='' ;;
+  esac
+  pinned=''
+  {
+    IFS= read -r version
+    while read -r line_version line_asset line_sum || [ -n "$line_version" ]; do
+      if [ "$line_version $line_asset" = "$version $asset" ]; then pinned=$line_sum; fi
+    done
+  } <"$dir/engine-pin"
+  # A relative path would name a folder in whatever project the user has open.
+  case $XDG_CACHE_HOME in
+    /*) cache="$XDG_CACHE_HOME/bonsai/$version" ;;
+    *)
+      case $HOME in
+        /*) cache="$HOME/.cache/bonsai/$version" ;;
+        *) cache='' ;;
+      esac
+      ;;
+  esac
+}
+
+# answer <command> [<argument>...] 3<input: prints the line a command prints, when that is all it prints and it succeeds
+# within two seconds. Kills the command after that.
+# The input is a descriptor and not a file's name, because Linux cannot open a socket by its name in /dev/fd.
+# Only two lines of it are read, so a child of the command that keeps the pipe open cannot hold the hook. The empty ones
+# stand in for lines that were not printed.
+# Whether it succeeded travels down a second pipe, descriptor 4, which the command does not get. What the command
+# printed follows on that pipe, so nothing it prints can pass for the word.
+# The timer's `sleep` outlives a quick command by up to two seconds, and holds nothing the hook waits for.
+answer() {
+  {
+    {
+      "$@" <&3 4>&- &
+      pid=$!
+      {
+        sleep 2
+        kill -9 "$pid"
+      } 3<&- 4>&- &
+      timer=$!
+      wait "$pid" && echo succeeded >&4
+      kill "$timer"
+      echo
+      echo
+      # What the command left running may hold the pipe open, so `head` gets its fill, or finds that nobody reads.
+      cat /dev/zero
+      # A shell takes long to read a long line. An answer is far shorter than this, and without its end there is none.
+    } | head -c 1000000 | {
+      IFS= read -r line || line=''
+      IFS= read -r more
+      [ -n "$more" ] || printf '%s\n' "$line"
+    }
+  } 4>&1 </dev/null 2>/dev/null | {
+    IFS= read -r result
+    IFS= read -r line
+    [ "$result" != succeeded ] || printf '%s' "$line"
+  }
+}
+
+# Prints a line that starts with the SHA-256 of a file, or nothing when no tool can compute it in time.
+sha256() {
+  if command -v sha256sum >/dev/null; then
+    answer sha256sum 3<"$1"
+  elif command -v shasum >/dev/null; then
+    answer shasum -a 256 3<"$1"
+  fi
+}
+
+# Succeeds when a file is the binary the pin names.
+verified() {
+  [ -n "$pinned" ] && [ -f "$1" ] && [ -r "$1" ] || return 1
+  sum=$(sha256 "$1")
+  [ "${sum%% *}" = "$pinned" ]
+}
+
+# Sets `engine` to the one binary the launcher may run, or fails. Sets `source` to where it looked, either way.
+# The first two are the user's own choice and run unverified; the cached one is verified every time.
+find_engine() {
+  read_pin
+  if [ -n "$BONSAI_ENGINE" ]; then
+    source=variable
+    engine=$BONSAI_ENGINE
+    # A relative path would name a file in whatever project the user has open.
+    case $engine in
+      /*) ;;
+      *) return 1 ;;
+    esac
+  elif [ -f "$dir/bonsai" ]; then
+    source=beside
+    engine="$dir/bonsai"
+  else
+    source=cache
+    engine="$cache/bonsai"
+    [ -n "$cache" ] && verified "$engine"
+  fi
+}
+
+# Succeeds when the engine that was found reports the version in engine-pin within two seconds.
+right_version() {
+  case $(answer "$engine" health 3</dev/null) in
+    "bonsai $version "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Prints a path as one word for a shell, whatever characters it holds.
+quoted() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+case $1 in
+  session-start)
+    cat "$dir/standing-rules.md"
+    if ! { find_engine && right_version; }; then
+      printf '\n%s\n' "Bonsai's engine is not installed or is out of date, so its guard is off: Bonsai does not ask before a git command destroys uncommitted work."
+      # Installing helps only when the installed engine is the one that would run.
+      case $source in
+        variable) echo "BONSAI_ENGINE names the engine to run, so the user must correct it or unset it." ;;
+        beside) printf '%s\n' "The engine to run is $(quoted "$dir/bonsai"), so the user must rebuild it or remove it." ;;
+        cache)
+          if [ -z "$pinned" ]; then
+            echo "This copy of the plugin has no engine to install on this machine."
+          elif [ -n "$cache" ]; then
+            printf '%s\n' "If the user agrees, install it with: $(quoted "$0") install"
+          fi
+          ;;
+      esac
+    fi
+    exit 0
+    ;;
+  subagent-start)
+    # Claude Code adds plain output to the context at session start, but for a subagent it takes only this JSON.
+    printf '{"hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":"'
+    sed -e 's/[\\"]/\\&/g' -e 's/$/\\n/' "$dir/standing-rules.md" | tr -d '\n'
+    printf '"}}\n'
+    exit 0
+    ;;
+  guard)
+    # Two runs of two seconds each fit in the hook's five: the guard, and before it the checksum of a cached engine or
+    # the version of another. The checksum already ties a cached one to the pin's version.
+    # The engine's exit code goes no further: its usage error is 2, which would block the command.
+    if find_engine && { [ "$source" = cache ] || right_version; }; then
+      decision=$(answer "$engine" guard 3<&0)
+      [ -z "$decision" ] || printf '%s\n' "$decision"
+    fi
+    exit 0
+    ;;
+  install)
+    read_pin
+    refuse() {
+      echo "bonsai: $*" >&2
+      exit 1
+    }
+    [ -n "$asset" ] || refuse "there is no engine for this machine ($(uname -sm)); nothing was downloaded"
+    [ -n "$pinned" ] || refuse "this plugin holds no checksum for $asset $version, so it cannot be verified; nothing was downloaded"
+    command -v sha256sum >/dev/null || command -v shasum >/dev/null ||
+      refuse "neither sha256sum nor shasum is here to verify the engine with; nothing was downloaded"
+    command -v curl >/dev/null || refuse "curl is not here to download the engine with; nothing was downloaded"
+    [ -n "$cache" ] || refuse "neither XDG_CACHE_HOME nor HOME is an absolute path to install in; nothing was downloaded"
+
+    # The temporary file is in the cache folder so that the move is one atomic step, and has a name of its own
+    # so that two installs at once never share it. `mv` puts it inside a folder that stands where the engine belongs.
+    # `rmdir` removes only a folder that is empty.
+    tmp=''
+    trap 'rm -f "$tmp" "$cache/bonsai/${tmp##*/}" 2>/dev/null; rmdir "$cache" "${cache%/*}" 2>/dev/null' EXIT
+    trap 'exit 1' HUP INT TERM
+    { mkdir -p "$cache" && tmp=$(mktemp "$cache/download.XXXXXX"); } || refuse "cannot write to $cache"
+    # GitHub answers with one redirect to its own storage, which -L follows. -q must come first, and ignores .curlrc.
+    curl -q -fsSL --proto '=https' --max-redirs 3 --connect-timeout 20 --max-time 300 -o "$tmp" \
+      "https://github.com/groveworklabs/bonsai/releases/download/engine-v$version/$asset" ||
+      refuse "the download of $asset $version failed; nothing was installed"
+    verified "$tmp" || refuse "the download of $asset $version does not match its checksum; nothing was installed"
+    { chmod +x "$tmp" && mv -f "$tmp" "$cache/bonsai"; } || refuse "cannot write to $cache"
+    verified "$cache/bonsai" || refuse "$cache/bonsai is not the engine that was downloaded; remove it and install again"
+    echo "Bonsai's engine $version is installed in $cache."
+    ;;
+  *)
+    echo "usage: launcher session-start | subagent-start | guard | install" >&2
+    # Not 2, which tells Claude Code to block what the hook runs before.
+    exit 1
+    ;;
+esac

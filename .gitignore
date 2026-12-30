@@ -17,3 +17,9 @@ tmp/
 
 # Build output of the Rust workspace
 /target/
+
+# An engine built from source, put beside the launcher
+/plugin/bonsai
+
+# What the eval runner writes when it is run on the checkout
+/evals/results/

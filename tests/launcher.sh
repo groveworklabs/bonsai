@@ -1,0 +1,606 @@
+#!/bin/sh
+# Tests plugin/launcher in a copy of the plugin, under the shell that runs this test.
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd) || exit 1
+shell=$(ps -p $$ -o comm=)
+# Linux names a script started through its first line after the script, not after its shell.
+case ${shell##*/} in
+  sh | dash | bash | zsh) ;;
+  *) shell='sh' ;;
+esac
+# By its path, because some cases below give the launcher a PATH of its own.
+shell=$(command -v "$shell")
+only=''
+# The space in the path is deliberate: a user's plugin folder may have one.
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/bonsai test.XXXXXX") || exit 1
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+unset BONSAI_ENGINE
+# Never the user's own cache.
+XDG_CACHE_HOME="$tmp/cache"
+export XDG_CACHE_HOME
+
+plugin="$tmp/plugin"
+mkdir "$plugin"
+cp "$root/plugin/launcher" "$root/plugin/standing-rules.md" "$plugin/"
+# Not the version that ships, so that a launcher which never reads the pin fails. It holds no checksum, whatever the
+# pin that ships holds.
+echo 7.8.9 >"$plugin/engine-pin"
+
+failures=0
+fail() {
+  echo "FAIL: $*"
+  failures=$((failures + 1))
+}
+
+# run <case> <hook> <expected output>: the hook succeeds, well inside its five seconds, and prints exactly that.
+run() {
+  start=$(date +%s)
+  PATH="${only:-$PATH}" "$shell" "$plugin/launcher" "$2" >"$tmp/out" 2>"$tmp/err"
+  code=$?
+  elapsed=$(($(date +%s) - start))
+  [ "$code" -eq 0 ] || fail "$1: $2 exited with $code"
+  [ "$elapsed" -lt 4 ] || fail "$1: $2 took $elapsed seconds"
+  [ ! -s "$tmp/err" ] || fail "$1: $2 wrote to stderr: $(cat "$tmp/err")"
+  printf '%s\n' "$3" | diff - "$tmp/out" || fail "$1: $2 printed something else"
+}
+
+# check <case> <expected session-start output>: runs both hooks. The engine never changes the subagent's copy.
+check() {
+  run "$1" session-start "$2"
+  run "$1" subagent-start "$subagent_rules"
+}
+
+# engine <file>: installs a stand-in engine whose script is read from stdin.
+engine() {
+  cat >"$1"
+  chmod +x "$1"
+}
+
+rules=$(cat "$root/plugin/standing-rules.md")
+rules_and_line="$rules
+
+Bonsai's engine is not installed or is out of date, so its guard is off: Bonsai does not ask before a git command destroys uncommitted work."
+rules_and_nothing="$rules_and_line
+This copy of the plugin has no engine to install on this machine."
+rules_and_variable="$rules_and_line
+BONSAI_ENGINE names the engine to run, so the user must correct it or unset it."
+rules_and_beside="$rules_and_line
+The engine to run is '$plugin/bonsai', so the user must rebuild it or remove it."
+
+[ -x "$root/plugin/launcher" ] || fail "the launcher is not executable"
+[ "$(wc -c <"$root/plugin/standing-rules.md")" -lt 4000 ] || fail "the standing rules are over their budget"
+# The launcher escapes only what a line of Markdown needs, and JSON allows no raw control character.
+if LC_ALL=C grep -q '[[:cntrl:]]' "$root/plugin/standing-rules.md"; then
+  fail "the standing rules hold a tab or another control character"
+fi
+iconv -f UTF-8 -t UTF-8 "$root/plugin/standing-rules.md" >/dev/null 2>&1 || fail "the standing rules are not valid UTF-8"
+
+# An install from the repository would run a committed engine.
+tracked=$(git -C "$root" ls-files plugin/bonsai) || fail "git cannot list the plugin's files"
+[ -z "$tracked" ] || fail "plugin/bonsai is tracked by git"
+
+# usage <argument>...: the launcher refuses these arguments and prints nothing a hook would pass on.
+usage() {
+  "$shell" "$plugin/launcher" "$@" >"$tmp/out" 2>/dev/null
+  code=$?
+  [ "$code" -eq 1 ] || fail "usage error for '$*' exited with $code"
+  [ ! -s "$tmp/out" ] || fail "usage error for '$*' wrote to stdout"
+}
+usage
+usage prune
+
+# The subagent's copy, taken out of its JSON, is the main agent's text.
+subagent_rules=$("$shell" "$plugin/launcher" subagent-start) || fail "subagent-start failed"
+escaped=$(printf '%s\n' "$subagent_rules" | sed -e 's/^{"hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":"//' \
+  -e 's/"}}$//' -e 's/\\"/\\0042/g')
+[ "$(printf '%b' "$escaped")" = "$rules" ] || fail "the subagent's rules differ from the main agent's"
+
+check "missing engine" "$rules_and_nothing"
+
+engine "$plugin/bonsai" <<'EOF'
+#!/bin/sh
+[ "$*" = health ] && echo "bonsai 7.8.9 macos-aarch64"
+EOF
+check "right engine beside the launcher" "$rules"
+
+BONSAI_ENGINE="$tmp/nowhere"
+export BONSAI_ENGINE
+check "BONSAI_ENGINE names no file" "$rules_and_variable"
+
+# The right engine, which leaves a mark when it runs. Each relative form resolves from here, the bare name through PATH.
+# The right engine beside the launcher is still there, and must not stand in for a refused one.
+engine "$tmp/marking" <<EOF
+#!/bin/sh
+: >"$tmp/mark"
+echo "bonsai 7.8.9 macos-aarch64"
+EOF
+cd "$tmp" || exit 1
+saved_path=$PATH
+PATH="$tmp:$PATH"
+for BONSAI_ENGINE in ./marking plugin/../marking marking; do
+  check "relative BONSAI_ENGINE $BONSAI_ENGINE" "$rules_and_variable"
+  [ ! -e "$tmp/mark" ] || fail "relative BONSAI_ENGINE $BONSAI_ENGINE was run"
+  rm -f "$tmp/mark"
+done
+PATH=$saved_path
+BONSAI_ENGINE="$tmp/marking"
+check "the same engine by its absolute path" "$rules"
+[ -e "$tmp/mark" ] || fail "the engine named by its absolute path was not run"
+cd "$root" || exit 1
+
+BONSAI_ENGINE="$tmp/engine"
+cp "$plugin/bonsai" "$BONSAI_ENGINE"
+rm "$plugin/bonsai"
+check "right engine in BONSAI_ENGINE" "$rules"
+
+for version in 7.8.8 7.8.9-rc.1 7.8.91; do
+  engine "$BONSAI_ENGINE" <<EOF
+#!/bin/sh
+echo "bonsai $version macos-aarch64"
+EOF
+  check "engine of version $version" "$rules_and_variable"
+done
+
+printf '\177ELF\000\001\002 truncated' | engine "$BONSAI_ENGINE"
+check "corrupt engine" "$rules_and_variable"
+
+engine "$BONSAI_ENGINE" <<'EOF'
+#!/bin/sh
+echo "broken" >&2
+exit 1
+EOF
+check "engine that fails" "$rules_and_variable"
+
+# It ignores TERM, and gives the right answer half a second after the launcher should have stopped it.
+# Its child outlives it and keeps its output open, which must not hold the hook.
+engine "$BONSAI_ENGINE" <<EOF
+#!/bin/sh
+trap '' TERM
+echo \$\$ >"$tmp/pid"
+sleep 20 &
+echo \$! >"$tmp/child"
+sleep 2.5
+echo "bonsai 7.8.9 macos-aarch64"
+wait
+EOF
+check "slow engine" "$rules_and_variable"
+if kill -0 "$(cat "$tmp/pid")" 2>/dev/null; then
+  fail "the slow engine is still running"
+fi
+kill -9 "$(cat "$tmp/child")"
+
+# guard <case> <expected output> [<seconds>]: the hook succeeds in time and prints exactly that, and nothing on stderr.
+# Its input stays open for that many seconds more, as it would if Claude Code did not close it.
+guard() {
+  start=$(date +%s)
+  { printf '%s\n' "$guard_input"; sleep "${3:-0}"; } | {
+    PATH="${only:-$PATH}" "$shell" "$plugin/launcher" guard >"$tmp/out" 2>"$tmp/err"
+    echo $? >"$tmp/code"
+    echo $(($(date +%s) - start)) >"$tmp/elapsed"
+  }
+  [ "$(cat "$tmp/code")" -eq 0 ] || fail "$1: guard exited with $(cat "$tmp/code")"
+  [ "$(cat "$tmp/elapsed")" -lt 4 ] || fail "$1: guard took $(cat "$tmp/elapsed") seconds"
+  [ ! -s "$tmp/err" ] || fail "$1: guard wrote to stderr: $(cat "$tmp/err")"
+  printf '%s' "$2" | diff - "$tmp/out" || fail "$1: guard printed something else"
+}
+# shellcheck disable=SC2016 # The command's own text.
+guard_input='{"tool_input":{"command":"echo \"\\t $HOME\" `x` %s"}}'
+newline='
+'
+# answering <file>: installs a stand-in engine that reports the right version, and whose guard is read from stdin.
+answering() {
+  # shellcheck disable=SC2016 # The stand-in's own text.
+  { printf '%s\n' '#!/bin/sh' '[ "$*" != health ] || { echo "bonsai 7.8.9 fixture"; exit; }'; cat; } | engine "$1"
+}
+
+answering "$BONSAI_ENGINE" <<'EOF'
+[ "$*" = guard ] && cat
+EOF
+guard "right engine" "$guard_input$newline"
+
+answering "$BONSAI_ENGINE" <<'EOF'
+cat >/dev/null
+EOF
+guard "right engine with no answer" ''
+guard "engine that waits for the end of its input" '' 5
+
+answering "$BONSAI_ENGINE" <<'EOF'
+echo '{"answer":"too much"}'
+echo more
+EOF
+guard "engine that prints two lines" ''
+
+# Whatever a failed engine prints, and wherever it can write, is no answer.
+for code in 0 1; do
+  answering "$BONSAI_ENGINE" <<EOF
+echo '{"answer":"before a claim"}'
+echo succeeded
+echo
+echo
+for descriptor in 3 4 5 6; do
+  { eval "echo succeeded >&\$descriptor"; } 2>/dev/null
+done
+exit $code
+EOF
+  guard "engine that claims success and exits with $code" ''
+done
+answering "$BONSAI_ENGINE" <<'EOF'
+echo succeeded
+exit 1
+EOF
+guard "engine that only claims success" ''
+
+for code in 1 2 101; do
+  answering "$BONSAI_ENGINE" <<EOF
+echo '{"answer":"before a failure"}'
+echo broken >&2
+exit $code
+EOF
+  guard "engine that answers and exits with $code" ''
+  answering "$BONSAI_ENGINE" <<EOF
+echo broken >&2
+exit $code
+EOF
+  guard "engine that exits with $code" ''
+done
+
+answering "$BONSAI_ENGINE" <<'EOF'
+echo '{"answer":"before a crash"}'
+kill -SEGV $$
+EOF
+guard "engine that crashes" ''
+
+# It answers at once, and then neither exits nor lets go of its output.
+answering "$BONSAI_ENGINE" <<EOF
+trap '' TERM
+echo '{"answer":"before a hang"}'
+sleep 20 &
+echo \$! >"$tmp/child"
+wait
+EOF
+guard "slow engine" ''
+kill -9 "$(cat "$tmp/child")"
+
+# Session start says that the guard is off with these, so it is: they are asked for their version and nothing else.
+named=$BONSAI_ENGINE
+for place in "$named" "$plugin/bonsai"; do
+  [ "$place" = "$named" ] || BONSAI_ENGINE=''
+  engine "$place" <<EOF
+#!/bin/sh
+[ "\$*" = health ] || : >"$tmp/mark"
+echo "bonsai 7.8.8 fixture"
+EOF
+  rm -f "$tmp/mark"
+  guard "engine of another version at $place" ''
+  [ ! -e "$tmp/mark" ] || fail "engine of another version at $place: its guard was run"
+  echo cat | answering "$place"
+  guard "right engine at $place" "$guard_input$newline"
+done
+rm "$plugin/bonsai"
+BONSAI_ENGINE=$named
+
+# A line that never ends, which a shell reads slowly and must not read again.
+answering "$BONSAI_ENGINE" <<'EOF'
+tr '\0' x </dev/zero
+EOF
+guard "engine that prints one endless line" ''
+# Far longer than any answer of the engine, and passed on.
+answering "$BONSAI_ENGINE" <<'EOF'
+head -c 500000 /dev/zero | tr '\0' x
+echo
+EOF
+guard "engine that prints 500000 bytes" "$(head -c 500000 /dev/zero | tr '\0' x)$newline"
+# The cap counts bytes. In such a locale a shell counts characters, and takes long over each.
+yes 😀😀😀😀😀😀😀😀😀😀 | LC_ALL=C tr -d '\n' | head -c 4000000 >"$tmp/many"
+locale=$(locale -a | grep -iE '^(en_US|C)\.utf-?8$' | head -n 1)
+[ -n "$locale" ] || fail "no UTF-8 locale to test with"
+for end in '' echo; do
+  answering "$BONSAI_ENGINE" <<EOF
+cat "$tmp/many"
+$end
+EOF
+  LC_ALL=$locale guard "engine that answers with a million wide characters and '$end'" ''
+  engine "$BONSAI_ENGINE" <<EOF
+#!/bin/sh
+cat "$tmp/many"
+$end
+EOF
+  LC_ALL=$locale guard "engine whose version is a million wide characters and '$end'" ''
+done
+
+printf '\177ELF\000\001\002 truncated' | engine "$BONSAI_ENGINE"
+guard "corrupt engine" ''
+rm "$BONSAI_ENGINE"
+guard "missing engine" ''
+
+# Characters that JSON escapes.
+cat >"$plugin/standing-rules.md" <<'EOF'
+Say "yes" to \n and C:\.
+EOF
+run "rules with quotes and backslashes" subagent-start "$(cat <<'EOF'
+{"hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":"Say \"yes\" to \\n and C:\\.\n"}}
+EOF
+)"
+
+# From here on, stand-ins for the tools that could download, and for the one that names the machine.
+unset BONSAI_ENGINE
+cp "$root/plugin/standing-rules.md" "$plugin/"
+stubs="$tmp/stubs"
+mkdir "$stubs"
+PATH="$stubs:$PATH"
+engine "$stubs/uname" <<EOF
+#!/bin/sh
+cat "$tmp/machine"
+EOF
+for tool in wget nc fetch; do
+  engine "$stubs/$tool" <<EOF
+#!/bin/sh
+echo "$tool \$*" >>"$tmp/requests"
+EOF
+done
+# Notes everything it is asked for and writes what $tmp/served holds, in two halves so that two downloads overlap.
+engine "$stubs/curl" <<EOF
+#!/bin/sh
+echo "curl \$*" >>"$tmp/requests"
+while [ "\$1" != -o ]; do shift; done
+out=\$2
+{
+  head -c 20 "$tmp/served"
+  [ ! -e "$tmp/slow" ] || sleep 1
+  tail -c +21 "$tmp/served"
+} >"\$out"
+[ ! -e "$tmp/offline" ]
+EOF
+
+# install <case> <expected exit code>
+install() {
+  : >"$tmp/requests"
+  PATH="${only:-$PATH}" "$shell" "$plugin/launcher" install >"$tmp/out" 2>"$tmp/err"
+  code=$?
+  [ "$code" -eq "$2" ] || fail "$1: install exited with $code: $(cat "$tmp/err")"
+  [ "$code" -eq 0 ] || [ -s "$tmp/err" ] || fail "$1: install did not say why it refused"
+}
+
+# no_request <case>
+no_request() {
+  [ ! -s "$tmp/requests" ] || fail "$1: asked the network for $(cat "$tmp/requests")"
+}
+
+# cache_is <case> <everything the cache folder holds>
+cache_is() {
+  found=$(cd "$XDG_CACHE_HOME" 2>/dev/null && find . -path './*' | sort | tr '\n' ' ')
+  [ "$found" = "$2" ] || fail "$1: the cache folder holds '$found'"
+}
+installed='./bonsai ./bonsai/7.8.9 ./bonsai/7.8.9/bonsai '
+
+cat >"$tmp/good" <<'EOF'
+#!/bin/sh
+echo "bonsai 7.8.9 fixture"
+EOF
+good_sum=8230280085300b309f9499d2a8982fe599a3abaf1724140e3abc89b40cd8a88b
+other_sum=0000000000000000000000000000000000000000000000000000000000000000
+cp "$tmp/good" "$tmp/served"
+echo 'Darwin arm64' >"$tmp/machine"
+
+# Checksums, but none for this version and this machine together.
+cat >"$plugin/engine-pin" <<EOF
+7.8.9
+7.8.8 bonsai-macos-aarch64 $good_sum
+7.8.9 bonsai-linux-x86_64 $good_sum
+EOF
+install "no checksum" 1
+no_request "no checksum"
+cache_is "no checksum" ''
+check "no checksum" "$rules_and_nothing"
+
+cat >"$plugin/engine-pin" <<EOF
+7.8.9
+7.8.9 bonsai-linux-aarch64 $good_sum
+7.8.9 bonsai-linux-x86_64 $good_sum
+7.8.9 bonsai-macos-aarch64 $good_sum
+7.8.8 bonsai-macos-aarch64 $other_sum
+EOF
+rules_and_install="$rules_and_line
+If the user agrees, install it with: '$plugin/launcher' install"
+
+for machine in 'Darwin x86_64' 'Linux riscv64'; do
+  echo "$machine" >"$tmp/machine"
+  install "$machine" 1
+  no_request "$machine"
+  check "$machine" "$rules_and_nothing"
+done
+
+while read -r system processor asset; do
+  echo "$system $processor" >"$tmp/machine"
+  check "$system $processor, not installed" "$rules_and_install"
+  install "$system $processor" 0
+  case $(cat "$tmp/requests") in
+    "curl -q -fsSL --proto =https --max-redirs 3 --connect-timeout 20 --max-time 300 -o $XDG_CACHE_HOME/bonsai/7.8.9/download."??????" https://github.com/groveworklabs/bonsai/releases/download/engine-v7.8.9/$asset") ;;
+    *) fail "$system $processor: install asked for $(cat "$tmp/requests")" ;;
+  esac
+  cache_is "$system $processor" "$installed"
+  check "$system $processor, installed" "$rules"
+  rm -rf "$XDG_CACHE_HOME"
+done <<'EOF'
+Linux x86_64 bonsai-linux-x86_64
+Linux aarch64 bonsai-linux-aarch64
+Linux arm64 bonsai-linux-aarch64
+Darwin arm64 bonsai-macos-aarch64
+EOF
+
+echo 'echo other bytes, and more than twenty' >"$tmp/served"
+install "other bytes" 1
+cache_is "other bytes" ''
+: >"$tmp/served"
+install "empty download" 1
+cache_is "empty download" ''
+cp "$tmp/good" "$tmp/served"
+: >"$tmp/offline"
+install "failed download" 1
+cache_is "failed download" ''
+rm "$tmp/offline"
+
+# A PATH that holds what the launcher needs, and nothing to hash or download with; and one that adds `shasum` alone.
+mkdir "$tmp/few" "$tmp/shasum"
+for tool in cat chmod dirname head mkdir mktemp mv rm rmdir sed sh sleep tail tr; do
+  ln -s "$(command -v "$tool")" "$tmp/few/$tool"
+done
+cp "$stubs/uname" "$tmp/few/"
+ln -s "$(command -v shasum)" "$tmp/shasum/"
+
+only="$stubs:$tmp/few"
+install "nothing to hash with" 1
+grep -q 'neither sha256sum nor shasum' "$tmp/err" || fail "nothing to hash with: install did not say so"
+no_request "nothing to hash with"
+cache_is "nothing to hash with" ''
+
+only="$tmp/shasum:$tmp/few"
+install "no curl" 1
+grep -q 'curl is not here' "$tmp/err" || fail "no curl: install did not say so"
+cache_is "no curl" ''
+
+only="$stubs:$tmp/shasum:$tmp/few"
+install "shasum alone" 0
+cache_is "shasum alone" "$installed"
+check "shasum alone" "$rules"
+rm -r "$XDG_CACHE_HOME"
+only=''
+
+: >"$tmp/slow"
+"$shell" "$plugin/launcher" install >/dev/null 2>"$tmp/first" &
+first=$!
+sleep 0.5
+install "second of two installs at once" 0
+wait "$first" || fail "first of two installs at once: $(cat "$tmp/first")"
+rm "$tmp/slow"
+cache_is "two installs at once" "$installed"
+check "two installs at once" "$rules"
+guard "installed engine" "bonsai 7.8.9 fixture$newline"
+
+# A failed install leaves the good engine where it is.
+: >"$tmp/served"
+install "bad download over a good engine" 1
+cache_is "bad download over a good engine" "$installed"
+check "bad download over a good engine" "$rules"
+
+# An engine altered after it was installed says the right version, and must not run.
+cp "$tmp/marking" "$XDG_CACHE_HOME/bonsai/7.8.9/bonsai"
+rm -f "$tmp/mark"
+check "altered engine" "$rules_and_install"
+guard "altered engine" ''
+[ ! -e "$tmp/mark" ] || fail "the altered engine was run"
+
+# The same, when neither the pin nor a tool gives a checksum to compare.
+cp "$plugin/engine-pin" "$tmp/pin"
+echo 7.8.9 >"$plugin/engine-pin"
+only="$stubs:$tmp/few"
+check "no checksum and nothing to hash with" "$rules_and_nothing"
+only=''
+[ ! -e "$tmp/mark" ] || fail "an engine with no checksum was run"
+cp "$tmp/pin" "$plugin/engine-pin"
+
+# Installing over it replaces the file and never writes into it: a session may be running it.
+ln "$XDG_CACHE_HOME/bonsai/7.8.9/bonsai" "$tmp/running"
+cp "$tmp/good" "$tmp/served"
+install "over another engine" 0
+check "over another engine" "$rules"
+cmp -s "$tmp/marking" "$tmp/running" || fail "install wrote into the engine that was there"
+
+# The binary beside the launcher comes before the good installed one, and installing would not help.
+engine "$plugin/bonsai" <<'EOF'
+#!/bin/sh
+echo "bonsai 7.8.8 macos-aarch64"
+EOF
+check "old engine beside the launcher" "$rules_and_beside"
+rm "$plugin/bonsai"
+
+# `read` alone would skip a last line that has no newline.
+printf '7.8.9\n7.8.9 bonsai-macos-aarch64 %s' "$good_sum" >"$plugin/engine-pin"
+check "no newline at the end of the pin" "$rules"
+cp "$tmp/pin" "$plugin/engine-pin"
+
+# Hashing 30 GB takes far longer than the hook has.
+dd if=/dev/zero of="$XDG_CACHE_HOME/bonsai/7.8.9/bonsai" bs=1048576 seek=30000 count=1 2>/dev/null
+check "engine too large to hash in time" "$rules_and_install"
+guard "engine too large to hash in time" ''
+rm "$XDG_CACHE_HOME/bonsai/7.8.9/bonsai"
+
+mkdir "$XDG_CACHE_HOME/bonsai/7.8.9/bonsai"
+install "a folder where the engine belongs" 1
+cache_is "a folder where the engine belongs" "$installed"
+rmdir "$XDG_CACHE_HOME/bonsai/7.8.9/bonsai"
+
+engine "$stubs/mv" <<EOF
+#!/bin/sh
+echo altered >>"\$2"
+exec "$(command -v mv)" "\$@"
+EOF
+install "engine altered on its way into place" 1
+rm "$stubs/mv"
+check "engine altered on its way into place" "$rules_and_install"
+
+# Only an absolute path names a cache folder, whatever folder the launcher is run from.
+rm -r "$XDG_CACHE_HOME"
+saved_home=$HOME
+mkdir "$tmp/home" "$tmp/project"
+cd "$tmp/project" || exit 1
+HOME="$tmp/home"
+XDG_CACHE_HOME=relative
+install "relative XDG_CACHE_HOME" 0
+[ -f "$tmp/home/.cache/bonsai/7.8.9/bonsai" ] || fail "relative XDG_CACHE_HOME: the engine is not in the home folder"
+check "relative XDG_CACHE_HOME" "$rules"
+XDG_CACHE_HOME=''
+for HOME in home ''; do
+  install "no cache folder, HOME '$HOME'" 1
+  no_request "no cache folder, HOME '$HOME'"
+  check "no cache folder, HOME '$HOME'" "$rules_and_line"
+done
+[ -z "$(ls -A)" ] || fail "install wrote into the current folder"
+HOME=$saved_home
+XDG_CACHE_HOME="$tmp/cache"
+
+# The printed command is pasted into a shell, so nothing in the plugin's path may run there.
+# shellcheck disable=SC2016 # The folder's name holds the text itself.
+odd="$tmp/it's "'$(touch ran) `touch ran` "quoted"'
+cp -R "$plugin" "$odd"
+"$shell" "$odd/launcher" session-start | sed -n 's/^If the user agrees, install it with: //p' >"$tmp/command"
+sh "$tmp/command" >/dev/null 2>&1 || fail "the printed install command failed: $(cat "$tmp/command")"
+[ ! -e ran ] || fail "the printed install command ran part of the folder's name"
+cache_is "the printed install command" "$installed"
+cd "$root" || exit 1
+
+# Every command the launcher has, taken from its usage line: only `install` may reach the network.
+rm -r "$XDG_CACHE_HOME"
+: >"$tmp/requests"
+"$shell" "$plugin/launcher" 2>&1 | sed 's/^usage: launcher //' | tr '|' '\n' | tr -d ' ' >"$tmp/commands"
+[ "$(sort "$tmp/commands" | tr '\n' ' ')" = 'guard install session-start subagent-start ' ] ||
+  fail "the usage line names other commands: hold here what each may ask the network for"
+while read -r command; do
+  [ "$command" = install ] || "$shell" "$plugin/launcher" "$command" >/dev/null 2>&1 </dev/null
+done <"$tmp/commands"
+no_request "a command other than install"
+[ "$(grep -c '://' "$root/plugin/launcher")" -eq 1 ] || fail "the launcher holds more than one address"
+# shellcheck disable=SC2016 # The launcher's own text.
+grep -qxF '      "https://github.com/groveworklabs/bonsai/releases/download/engine-v$version/$asset" ||' \
+  "$root/plugin/launcher" || fail "the launcher's address is not the literal one"
+# A misspelled hook would leave the guard off, and no other test would fail.
+hooks=$(sed -e 's/^ *//' -e 's/": /":/g' "$root/plugin/hooks/hooks.json" | tr -d '\n')
+# hook <event> <command> [<matcher>]: the event runs that command of the launcher, and stops it after five seconds.
+hook() {
+  # shellcheck disable=SC2016 # Claude Code fills in the folder.
+  runs='"hooks":[{"type":"command","command":"${CLAUDE_PLUGIN_ROOT}/launcher","args":["'$2'"],"timeout":5}]'
+  case $hooks in
+    *"\"$1\":[{${3:+\"matcher\":\"$3\",}$runs}]"*) ;;
+    *) fail "hooks.json does not run the launcher's $2 at $1" ;;
+  esac
+}
+hook SessionStart session-start
+hook SubagentStart subagent-start
+hook PreToolUse guard 'Bash|PowerShell'
+# Any other variable could change the address, or what runs.
+# shellcheck disable=SC2016 # `tr` takes the characters themselves.
+[ "$(grep -oE '\$\{?[A-Z_]+' "$root/plugin/launcher" | tr -d '${' | sort -u | tr '\n' ' ')" = \
+  'BONSAI_ENGINE HOME XDG_CACHE_HOME ' ] || fail "the launcher reads another environment variable"
+
+[ "$failures" -eq 0 ]

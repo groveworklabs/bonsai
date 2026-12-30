@@ -59,19 +59,26 @@ These are the rules of the chosen stack: Markdown skills, a POSIX shell launcher
 - **Generated files:** there are none. Skills have no build step, and the overlay and the collector are embedded in the binary from their source at build time. `Cargo.lock` is written by Cargo and committed; change it through Cargo, not by hand.
 - **Migrations:** there is no database, so there are none. The files Bonsai writes on a user's machine have formats that users depend on; `CONTRIBUTING.md` section 6 says which stay stable.
 - **Engine hygiene:** each call is one short process that reads its input, prints and exits. Only the helper server stays up, and it exits by itself when nothing has talked to it. Give every read a size cap. An error prints nothing a hook would pass on to the agent as a finding.
-- **Launcher hygiene:** POSIX `sh` only, clean under ShellCheck, and tested under more than one shell. In hook mode it prints only what the engine printed.
+- **Launcher hygiene:** POSIX `sh` only, clean under ShellCheck, and tested under more than one shell. In hook mode it prints only the standing rules, the lines that say the engine cannot be run, or what the engine printed.
 - **Fixtures are written by hand.** There is no earlier implementation to record them from, so a fixture states what the output should be, not what it happened to be.
-- **Before changing a skill, a hook or the manifest, read Claude Code's plugin documentation.** None of the platform behaviour ADR-0001 rests on has been run; the sub-issue "Record what the spike proved and revisit ADR-0001" records what holds.
-- **Verification before pushing:** there are no verification commands yet. The sub-issue "Scaffold the repository, dev environment and CI" in `v0.1.0` establishes them, and this section will list them.
+- **Before changing a skill, a hook or the manifest, read Claude Code's plugin documentation.** `docs/platform-findings.md` says which of the platform behaviours ADR-0001 rests on hold, under which conditions, and what has not been tried.
+- **Verification before pushing:** run `make lint`, `make test` and `make build`. Between them they run every check of the CI workflow. `make fmt` applies the formatting that `make lint` checks. `CONTRIBUTING.md` section 7 lists the tools they need.
 
 ## 4. Git, Branch and Pull Request Workflow
 
-Every change reaches `main` through a pull request tied to one sub-issue.
+Every change of ours reaches `main` in two steps: a task pull request lands it on its epic's branch, and the epic's pull request lands the epic on `main`. `CONTRIBUTING.md` section 4 gives the steps in order. Two kinds of pull request are the exception and target `main` directly: one from a branch that addresses a security advisory, and Dependabot's.
 
-- Never push to `main`; the `Protect main` ruleset enforces this.
+- Never push to `main` and never merge into it. The owner does, after their own review: an epic pull request with a merge commit, and a branch that addresses a security advisory with a squash. `Protect main` blocks a direct push. It cannot stop a merge by an agent working under the owner's account, so that rests on you.
 - All work toward `v1.0.0` sits in one milestone, with one epic per phase and the sub-issues under their epics.
-- Each sub-issue owns one branch, named `<type>/<issue-number>-<short-kebab-summary>`. No branch carries work for two issues.
-- Each pull request addresses exactly one sub-issue. The pull request that completes it uses `Closes #<number>`; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`.
-- A branch without an issue number is only for a small maintenance or documentation change that has no sub-issue, and its pull request closes no issue.
-- Branch names are lowercase and use a prefix from `CONTRIBUTING.md`; pull request titles follow Conventional Commits with a type from `CONTRIBUTING.md`. The `PR Conventions` check enforces both.
+- Each epic owns one branch, `epic/v<version>`, cut from `main`. Each sub-issue owns one task branch, cut from its epic's branch and named `<type>/<issue-number>-<short-kebab-summary>`. No branch carries work for two issues.
+- Each task pull request targets its epic's branch and addresses exactly one sub-issue. The one that completes it uses `Closes #<number>`; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`. GitHub ignores `Closes` in a pull request that does not target `main`, so the sub-issue is closed by hand when that pull request merges.
+- A branch without an issue number is only for a small maintenance or documentation change that has no sub-issue. It is cut from the branch of the epic in progress, and its pull request targets that branch and closes no issue.
+- The session that hands out a task is its parent, and a session that makes a change itself is its own parent. The session that does the task opens the pull request and does not merge it. CI on the pull request is watched until it is green: by the task session where it can wait, otherwise by the parent, which sends a failure back to the task session.
+- A fresh subagent reviews the diff of every pull request into an epic's branch, except one that only brings `main` in without a conflict. The parent triages each finding. One labelled `Fix now` or `Major` is fixed in that pull request. One the parent judges wrong is dropped, with the reason given. Each of the others becomes an issue, under the epic it belongs to or in the backlog, which holds the issues with no parent and no milestone. The parent records the findings and what was done with each in one comment on the pull request.
+- A security advisory is a finding that describes a vulnerability, the kind `SECURITY.md` asks to be reported privately. It is never filed as an issue or written into a comment: the parent raises it with the owner directly, and they triage it together.
+- A branch that addresses a security advisory uses the `security/` prefix, is cut from `main`, and its pull request targets `main`. It is reviewed and triaged like a task pull request.
+- The parent squash-merges a task pull request once those fixes are in and CI is green on its last commit, and not before.
+- When `main` moves while an epic is open, the parent brings it into the epic's branch through a pull request merged with a merge commit, never a squash.
+- When the epic's sub-issues are done, the parent opens the epic pull request, and a fresh subagent reviews the settled diff before the owner does. The parent triages its findings in the same way, and a fix lands through a task pull request into the epic's branch.
+- Branch names are lowercase and use a prefix from `CONTRIBUTING.md`; pull request titles follow Conventional Commits with a type from `CONTRIBUTING.md`. The `PR Conventions` check enforces both. Going by the branch's name, it also refuses a pull request into `main` from anything but an epic's branch, a `security/` branch or a dependency bot's, and a pull request into any branch but `main` or an epic's.
 - Never commit secrets or a real environment file. The secret scan and push protection catch mistakes; they do not replace care.
