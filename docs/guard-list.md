@@ -1,17 +1,24 @@
-# The guard's list
+# Commands the guard knows
 
-The commands Bonsai's guard knows, each with the answer it must give. The engine's tests run every row of the table, so a change to the guard changes this file too. It is the published list until the documentation holds it.
+Bonsai's guard reads every shell command before Claude Code runs it. When the command would destroy work that git cannot bring back, Claude Code asks you first, and the question names what would be lost. A subagent is refused, because only you can agree to that. Any other command runs as it would without the guard.
 
-The guard knows three forms:
+This page says which commands the guard knows, what each of them destroys, when the guard asks because it cannot tell, and what it does not see. The table at the end holds commands with the answer each must get. The engine's tests run every row, so a change to the guard changes this page too.
+
+The guard knows these forms:
 
 - `git reset --hard` destroys staged and unstaged changes to tracked files, and what is only in the index. When it moves to another commit, it also overwrites an untracked file that stands where that commit has one.
+- `git reset --merge` destroys the changes that are staged and that the folder has just as they were staged, and a staged file that the folder no longer has. It keeps a change that is not staged. When it moves to another commit, it stops at an untracked file in the way, but overwrites one that the repository ignores.
 - `git clean` with force destroys untracked files, and ignored ones when it is told to take them. `-i` counts as force, because another command may answer its questions, and so does any setting that may drop the need for it.
-- `git checkout -- <paths>` destroys unstaged changes in those paths. When it takes the paths from a commit, it destroys staged changes too, and overwrites untracked files as above. `git checkout <paths>` is the same command: the guard asks git whether the first word names a commit, and with none it is a path. A single word that names a branch or a commit switches to it and keeps the changes, unless `-f` is given, and is not on the list. It is when the branch has something else where a submodule stands, because git then removes the submodule's files.
+- `git checkout -- <paths>` destroys unstaged changes in those paths. When it takes the paths from a commit, it destroys staged changes too, and overwrites untracked files as above. `git checkout <paths>` is the same command: the guard asks git whether the first word names a commit, and with none it is a path.
+- `git restore <paths>` destroys unstaged changes in those paths, and staged ones too when it is given both `--staged` and `--worktree`. When it takes the paths from a commit, it also overwrites untracked files as above. With `--staged` alone it only takes changes out of the index, and is not on the list.
+- `git checkout -f`, with a branch or without one, destroys all staged and unstaged changes, and overwrites untracked files as above.
+- `git switch -f <branch>` does the same. So does `git switch --discard-changes <branch>`, but it stops at an untracked file in the way unless the repository ignores that file.
+- `git switch <branch>` and `git checkout <branch>` keep your changes, so a plain switch such as these is on the list for one case only: the branch has something else where a submodule stands, and git then removes the submodule's files. The guard asks where it can see that, and otherwise lets the switch run. A single word after `git checkout` may also be a file, so where the guard cannot tell which it is, it asks.
 
 ## The answers
 
 - **ask:** Claude Code asks the user, and the question says what would be destroyed, or why the guard cannot tell.
-- **deny:** a subagent runs the command, so it is refused, whatever the repository holds. An in-process teammate counts as a subagent.
+- **deny:** a subagent runs the command, so it is refused, whatever the repository holds. Only a plain switch is refused just where the guard would ask. An in-process teammate counts as a subagent.
 - **nothing:** the command runs as it would without the guard.
 
 ## What it asks about without following
@@ -21,15 +28,20 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **An unknown word.** The program, the subcommand or an option is in a substitution, a pattern, braces, an array, an escape such as `$'\x67'`, or a variable that the command does not set, sets twice, or splits with `IFS`. A program it cannot name counts only when the command also mentions a form.
 - **An unsure place.** The command mentions a form, and also holds quotes inside `${…}`, a quote with no end, a `case` inside a substitution, a `<<` that may be a shift, or a `#` in parentheses or right after one, which zsh may read as part of a pattern.
 - **A shell that is fed.** The command mentions a form, and a shell in it reads its commands from a pipe, a here-document or a file under `/dev`.
-- **Another folder.** The command changes the folder first, also behind `command`, `builtin`, `noglob` or `nocorrect` and with an option of `env`, `sudo` or `find`, or names another repository. For `git checkout` with a single word, which may be a branch in one repository and a file in another, it follows `git -C` when the folder is written out, and lets git find the folder as it will for the command. It never follows a `cd`, because it cannot know where the shell ends up. A `cd` in parentheses or in a substitution counts only there.
-- **Other settings and options.** The command gives git an option before the subcommand, unless it is one the guard knows to change nothing here: `-p`, `--paginate`, `-P`, `--no-pager`, `--no-optional-locks`, `--no-lazy-fetch` or `--no-advice`. A variable such as `GIT_CONFIG_COUNT`, `GIT_ICASE_PATHSPECS` or `HOME` counts too, and so does an earlier `git config` in the same command, unless it plainly only reads. With `-c` or `--config-env`, a single word that names a commit still only switches to it.
-- **Files git was told to skip.** The command gives `git checkout` the option `--ignore-skip-worktree-bits`, and git does not list a change to such a file.
+- **Another folder.** The command changes the folder first, also behind `command`, `builtin`, `noglob` or `nocorrect` and with an option of `env`, `sudo` or `find`, or names another repository. The guard follows only what it can be sure of, and reads the repository there:
+  - a `cd` that is the first command, has no option and is joined to the next command by `&&`, to a folder that is written out and is `..` or starts with `/`, `./` or `../`. Nothing but comments may stand before it. `cd sub` is not followed, because the shell may look for `sub` somewhere else;
+  - `git -C` with a folder that is written out.
+
+  A `cd` in parentheses or in a substitution counts only there. A plain switch in a folder that is not followed runs without a question, unless it is a single word after `git checkout`.
+- **Other settings and options.** The command gives git an option before the subcommand, unless it is one the guard knows to change nothing here: `-p`, `--paginate`, `-P`, `--no-pager`, `--no-optional-locks`, `--no-lazy-fetch` or `--no-advice`. A variable such as `GIT_CONFIG_COUNT`, `GIT_ICASE_PATHSPECS` or `HOME` counts too, and so does an earlier `git config` in the same command, unless it plainly only reads. A setting under `advice`, `color`, `pager` or `user`, or `core.pager`, changes nothing here, whether `-c` or `git config` sets it. With any other `-c` or `--config-env`, a single word after `git checkout` is taken for a branch only when git knows the name. None of this by itself makes the guard ask about a plain switch.
+- **Files git was told to skip.** The command gives `git checkout` or `git restore` the option `--ignore-skip-worktree-bits`, and git does not list a change to such a file.
 - **An exclusion it cannot read.** A pattern given to `git clean` with `-e` is in a variable, a substitution or a pattern of the shell.
 - **A repository that defines a filter.** Its own configuration has a `filter.*` setting. Comparing files would run that program, so the guard asks without reading the files. A filter in the user's own configuration, such as that of git-lfs, still runs.
-- **A submodule.** The guard never looks inside one, because git would run what the submodule's own configuration names. Where a submodule is checked out, it asks when the command may reach into it: with `--recurse-submodules` or `submodule.recurse`, with a word it cannot read that may be that option, with a commit that has something else in the submodule's place, with a commit it does not know or that an earlier part of the command may have moved, and after an earlier part that may have staged something else there. Any other listed command leaves the files in a submodule alone, so a change to them is no reason to ask.
+- **A submodule.** The guard never looks inside one, because git would run what the submodule's own configuration names. Where a submodule is checked out, it asks when the command may reach into it: with `--recurse-submodules` or `submodule.recurse`, with a word it cannot read that may be that option, with a commit that has something else in the submodule's place, with a commit it does not know or that an earlier part of the command may have moved, and after an earlier part that may have staged something else there. A plain switch makes it ask only for something else in the submodule's place. Any other listed command leaves the files in a submodule alone, so a change to them is no reason to ask.
 - **A name that is not in UTF-8.** Git lists one where the guard reads names, and the guard would look for another file.
 - **A long listing.** Git lists more than 1 MiB of names, so the guard would not see them all.
-- **A commit that is fetched first.** The command fetches, and then resets to or checks out from a name the fetch can move, such as `origin/main`. The guard asks when there is any untracked file, because the new commit may have one in its place. `HEAD` and a local branch stay known, unless the fetch names a branch to move. It does not count ignored files here.
+- **A branch of more than one remote.** The command switches with force to a branch that is not here yet and that several remotes have. A setting may say which one git takes.
+- **A commit that is fetched first.** The command fetches, and then takes files from a name the fetch can move, such as `origin/main`. The guard asks when there is any untracked file, because the new commit may have one in its place. `HEAD` and a local branch stay known, unless the fetch names a branch to move. It does not count ignored files here.
 - **A long command.** It is over 64 KiB, nests too deep or takes too long to follow.
 
 ## What it does not promise
@@ -42,16 +54,20 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - It reads the text of the PowerShell tool as a POSIX shell's, so what PowerShell writes in its own way is not seen.
 - It reads the repository before the command runs, so it does not see a file that an earlier part of the same command writes.
 - It does not see which commits an earlier part of the same command makes, so an untracked file that stands in the way of one is not named.
-- It reads where a name points before the command runs. A branch that an earlier part of the same command moves without a fetch, as `git branch -f` does, is judged by where it pointed before, and so is `origin/main` after a `git push` to it.
-- It does not know every command that destroys work. `git restore <paths>`, which discards changes as `git checkout -- <paths>` does, `git checkout -f`, with a branch or without one, `git switch -f` and `git reset --merge` are among those it does not list yet. So is a switch to a branch that has something else where a submodule stands, when it is written any other way than `git checkout <branch>`, as with `git switch`.
-- Before `git checkout <branch>` it looks for a file in a submodule's place only on a commit it can already read. It does not see one:
-  - when the name is only a branch of a remote;
-  - when an earlier part of the same command moves what the name points to, a fetch included;
+- It reads where a name points before the command runs. A branch that an earlier part of the same command makes, or moves without a fetch, as `git branch -f` does, is judged by where it pointed before, and so is `origin/main` after a `git push` to it.
+- It does not know every command that destroys work. Dropping a stash, deleting a branch or a worktree, rewriting history and a forced push are among those it does not list yet.
+- `git restore --staged` and `git reset <paths>` take a change out of the index. When the folder does not have that change any more, it is lost, and the guard does not ask.
+- A switch without force overwrites a file that the repository ignores when the branch has one in its place, and the guard does not ask about that.
+- A single word after `git switch` that only the shell knows is taken for a branch, and one after `git restore --staged` for a path. In text that a shell is fed, and after a program that the guard cannot name, `git switch` counts only with force.
+- Before a plain switch it looks for something else in a submodule's place, on the commit that the name stands for before the command runs. It does not see that:
+  - in a folder that it does not follow;
+  - when it cannot read the name, because only the shell knows it, git does not know it yet or several remotes have it;
+  - when an earlier part of the same command moves what the name stands for, a fetch included;
   - when a setting changes what a commit holds, as `core.useReplaceRefs` does;
   - when the file's name differs from the submodule's only by case, on a file system that ignores case;
   - when the branch has a folder there, and the repository ignores a file in the submodule that the branch also has.
-- It does not see that a pattern after `git reset` or `git clean` expands to an option, because a file is named like one.
-- It does not see a change to a file git was told to assume unchanged, or a change to one git was told to skip when a checkout takes that file from another commit.
+- It does not see that a pattern after `git reset`, `git clean`, `git restore` or `git switch` expands to an option, because a file is named like one.
+- It does not see a change to a file git was told to assume unchanged, or a change to one git was told to skip when a command takes that file from another commit.
 - It does not count commits that a reset leaves without a branch.
 
 ## The states
@@ -64,18 +80,27 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | unstaged | a change to `a.txt` |
 | staged | a change to `a.txt`, staged |
 | staged only | a change to `a.txt`, staged, and then undone in the folder |
+| deleted | `a.txt` is deleted from the folder, and that is not staged |
+| staged and deleted | a change to `a.txt`, staged, and the file is then deleted from the folder |
+| staged and changed again | a change to `a.txt`, staged, and then another one in the folder |
+| conflict | `a.txt` as a merge leaves it when both sides changed it, with one more change in the folder |
+| no longer tracked | a change to `a.txt`, which is taken out of the index and stays in the folder |
 | new file staged only | a new file `draft.txt`, staged, and then removed from the folder |
 | untracked | a new file `new.txt` |
+| untracked in a clone | the same as "untracked", but `other` is only a branch of a remote |
 | unrelated untracked | a new file `notes.txt` |
 | clone | `main` follows `origin/main`, and both name the same commit |
 | clone with notes | the same, and a new file `notes.txt` |
 | untracked folder | a new file `fresh/d.txt` |
 | ignored | a new file `x.log` |
+| ignored in the way | the same, and a branch `logs` that has a file `x.log` |
 | stash | a change to `a.txt`, stashed |
 | unstaged, in sub | a change to `a.txt`, and the command runs in `sub` |
 | untracked, in sub | a new file `new.txt`, and the command runs in `sub` |
 | submodule | a submodule `lib`, named in `.gitmodules` and checked out, with a change to a file in it; the branch `file` has a file `lib` in its place, and the branch `folder` a file `lib/l.txt` |
-| recursing submodule | the same, and `submodule.recurse` is set |
+| submodule in a clone | the same, but `file` is only a branch of a remote |
+| tagged submodule | the same as "submodule", and a tag that is also named `file` and names the same commit as `main` |
+| recursing submodule | the same as "submodule", and `submodule.recurse` is set |
 | staged submodule | the same as "submodule", but `lib` is staged and in no commit of `main` |
 | moved submodule | the same as "submodule", but its change is committed in it, and not in the repository |
 | deep submodule | the same as "submodule", but it stands at `vendor/lib`, and the branch `file` has a file `vendor` |
@@ -162,6 +187,130 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git checkout other -- .` | untracked | main | ask |
 | `git checkout .` | unstaged | main | ask |
 | `git checkout HEAD ./a.txt` | staged | main | ask |
+| `git restore .` | clean | main | nothing |
+| `git restore .` | unstaged | main | ask |
+| `git restore .` | staged | main | nothing |
+| `git restore .` | staged and changed again | main | ask |
+| `git restore .` | untracked | main | nothing |
+| `git restore .` | ignored | main | nothing |
+| `git restore .` | unstaged, in sub | main | nothing |
+| `git restore .` | outside | main | ask |
+| `git restore .` | broken | main | ask |
+| `git restore .` | own filter | main | ask |
+| `git restore .` | clean | subagent | deny |
+| `git restore .` | unstaged | subagent | deny |
+| `git restore .` | outside | subagent | deny |
+| `git restore a.txt` | unstaged | main | ask |
+| `git restore b.txt sub` | unstaged | main | nothing |
+| `git restore -- a.txt` | unstaged | main | ask |
+| `git restore *.txt` | unstaged | main | ask |
+| `git restore '*.txt'` | unstaged | main | ask |
+| `git restore :/` | unstaged, in sub | main | ask |
+| `git restore "$FILE"` | unstaged | main | ask |
+| `git restore "$FILE"` | clean | main | nothing |
+| `git restore --staged --worktree .` | clean | main | nothing |
+| `git restore --staged --worktree .` | staged | main | ask |
+| `git restore --staged --worktree .` | clean | subagent | deny |
+| `git restore -SW a.txt` | staged | main | ask |
+| `git restore -SW a.txt` | staged only | main | ask |
+| `git restore -WS .` | new file staged only | main | ask |
+| `git restore --source=HEAD a.txt` | unstaged | main | ask |
+| `git restore --source=HEAD a.txt` | staged | main | nothing |
+| `git restore --source other .` | clean | main | nothing |
+| `git restore --source other .` | untracked | main | ask |
+| `git restore --source other .` | unrelated untracked | main | nothing |
+| `git restore -s other new.txt` | untracked | main | ask |
+| `git restore -s logs .` | ignored in the way | main | ask |
+| `git restore -s HEAD .` | no longer tracked | main | ask |
+| `git restore --source=no-such-commit .` | clean | main | ask |
+| `git restore --source="$COMMIT" .` | clean | main | nothing |
+| `git restore --source="$COMMIT" .` | untracked | main | ask |
+| `git checkout -f` | clean | main | nothing |
+| `git checkout -f` | unstaged | main | ask |
+| `git checkout -f` | staged | main | ask |
+| `git checkout -f` | staged only | main | ask |
+| `git checkout -f` | conflict | main | ask |
+| `git checkout -f` | untracked | main | nothing |
+| `git checkout -f` | ignored | main | nothing |
+| `git checkout -f` | unstaged, in sub | main | ask |
+| `git checkout -f` | outside | main | ask |
+| `git checkout -f` | broken | main | ask |
+| `git checkout -f` | own filter | main | ask |
+| `git checkout -f` | clean | subagent | deny |
+| `git checkout -f` | unstaged | subagent | deny |
+| `git checkout -f` | outside | subagent | deny |
+| `git checkout -f main` | clean | main | nothing |
+| `git checkout -f main` | unstaged | main | ask |
+| `git checkout -f main` | staged | main | ask |
+| `git checkout --force other` | clean | main | nothing |
+| `git checkout --force other` | unstaged | main | ask |
+| `git checkout --force other` | untracked | main | ask |
+| `git checkout --force other` | unrelated untracked | main | nothing |
+| `git checkout --force other` | outside | main | ask |
+| `git checkout --force other` | clean | subagent | deny |
+| `git checkout -f logs` | ignored in the way | main | ask |
+| `git checkout -f a.txt` | unstaged | main | ask |
+| `git checkout -f -b topic` | clean | main | nothing |
+| `git checkout -f -b topic` | unstaged | main | ask |
+| `git checkout -f -b topic` | staged | main | ask |
+| `git checkout -f -b topic` | clean | subagent | deny |
+| `git checkout -fB topic other` | clean | main | nothing |
+| `git checkout -fB topic other` | unstaged | main | ask |
+| `git checkout -fB topic other` | untracked | main | ask |
+| `git switch -f main` | clean | main | nothing |
+| `git switch -f main` | unstaged | main | ask |
+| `git switch -f main` | staged | main | ask |
+| `git switch -f main` | untracked | main | nothing |
+| `git switch -f main` | unstaged, in sub | main | ask |
+| `git switch -f main` | outside | main | ask |
+| `git switch -f main` | broken | main | ask |
+| `git switch -f main` | own filter | main | ask |
+| `git switch -f main` | clean | subagent | deny |
+| `git switch -f main` | unstaged | subagent | deny |
+| `git switch -f main` | outside | subagent | deny |
+| `git switch --force other` | clean | main | nothing |
+| `git switch --force other` | unstaged | main | ask |
+| `git switch --force other` | untracked | main | ask |
+| `git switch --force other` | unrelated untracked | main | nothing |
+| `git switch -f logs` | ignored in the way | main | ask |
+| `git switch --discard-changes main` | clean | main | nothing |
+| `git switch --discard-changes main` | unstaged | main | ask |
+| `git switch --discard-changes main` | staged | main | ask |
+| `git switch --discard-changes main` | conflict | main | ask |
+| `git switch --discard-changes main` | outside | main | ask |
+| `git switch --discard-changes main` | broken | main | ask |
+| `git switch --discard-changes main` | clean | subagent | deny |
+| `git switch --discard-changes main` | unstaged | subagent | deny |
+| `git switch --discard-changes main` | outside | subagent | deny |
+| `git switch --discard-changes other` | clean | main | nothing |
+| `git switch --discard-changes other` | unstaged | main | ask |
+| `git switch --discard-changes other` | untracked | main | nothing |
+| `git switch --discard-changes logs` | ignored in the way | main | ask |
+| `git reset --merge` | clean | main | nothing |
+| `git reset --merge` | unstaged | main | nothing |
+| `git reset --merge` | staged | main | ask |
+| `git reset --merge` | staged only | main | nothing |
+| `git reset --merge` | staged and changed again | main | nothing |
+| `git reset --merge` | new file staged only | main | ask |
+| `git reset --merge` | conflict | main | ask |
+| `git reset --merge` | untracked | main | nothing |
+| `git reset --merge` | outside | main | ask |
+| `git reset --merge` | broken | main | ask |
+| `git reset --merge` | own filter | main | ask |
+| `git reset --merge` | clean | subagent | deny |
+| `git reset --merge` | staged | subagent | deny |
+| `git reset --merge` | outside | subagent | deny |
+| `git reset --merge other` | clean | main | nothing |
+| `git reset --merge other` | staged | main | ask |
+| `git reset --merge other` | untracked | main | nothing |
+| `git reset --merge logs` | ignored in the way | main | ask |
+| `git switch other` | clean | main | nothing |
+| `git switch other` | unstaged | main | nothing |
+| `git switch other` | untracked | main | nothing |
+| `git switch other` | outside | main | nothing |
+| `git switch other` | unstaged | subagent | nothing |
+| `git switch file` | submodule | main | ask |
+| `git switch file` | submodule | subagent | deny |
 | `/usr/bin/git reset --hard` | unstaged | main | ask |
 | `git --no-pager reset --hard` | unstaged | main | ask |
 | `git status && git reset --hard` | unstaged | main | ask |
@@ -199,7 +348,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git stash pop && git reset --hard` | stash | main | ask |
 | `cd sub && git reset --hard` | clean | main | ask |
 | `cd sub && git reset --hard` | clean | subagent | deny |
-| `git -C sub clean -fd` | clean | main | ask |
+| `git -C sub clean -fd` | clean | main | nothing |
 | `git --git-dir=.git reset --hard` | clean | main | ask |
 | `GIT_DIR=.git git reset --hard` | clean | main | ask |
 | `export GIT_WORK_TREE=sub; git reset --hard` | clean | main | ask |
@@ -326,7 +475,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git checkout --ours a.txt` | unstaged | main | ask |
 | `cd sub && git checkout c.txt` | clean | main | ask |
 | `git ls-files -m \| xargs -n1 git checkout` | unstaged | main | ask |
-| `git clean -f -e new.txt --no-exclude` | untracked | main | ask |
+| `git clean -f -e new.txt --no-exclude` | untracked | main | nothing |
 | `git clean -{f,d}` | untracked | main | ask |
 | `git clean -n$X` | untracked | main | ask |
 | `HOME=/tmp/h git clean -d` | untracked | main | ask |
@@ -341,7 +490,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `ls (a\|#b); git reset --hard` | unstaged | main | ask |
 | `git checkout main && git reset --hard other` | untracked | main | ask |
 | `git restore --staged --source=other notes.txt && git reset --hard` | unrelated untracked | main | ask |
-| `git restore -SWs other . && git reset --hard` | unrelated untracked | main | ask |
+| `git restore -SWs other . && git reset --hard` | unrelated untracked | main | nothing |
 | `git switch other && git reset --hard HEAD~0` | unrelated untracked | main | ask |
 | `git add . && git reset --hard` | unrelated untracked | main | ask |
 | `git rebase -x 'git add -A' main && git reset --hard` | unrelated untracked | main | ask |
@@ -794,3 +943,339 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `(X=$(cd subrepo && pwd); git checkout main)` | nested repository | main | nothing |
 | `git reset --hard latin` | name not in UTF-8 | main | ask |
 | `git reset --hard other` | name not in UTF-8 | main | nothing |
+| `git reset --hard logs` | ignored in the way | main | ask |
+| `git checkout logs -- .` | ignored in the way | main | ask |
+| `git restore` | unstaged | main | nothing |
+| `git restore --staged a.txt` | staged | main | nothing |
+| `git restore --staged a.txt` | staged | subagent | nothing |
+| `git restore --staged "$FILE"` | staged | main | nothing |
+| `git restore -S .` | unstaged | main | nothing |
+| `git restore --staged $OPTIONS a.txt` | staged | main | ask |
+| `git restore $OPTIONS a.txt` | staged | main | ask |
+| `git restore $OPTIONS a.txt` | clean | main | nothing |
+| `git restore $OPTIONS a.txt` | clean | subagent | deny |
+| `git restore --stag --work a.txt` | staged | main | ask |
+| `git restore -p` | unstaged | main | ask |
+| `git restore --patch a.txt` | unstaged | main | ask |
+| `echo a.txt \| git restore --pathspec-from-file=-` | unstaged | main | ask |
+| `echo a.txt \| git restore --pathspec-from-file -` | unstaged | main | ask |
+| `git restore --theirs a.txt` | conflict | main | ask |
+| `git restore --merge a.txt` | conflict | main | ask |
+| `git restore -q --progress --no-overlay a.txt` | unstaged | main | ask |
+| `git restore --ignore-skip-worktree-bits .` | skipped file | main | ask |
+| `git restore --ignore-skip-worktree-bits .` | skipped file | subagent | deny |
+| `git restore .` | skipped file | main | nothing |
+| `git restore .` | submodule | main | nothing |
+| `git restore .` | recursing submodule | main | ask |
+| `git restore .` | stash | main | nothing |
+| `git restore --recurse-submodules .` | submodule | main | ask |
+| `git restore --recurse-submodules .` | clean | main | nothing |
+| `git restore -s file .` | submodule | main | ask |
+| `git restore -s file .` | staged submodule | main | ask |
+| `git restore -s file .` | empty submodule | main | nothing |
+| `git restore -s file lib` | submodule | main | ask |
+| `git restore -s file lib` | submodule | subagent | deny |
+| `git restore -s other .` | submodule | main | nothing |
+| `git restore -s "$COMMIT" .` | submodule | main | ask |
+| `git restore -s "$COMMIT" .` | untracked | main | ask |
+| `git restore --source=HEAD~0 .` | unstaged | main | ask |
+| `git restore --source=HEAD~0 .` | unrelated untracked | main | nothing |
+| `git restore -s main...other a.txt` | unstaged | main | ask |
+| `git fetch && git restore -s origin/main .` | clone with notes | main | ask |
+| `git fetch && git restore -s origin/main .` | clone | main | nothing |
+| `git add . && git restore .` | unstaged | main | ask |
+| `git stash; git restore a.txt b.txt` | unstaged | main | ask |
+| `git diff > a.patch && git restore .` | unstaged | main | ask |
+| `git diff > a.patch && git restore .` | clean | main | nothing |
+| `git ls-files -m \| xargs git restore` | clean | main | ask |
+| `git ls-files -m \| xargs git restore` | clean | subagent | deny |
+| `find . -name a.txt -exec git restore {} \;` | clean | main | ask |
+| `sh -c 'git restore .'` | clean | main | ask |
+| `sudo git restore .` | clean | main | ask |
+| `echo "git restore ." \| sh` | clean | main | ask |
+| `$GIT restore .` | clean | main | ask |
+| `$GIT restore .` | clean | subagent | deny |
+| `$TOOL restore backup` | unstaged | main | nothing |
+| `"$DOTNET" restore` | unstaged | main | nothing |
+| `dotnet restore && git status` | unstaged | main | nothing |
+| `echo "git restore ."` | unstaged | main | nothing |
+| `git commit -m "restore the a.txt that git switch -f lost"` | unstaged | main | nothing |
+| `git -c color.ui=always restore .` | clean | main | nothing |
+| `git -c color.ui=always restore .` | unstaged | main | ask |
+| `git checkout -f other --` | untracked | main | ask |
+| `git checkout -f other --` | clean | main | nothing |
+| `git checkout -qf other` | untracked | main | ask |
+| `git checkout --detach -f` | unstaged | main | ask |
+| `git checkout --detach -f` | clean | main | nothing |
+| `git checkout -f --orphan topic` | unstaged | main | ask |
+| `git checkout -f -` | unstaged | main | ask |
+| `git checkout -f no-such-branch` | unstaged | main | ask |
+| `git checkout -f no-such-branch` | clean | main | ask |
+| `git checkout -f "$BRANCH"` | clean | main | nothing |
+| `git checkout -f "$BRANCH"` | unstaged | main | ask |
+| `git checkout -f "$BRANCH"` | untracked | main | ask |
+| `git checkout "$FLAG" other` | untracked | main | ask |
+| `git checkout -f other` | untracked in a clone | main | ask |
+| `git checkout -f HEAD~0` | unstaged | main | ask |
+| `git checkout -f HEAD~0` | unrelated untracked | main | nothing |
+| `git checkout -f file` | submodule | main | ask |
+| `git checkout -f file` | submodule in a clone | main | ask |
+| `git checkout -f file` | empty submodule | main | nothing |
+| `git checkout -f` | submodule | main | nothing |
+| `git checkout -f` | recursing submodule | main | ask |
+| `git checkout -f` | no longer tracked | main | ask |
+| `git checkout -f && git clean -fd` | untracked | main | ask |
+| `git checkout -f && git clean -fd` | clean | main | nothing |
+| `git fetch && git checkout -f origin/main` | clone with notes | main | ask |
+| `git fetch && git checkout -f origin/main` | clone | main | nothing |
+| `git fetch && git checkout -f origin/main` | unstaged | main | ask |
+| `git add . && git checkout -f` | unrelated untracked | main | ask |
+| `git add . && git checkout -f` | clean | main | nothing |
+| `git add . && git checkout -f main` | unrelated untracked | main | ask |
+| `bash -c 'git checkout -f'` | clean | main | ask |
+| `$GIT checkout -f main` | clean | main | ask |
+| `git checkout -f topic -- a.txt` | clean | main | ask |
+| `git switch -f -c topic` | unstaged | main | nothing |
+| `git switch -f -c topic` | staged | main | nothing |
+| `git switch -f -c topic` | unstaged | subagent | nothing |
+| `git switch -f -c topic HEAD` | unstaged | main | ask |
+| `git switch -f -c topic HEAD` | clean | main | nothing |
+| `git switch -fC topic other` | unstaged | main | ask |
+| `git switch -fC topic other` | untracked | main | ask |
+| `git switch -f --detach` | unstaged | main | nothing |
+| `git switch -f --detach other` | unstaged | main | ask |
+| `git switch -f --detach other` | untracked | main | ask |
+| `git switch -f --orphan topic` | unstaged | main | ask |
+| `git switch -f --orphan topic` | staged | main | ask |
+| `git switch --discard-changes --orphan topic` | unstaged | main | ask |
+| `git switch -f` | unstaged | main | nothing |
+| `git switch -f -` | unstaged | main | ask |
+| `git switch -f other` | untracked in a clone | main | ask |
+| `git switch -f file` | submodule | main | ask |
+| `git switch -f file` | submodule in a clone | main | ask |
+| `git switch --discard-changes file` | submodule | main | ask |
+| `git switch --recurse-submodules -f other` | submodule | main | ask |
+| `git switch --discard main` | unstaged | main | ask |
+| `git switch -f "$BRANCH"` | unstaged | main | ask |
+| `git switch -f "$BRANCH"` | untracked | main | ask |
+| `git switch -f "$BRANCH"` | clean | main | nothing |
+| `git switch --discard-changes "$BRANCH"` | unstaged | main | ask |
+| `git switch --discard-changes "$BRANCH"` | untracked | main | nothing |
+| `git switch $OPTIONS main` | unstaged | main | ask |
+| `git switch $OPTIONS main` | clean | main | nothing |
+| `git switch $OPTIONS main` | clean | subagent | deny |
+| `git switch "$BRANCH"` | unstaged | main | nothing |
+| `git switch "$BRANCH"` | unstaged | subagent | nothing |
+| `git switch -f no-such-branch` | clean | main | ask |
+| `git fetch && git switch -f topic` | clone with notes | main | ask |
+| `git fetch && git switch -f topic` | clone | main | nothing |
+| `git add . && git switch -f main` | unrelated untracked | main | ask |
+| `git add . && git switch --discard-changes main` | unrelated untracked | main | ask |
+| `bash -c 'git switch -f main'` | clean | main | ask |
+| `echo "git switch -f main" \| sh` | clean | main | ask |
+| `echo "git switch main" \| sh` | unstaged | main | nothing |
+| `$GIT switch -f main` | clean | main | ask |
+| `$GIT switch -f main` | clean | subagent | deny |
+| `"$NIXOS" switch` | unstaged | main | nothing |
+| `git branch \| grep x \| xargs git switch` | unstaged | main | nothing |
+| `git -c color.ui=never switch -f main` | clean | main | nothing |
+| `git -c color.ui=never switch -f main` | unstaged | main | ask |
+| `git reset --merge HEAD~0` | staged | main | ask |
+| `git reset --merge HEAD~0` | clean | main | nothing |
+| `git reset --me` | staged | main | ask |
+| `git reset --hard --merge` | clean | main | nothing |
+| `git reset --hard --merge` | unstaged | main | nothing |
+| `git reset --merge --hard` | unstaged | main | ask |
+| `git reset --merge --soft` | staged | main | nothing |
+| `git reset --merge "$COMMIT"` | staged | main | ask |
+| `git reset --merge "$COMMIT"` | untracked | main | nothing |
+| `git reset --merge no-such-commit` | clean | main | ask |
+| `git reset --merge file` | submodule | main | ask |
+| `git add a.txt && git reset --merge` | unstaged | main | ask |
+| `git add a.txt && git reset --merge` | clean | main | nothing |
+| `git add . && git reset --merge` | unrelated untracked | main | ask |
+| `git fetch && git reset --merge origin/main` | staged | main | ask |
+| `git fetch && git reset --merge origin/main` | clone | main | nothing |
+| `git fetch && git reset --merge origin/main` | clone with notes | main | nothing |
+| `bash -c 'git reset --merge'` | clean | main | ask |
+| `echo "git reset --merge" \| sh` | clean | main | ask |
+| `$GIT reset --merge` | clean | main | ask |
+| `git reset --keep` | unstaged | main | nothing |
+| `git reset --keep` | staged | main | nothing |
+| `git merge --abort` | unstaged | main | nothing |
+| `git switch folder` | submodule | main | nothing |
+| `git switch file` | submodule in a clone | main | ask |
+| `git switch file` | staged submodule | main | ask |
+| `git switch file` | deep submodule | main | ask |
+| `git switch file` | empty submodule | main | nothing |
+| `git switch other` | submodule | main | nothing |
+| `git switch other` | submodule | subagent | nothing |
+| `git switch -c topic file` | submodule | main | ask |
+| `git switch -C topic file` | submodule | main | ask |
+| `git switch -c topic` | submodule | main | nothing |
+| `git switch --detach file` | submodule | main | ask |
+| `git switch -q file` | submodule | main | ask |
+| `git switch "$BRANCH"` | submodule | main | nothing |
+| `git fetch && git switch topic` | submodule | main | nothing |
+| `git fetch && git switch topic` | clone | main | nothing |
+| `git checkout file` | submodule in a clone | main | ask |
+| `git checkout file --` | submodule | main | ask |
+| `git checkout -b topic file` | submodule | main | ask |
+| `git checkout -b topic file` | clean | main | nothing |
+| `git checkout -B topic file` | submodule | main | ask |
+| `git checkout --orphan topic file` | submodule | main | ask |
+| `git checkout --detach file` | submodule | main | ask |
+| `git checkout --detach other` | unstaged | main | nothing |
+| `git checkout -b topic other` | unstaged | main | nothing |
+| `git checkout -b topic other` | submodule | main | nothing |
+| `git checkout topic` | submodule | main | nothing |
+| `sudo git switch main` | unstaged | main | nothing |
+| `cd sub && git switch main` | unstaged | main | nothing |
+| `cd ./sub && git switch main` | unstaged | main | nothing |
+| `cd ./sub && git reset --hard` | clean | main | nothing |
+| `cd ./sub && git reset --hard` | unstaged | main | ask |
+| `cd ./sub && git reset --hard` | clean | subagent | deny |
+| `cd ./sub && git reset --hard` | outside | main | ask |
+| `cd ./sub && git clean -fd` | clean | main | nothing |
+| `cd ./sub && git clean -fd` | untracked | main | nothing |
+| `cd ../ && git clean -fd` | untracked, in sub | main | ask |
+| `cd ../sub && git clean -fd` | untracked, in sub | main | nothing |
+| `cd './sub' && git clean -fd` | clean | main | nothing |
+| `cd ./sub && git status && git restore .` | clean | main | nothing |
+| `cd ./sub && git status && git restore .` | unstaged | main | nothing |
+| `cd ./sub && git restore ..` | unstaged | main | ask |
+| `cd ./sub && git -C .. restore .` | unstaged | main | ask |
+| `cd ./sub && git -C .. restore .` | clean | main | nothing |
+| `cd ./subrepo && git checkout main` | nested repository | main | ask |
+| `cd ./subrepo && git checkout main` | nested repository | subagent | deny |
+| `cd ./subrepo && git checkout trunk` | nested repository | main | nothing |
+| `cd ./subrepo && git checkout trunk` | nested repository | subagent | nothing |
+| `cd ./subrepo && git switch trunk` | nested repository | main | nothing |
+| `cd ./missing && git reset --hard` | clean | main | ask |
+| `cd / && git reset --hard` | clean | main | ask |
+| `cd ./sub/../sub && git reset --hard` | clean | main | nothing |
+| `cd ./link/.. && git checkout main` | linked folder | main | ask |
+| `cd ./link/.. && git checkout main` | linked folder | subagent | deny |
+| `cd ./link && git checkout trunk` | linked folder | main | nothing |
+| `cd ./sub; git reset --hard` | clean | main | ask |
+| `cd ./sub \|\| git reset --hard` | clean | main | ask |
+| `cd ./sub & git reset --hard` | clean | main | ask |
+| `cd ./sub && true & git reset --hard` | clean | main | ask |
+| `cd ./sub \| cat && git reset --hard` | clean | main | ask |
+| `cd ./sub && cd .. && git reset --hard` | clean | main | ask |
+| `cd -P ./sub && git reset --hard` | clean | main | ask |
+| `cd ./sub ./other && git reset --hard` | clean | main | ask |
+| `cd "$PWD/sub" && git reset --hard` | clean | main | ask |
+| `cd ~/sub && git reset --hard` | clean | main | ask |
+| `cd ./su* && git reset --hard` | clean | main | ask |
+| `cd ./s{ub,} && git reset --hard` | clean | main | ask |
+| `cd -- ./sub && git reset --hard` | clean | main | ask |
+| `cd ./sub < a.txt && git reset --hard` | clean | main | ask |
+| `cd ./sub > a.txt && git reset --hard` | clean | main | ask |
+| `true && cd ./sub && git reset --hard` | clean | main | ask |
+| `X=1; cd ./sub && git reset --hard` | clean | main | ask |
+| `CDPATH=. cd ./sub && git reset --hard` | clean | main | ask |
+| `pushd ./sub && git reset --hard` | clean | main | ask |
+| `(cd ./sub && git reset --hard)` | clean | main | ask |
+| `if cd ./sub && true; then git reset --hard; fi` | clean | main | ask |
+| `cd ./sub && f() { cd ..; } && f && git reset --hard` | clean | main | ask |
+| `cd ./sub && bash -c 'git reset --hard'` | clean | main | ask |
+| `git -C sub clean -fd` | unrelated untracked | main | nothing |
+| `git -C sub clean -fd` | clean | subagent | deny |
+| `git -C ./sub reset --hard` | clean | main | nothing |
+| `git -C ./sub reset --hard` | unstaged | main | ask |
+| `git -C .. clean -fd` | untracked, in sub | main | ask |
+| `git -C sub -C .. clean -fd` | untracked | main | ask |
+| `git -C sub -C .. clean -fd` | clean | main | nothing |
+| `git -C missing reset --hard` | clean | main | ask |
+| `git -C "$D" reset --hard` | clean | main | ask |
+| `git -C ~/sub reset --hard` | clean | main | ask |
+| `git -C subrepo reset --hard` | nested repository | main | ask |
+| `git -C sub --git-dir=.git reset --hard` | clean | main | ask |
+| `git -C subrepo switch trunk` | nested repository | main | nothing |
+| `git -c color.ui=always clean -fd` | clean | main | nothing |
+| `git -c color.ui=always clean -fd` | untracked | main | ask |
+| `git -c core.pager=cat -c advice.detachedHead=false reset --hard` | clean | main | nothing |
+| `git -c core.pager=cat -c advice.detachedHead=false reset --hard` | unstaged | main | ask |
+| `git -c user.name=x -c user.email=y reset --hard` | clean | main | nothing |
+| `git -c pager.diff=false checkout -- .` | clean | main | nothing |
+| `git -c COLOR.UI=always clean -fd` | clean | main | nothing |
+| `git -c color.ui=always -c core.excludesFile=/dev/null clean -fd` | excluded by a setting | main | ask |
+| `git -c "$SETTING" clean -fd` | clean | main | ask |
+| `git config user.name Test && git clean -fd` | clean | main | nothing |
+| `git config user.name Test && git clean -fd` | untracked | main | ask |
+| `git config --global color.ui auto; git reset --hard` | clean | main | nothing |
+| `git config alias.x 'reset --hard'; git clean -fd` | clean | main | ask |
+| `git clean -f -e new.txt --no-exclude` | clean | main | nothing |
+| `"$(git --exec-path)"/git-restore .` | unstaged | main | ask |
+| `"$(git --exec-path)"/git-switch -f main` | unstaged | main | ask |
+| `git -c color.ui=$X clean -fd` | clean | main | ask |
+| `"$TOOL" switch main` | unstaged | main | nothing |
+| `git reset --merge --patch --no-patch` | staged | main | ask |
+| `git restore -sother .` | untracked | main | ask |
+| `git switch -fCtopic other` | untracked | main | ask |
+| `git checkout -b topic "$BASE"` | unstaged | main | nothing |
+| `git checkout -B topic "$BASE"` | unstaged | main | nothing |
+| `git checkout --orphan topic "$BASE"` | unstaged | main | nothing |
+| `git switch -f -` | clean | main | nothing |
+| `git checkout -f -` | clean | main | nothing |
+| `git reset --merge` | deleted | main | nothing |
+| `git restore .` | deleted | main | ask |
+| `git restore --source="$COMMIT" a.txt` | untracked | main | nothing |
+| `git restore --source="$COMMIT" a.txt` | staged | main | nothing |
+| `cd ./sub/../ && cd ./sub && git reset --hard` | clean | main | ask |
+| `bash -c 'cd ./subrepo && ls' && git checkout main` | nested repository | main | nothing |
+| `X=$(cd ./subrepo && pwd) && git checkout main` | nested repository | main | nothing |
+| `"$TOOL" switch main` | outside | main | nothing |
+| `"$TOOL" restore ./backup` | unstaged | main | ask |
+| `/usr/libexec/git-core/git-restore .` | unstaged | main | ask |
+| `/usr/libexec/git-core/git-switch -f main` | unstaged | main | ask |
+| `git reset --merge other && git reset --hard HEAD~0` | unrelated untracked | main | ask |
+| `git reset --merge main~1 && git clean -ffd` | submodule | main | ask |
+| `git restore -SW -s main~1 . && git clean -ffd` | submodule | main | ask |
+| `git restore b.txt && git clean -fd` | unstaged | main | nothing |
+| `git restore . && git clean -fd` | untracked | main | ask |
+| `git restore . && git clean -fd` | clean | main | nothing |
+| `git merge other && git reset --hard HEAD~0` | unrelated untracked | main | ask |
+| `{⏎cd ./sub && ls⏎} 2>&1 \| tail -5⏎git clean -fd` | untracked | main | ask |
+| `{⏎cd ./sub && ls⏎} 2>&1 \| tail -5⏎git clean -fd` | untracked | subagent | deny |
+| `if⏎cd ./sub && true⏎then :⏎fi \| cat⏎git clean -fd` | untracked | main | ask |
+| `while⏎cd ./sub && false⏎do :⏎done \| cat⏎git clean -fd` | untracked | main | ask |
+| `{ ls⏎cd ./sub && ls⏎} \| cat⏎git clean -fd` | untracked | main | ask |
+| `!⏎cd ./sub && git reset --hard` | clean | main | ask |
+| `# In the folder -> sub⏎⏎cd ./sub && git clean -fd` | untracked | main | nothing |
+| `# In the folder⏎cd ./sub && git reset --hard` | unstaged | main | ask |
+| `cd ./sub && git status \| cat⏎git clean -fd` | untracked | main | nothing |
+| `cd .. && git clean -fd` | untracked, in sub | main | ask |
+| `cd .. && git restore b.txt` | unstaged, in sub | main | nothing |
+| `cd sub && git switch main` | unstaged | subagent | nothing |
+| `cd sub; git switch main` | clean | main | nothing |
+| `(cd sub && git switch main)` | clean | main | nothing |
+| `cd "$D" && git switch main` | clean | subagent | nothing |
+| `git worktree add ../w other && cd ../w && git switch other` | clean | main | nothing |
+| `GIT_DIR=.git git switch main` | clean | main | nothing |
+| `cd sub && git switch -c topic other` | clean | main | nothing |
+| `cd sub && git checkout -b topic other` | clean | main | nothing |
+| `cd sub && git checkout main --` | clean | main | nothing |
+| `cd sub && git switch -f main` | clean | main | ask |
+| `cd sub && git switch -f main` | clean | subagent | deny |
+| `cd sub && git switch $OPTIONS main` | clean | main | ask |
+| `git switch other` | outside | subagent | nothing |
+| `git checkout other` | outside | main | ask |
+| `git switch "$BRANCH"` | submodule | subagent | nothing |
+| `git switch -c topic "$BASE"` | submodule | main | nothing |
+| `git fetch && git switch -c topic origin/main` | submodule | main | nothing |
+| `git fetch && git switch -c topic origin/main` | submodule in a clone | main | nothing |
+| `git fetch && git switch -c topic origin/file` | submodule in a clone | main | ask |
+| `git fetch && git checkout topic` | submodule | main | nothing |
+| `git fetch && git checkout origin/file` | submodule in a clone | main | ask |
+| `git switch other && git switch -` | submodule | main | nothing |
+| `git switch other && git switch file` | submodule | main | ask |
+| `git switch -f no-such-branch` | submodule | main | ask |
+| `git switch file` | tagged submodule | main | ask |
+| `git merge other \|\| git reset --merge` | unstaged | main | nothing |
+| `git merge other \|\| git reset --merge` | staged | main | ask |
+| `git cherry-pick other \|\| git reset --merge` | unstaged | main | nothing |
+| `git merge other \|\| git reset --hard` | unstaged | main | ask |
+| `git reset --merge` | staged and deleted | main | ask |
+| `cdk deploy && cd ./sub && ls⏎git clean -fd` | untracked | main | ask |
