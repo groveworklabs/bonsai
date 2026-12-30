@@ -194,7 +194,7 @@ A change that breaks any of these waits for the next major version and is marked
 
 The owner pushes the tag and publishes. A published binary is never replaced: a mistake is fixed by releasing the next version.
 
-**The order.** The engine is published first. The commit that moves the pin lands on the epic's branch next, and the epic's merge brings it to `main` last. The first engine, `0.1.0`, was the one exception: it was tagged on `main` after its epic had merged, so its checksums came with a second epic pull request. Whoever installed the plugin between the two has to install it again, as the README says.
+**The order.** The engine is published first. The commit that moves the pin lands on the epic's branch next, and the epic's merge brings it to `main` last. The `Plugin` check holds this order: on a pull request into `main`, and on `main`, it refuses a version with no checksum lines. Into an epic's branch it lets one pass, because a release branch has no lines until step 5. The first engine, `0.1.0`, was the one exception: it was tagged on `main` after its epic had merged, so its checksums came with a second epic pull request. Whoever installed the plugin between the two has to install it again, as the README says.
 
 **Two settings hold a published engine in place:** the ruleset `Protect engine tags`, and immutable releases.
 
@@ -202,7 +202,7 @@ The owner pushes the tag and publishes. A published binary is never replaced: a 
 
 1. After the epic's last task that touches the engine has merged, cut `release/<issue-number>-engine-v<version>` from the epic's branch. Until it has merged, merge nothing else into the epic's branch that touches `engine/`, `Cargo.*` or `rust-toolchain.toml`: such a change would reach `main` without being in the binary.
 2. On that branch, raise the version in `Cargo.toml`, `Cargo.lock`, `plugin/.claude-plugin/plugin.json` and the first line of `plugin/engine-pin`, and open the pull request.
-3. Once its review is triaged, the fixes are in and CI is green, the three `Build` jobs included, which are not required checks, the owner tags the branch's last commit `engine-v<version>` and pushes the tag. A tag cannot be moved to a commit that builds. **This is the commit that is tagged and built.**
+3. Once its review is triaged, the fixes are in and CI is green, the three `Build` jobs included, which are not required checks, the owner tags the branch's last commit `engine-v<version>` and pushes the tag. A tag cannot be moved to a commit that builds. **This is the commit that is tagged and built.** On a `security/` branch, `Plugin` is still red at this point, as said below the steps.
 4. The `Release engine` workflow checks the tag against the workspace's version, builds and runs the three binaries, and puts them in a draft release. The owner checks the draft as described below, and publishes it.
 5. One more commit on the same branch adds the three checksum lines, copied from the run's summary, and changes nothing else. The `Plugin` check then downloads each binary and verifies it.
 6. Before merging, compare the tag with what the merge will give:
@@ -214,6 +214,8 @@ The owner pushes the tag and publishes. A published binary is never replaced: a 
 
    It must show only `plugin/engine-pin`. Any other file reached the epic's branch after step 1. If it is one that step 1 names, do not merge: the published binary does not hold that change, so release the next version instead.
 7. The pull request is squash-merged. **That squash commit moves the pin,** with the checksums and the plugin's version. The tagged commit stays reachable through its tag, and is not in the history of `main`.
+
+**A `security/` branch that changes the engine** targets `main` and is its own release branch, so steps 2 to 7 happen on it, with `main` in place of the epic's branch. Its `Plugin` check stays red from step 2 until step 5 adds the checksum lines. That is intended, and it must be green before the owner merges.
 
 **Before publishing,** check that:
 

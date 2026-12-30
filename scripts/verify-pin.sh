@@ -1,5 +1,6 @@
 #!/bin/sh
 # Downloads every binary plugin/engine-pin names, from the address the launcher uses, and verifies its checksum.
+# Its argument is the branch the pin is on its way to. With `main`, it refuses a pinned version that has no checksums.
 set -eu
 
 pin=$(dirname "$0")/../plugin/engine-pin
@@ -16,7 +17,14 @@ fi
 
 assets=$(awk 'NR == 1 { version = $1; next } $1 == version && !seen[$2]++ { n++ } END { print n + 0 }' "$pin")
 case $assets in
-  0 | 3) ;;
+  3) ;;
+  0)
+    if [ "${1:-}" = main ]; then
+      echo "engine-pin holds no checksum for $(head -n 1 "$pin"), the version it pins, so nobody could install the engine from main." >&2
+      echo "Publish that engine and add its three checksum lines, as CONTRIBUTING.md section 6 says." >&2
+      exit 1
+    fi
+    ;;
   *)
     echo "engine-pin holds a checksum for $assets of the pinned version's three binaries." >&2
     exit 1
