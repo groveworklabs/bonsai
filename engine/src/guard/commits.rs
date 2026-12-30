@@ -435,6 +435,8 @@ pub(super) enum Act {
         branch: Option<String>,
         holds: Vec<String>,
     },
+    /// Puts new commits in the place of those of `HEAD`'s branch.
+    Rebases(Rebase),
     /// Puts `HEAD`, and the branch it is on, at a commit. When it `keeps` what it leaves, that is a change in the folder.
     Resets {
         to: String,
@@ -562,15 +564,11 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
         "rebase" => match rebase(&call.arguments) {
             None => vec![Act::Strays],
             Some(rebase) => {
-                let switch = rebase.branch.map(|to| Act::Switches {
+                let switch = rebase.branch.clone().map(|to| Act::Switches {
                     to,
                     detaches: false,
                 });
-                let advance = Act::Advances {
-                    branch: None,
-                    holds: Vec::new(),
-                };
-                switch.into_iter().chain([advance]).collect()
+                switch.into_iter().chain([Act::Rebases(rebase)]).collect()
             }
         },
         "reset" => match reset(&call.arguments) {
@@ -645,7 +643,8 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
             if given.has("d", "--delete") {
                 names.clear();
             }
-            if given.dry() {
+            // The guard does not follow a push to this repository itself.
+            if given.dry() || given.words.first() == Some(&".") {
                 Vec::new()
             } else {
                 vec![Act::Pushes(names)]
@@ -687,8 +686,8 @@ fn fetches(call: &Call, before: &[&str]) -> Vec<Act> {
             names.clear();
             break;
         }
-        // `+` lets it take a branch back too.
-        if from.starts_with('+') && !to.is_empty() {
+        // With force, it takes a branch back too.
+        if (from.starts_with('+') || given.has("f", "--force")) && !to.is_empty() {
             acts.push(Act::Points {
                 name: full(to),
                 to: "\0".to_owned(),

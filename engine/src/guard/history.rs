@@ -281,6 +281,25 @@ impl<'a> History<'a> {
                     self.put(&place, tip);
                 }
             }
+            Act::Rebases(rebase) => {
+                let tip = self.stands(there, &place)?;
+                let upstream = self.upstream(there, &place, rebase)?;
+                let stays = match &upstream {
+                    Some(upstream) => self.stays(rebase, &tip, upstream)?,
+                    None => None,
+                };
+                if stays == Some(true) {
+                    return Ok(());
+                }
+                let onto = match &rebase.onto {
+                    Some(onto) => self.resolve(there, &place, onto)?,
+                    None => upstream,
+                };
+                let mut tip = onto.unwrap_or_default();
+                (tip.above, tip.made) = (None, false);
+                tip.fresh.push(number);
+                self.put(&place, tip);
+            }
             Act::Resets { to, keeps } => {
                 let Some(to) = self.resolve(there, &place, to)? else {
                     return Ok(());
@@ -783,15 +802,15 @@ impl<'a> History<'a> {
         } else {
             self.stands(repository, &place)?
         };
-        let upstream = match &rebase.upstream {
-            _ if rebase.root => None,
-            Some(name) => Some(self.resolve(repository, &place, name)?.ok_or(MISSING)?),
+        let upstream = self.upstream(repository, &place, rebase)?;
+        if upstream.is_none() && !rebase.root {
             // With no branch to follow, git stops.
-            None => match self.resolve(repository, &place, "@{upstream}")? {
-                Some(tip) => Some(tip),
-                None => return Ok(Vec::new()),
-            },
-        };
+            return if rebase.upstream.is_some() {
+                Err(MISSING)
+            } else {
+                Ok(Vec::new())
+            };
+        }
         let why = |name: &Option<String>| {
             if name.as_deref().is_some_and(hides_word) {
                 IN_VARIABLE
@@ -821,12 +840,7 @@ impl<'a> History<'a> {
         let mut stays = None;
         if let Some(upstream) = &upstream {
             let base = upstream.commit.clone().ok_or(why(&rebase.upstream))?;
-            // It stands on its upstream, in one line.
-            let behind = repository.commits(&["--max-count=1", &base], &[commit.to_owned()])?;
-            let merges = ["--max-count=1", "--merges", commit];
-            let merges = repository.commits(&merges, std::slice::from_ref(&base))?;
-            let linear = merges.is_empty() && (tip.is_exact() || tip.made);
-            stays = (rebase.stays && behind.is_empty() && linear).then_some(upstream.is_exact());
+            stays = self.stays(rebase, &tip, upstream)?;
             from.push(base);
         }
         if stays == Some(true) {
@@ -846,6 +860,37 @@ impl<'a> History<'a> {
             });
         }
         Ok(losses)
+    }
+
+    /// The commit after which a rebase starts, or nothing when it takes them all or git does not know it.
+    fn upstream(
+        &mut self,
+        there: &Repository,
+        place: &str,
+        rebase: &Rebase,
+    ) -> Result<Option<Tip>, Failure> {
+        if rebase.root {
+            return Ok(None);
+        }
+        let name = rebase.upstream.as_deref().unwrap_or("@{upstream}");
+        self.resolve(there, place, name)
+    }
+
+    /// Whether a rebase leaves the branch alone, because it stands on its upstream in one line. Nothing when it does not,
+    /// and false when a fetch may have moved the upstream.
+    fn stays(&self, rebase: &Rebase, tip: &Tip, upstream: &Tip) -> Result<Option<bool>, Failure> {
+        let (Some(commit), Some(base)) = (&tip.commit, &upstream.commit) else {
+            return Ok(None);
+        };
+        let first = "--max-count=1";
+        let behind = self
+            .repository
+            .commits(&[first, base], std::slice::from_ref(commit))?;
+        let merges = self
+            .repository
+            .commits(&[first, "--merges", commit], std::slice::from_ref(base))?;
+        let linear = merges.is_empty() && (tip.is_exact() || tip.made);
+        Ok((rebase.stays && behind.is_empty() && linear).then_some(upstream.is_exact()))
     }
 
     /// The commits that these reach and that a branch of a remote has.

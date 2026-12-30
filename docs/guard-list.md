@@ -92,6 +92,10 @@ The guard models little of the shell. Where it is not sure what the shell would 
   - `git reset --soft` and `git reset` to another commit, which leave commits behind but keep what they changed in the folder;
   - a plain switch away from a detached `HEAD` that has commits;
   - `git pull --rebase`, `git update-ref`, `git branch -r -D`, `git submodule deinit -f`, `git worktree prune` and `git repack -ad`;
+  - `git merge --abort`, and the same option of `git rebase`, `git cherry-pick`, `git revert` and `git am`, which drop the conflicts you have solved so far;
+  - `git fetch` with force into a local branch, and one that prunes the last branch that has a commit;
+  - `git mv -f` over another file, and `git submodule update --force`;
+  - rarer commands that move branches or write files, such as `git history`, `git refs`, `git read-tree -u` and `git checkout-index -f`;
   - `git tag -d` and `git tag -f`, when only that tag has a commit;
   - a push that a setting makes forced or mirrored, such as a `+` in `remote.<name>.push`;
   - `git restore --staged` and `git reset <paths>`, when the folder does not have the staged change any more;
@@ -1844,3 +1848,11 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git reset HEAD~1 && git clean -fd` | detached | main | ask |
 | `git reset HEAD~0 && git clean -fd` | detached | main | nothing |
 | `git checkout -d topic && git reset --hard main` | branches | main | nothing |
+| `git fetch --force origin main:twin && git branch -D twin-too` | branches | main | ask |
+| `git push . topic:keep && git branch -D keep topic` | branches | main | ask |
+| `git switch -c keep topic && git rebase --onto main topic~0 && git branch -D topic` | branches | main | ask |
+| `git switch -c keep topic && git rebase main && git branch -D topic` | branches | main | nothing |
+| `git rebase main && git push --force-with-lease` | pushed | main | nothing |
+| `git rebase main && git commit -m more && git rebase main && git push --force-with-lease` | pushed | main | nothing |
+| `git rebase -i HEAD~1 && git push --force-with-lease` | pushed and ahead | main | nothing |
+| `git rebase -i HEAD~1 && git reset --hard main` | pushed and ahead | main | ask |

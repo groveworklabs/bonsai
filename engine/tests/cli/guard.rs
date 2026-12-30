@@ -310,7 +310,8 @@ fn pushed(folder: &Path, state: &str) {
     if state == "overtaken" {
         git(folder, "checkout -q --detach");
         commit(folder, "unseen");
-        git(folder, "push -q ./.git/remote.git HEAD:topic");
+        // A push would tell this clone, from git 2.56 on also one to the address.
+        git(folder, "--git-dir .git/remote.git fetch -q . HEAD:topic");
         git(folder, "checkout -q topic");
     }
 }
@@ -570,7 +571,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1678);
+    assert_eq!(rows.len(), 1686);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states

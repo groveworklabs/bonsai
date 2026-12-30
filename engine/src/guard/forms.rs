@@ -92,6 +92,7 @@ pub(super) enum Destroys {
     Always(&'static str),
 }
 
+#[derive(Debug)]
 pub(super) struct Rebase {
     /// Without one, git takes the branch that the rebased one follows.
     pub(super) upstream: Option<String>,
