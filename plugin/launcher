@@ -134,7 +134,7 @@ case $1 in
         beside) printf '%s\n' "The engine to run is $(quoted "$dir/bonsai"), so the user must rebuild it or remove it." ;;
         cache)
           if [ -z "$pinned" ]; then
-            echo "This version of the plugin has no engine to install on this machine."
+            echo "This copy of the plugin has no engine to install on this machine."
           elif [ -n "$cache" ]; then
             printf '%s\n' "If the user agrees, install it with: $(quoted "$0") install"
           fi

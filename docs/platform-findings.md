@@ -50,7 +50,7 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS; the machine runs 27
 - **What to know:**
   - A subagent is recognised by `agent_id` in the hook's input. `agent_type` is no sign of one, because a main session started with `--agent` has it too.
   - The hook's working folder follows a `cd` from an earlier shell call, by [a comment on #12](https://github.com/groveworklabs/bonsai/issues/12#issuecomment-8173495535).
-- **Not tried:** `deny` for a subagent in `auto`, which would not start against a scripted model; `auto` with its own classifier deciding, because an allow rule was in place; `ask` on screen in `bypassPermissions` and `dontAsk`; a real model. The guard has changed since, in the review of #77 and in [#79]. On Claude Code 2.1.358 the review of the whole epic ran part of this again, with the guard as it was at `1820f7e`: `ask` on screen in `auto`, and `ask` and a subagent's `deny` in headless sessions with Bash allowed and in `bypassPermissions`. The work was kept every time.
+- **Not tried:** `deny` for a subagent in `auto`, which would not start against a scripted model; `auto` with its own classifier deciding, because an allow rule was in place; `ask` on screen in `bypassPermissions` and `dontAsk`; a real model. The guard has changed since, in the review of #77 and in [#79]. On Claude Code 2.1.358 the review of the whole epic ran part of this again ([#88]), with the guard as it was at `1820f7e`: `ask` on screen in `auto`, and `ask` and a subagent's `deny` in headless sessions with Bash allowed and in `bypassPermissions`. The work was kept every time.
 
 ## 4. After compaction
 
@@ -147,3 +147,4 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS; the machine runs 27
 [#80]: https://github.com/groveworklabs/bonsai/pull/80
 [#81]: https://github.com/groveworklabs/bonsai/pull/81
 [#82]: https://github.com/groveworklabs/bonsai/pull/82
+[#88]: https://github.com/groveworklabs/bonsai/pull/88

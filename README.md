@@ -17,7 +17,7 @@ claude plugin install bonsai@bonsai
 
 Then start a new Claude Code session. `/bonsai` lists the skills, and `/bonsai <skill>` starts one.
 
-**There is no guard yet.** It runs in Bonsai's engine, which is a separate download and is not published yet. Until you have it, Bonsai does not ask before a git command destroys uncommitted work. Once it is published, uninstall the plugin and install it again, because an update does not bring it.
+**There is no guard yet.** It runs in Bonsai's engine, which is a separate download and is not published yet. Until you have it, Bonsai does not ask before a git command destroys uncommitted work. Once this page says how to install the engine, run `claude plugin marketplace update bonsai`, then uninstall the plugin and install it again: an update of the plugin does not bring it.
 
 ## Why Bonsai?
 

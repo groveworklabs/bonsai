@@ -62,7 +62,7 @@ rules_and_line="$rules
 
 Bonsai's engine is not installed or is out of date, so its guard is off: Bonsai does not ask before a git command destroys uncommitted work."
 rules_and_nothing="$rules_and_line
-This version of the plugin has no engine to install on this machine."
+This copy of the plugin has no engine to install on this machine."
 rules_and_variable="$rules_and_line
 BONSAI_ENGINE names the engine to run, so the user must correct it or unset it."
 rules_and_beside="$rules_and_line
@@ -585,7 +585,7 @@ no_request "a command other than install"
 grep -qxF '      "https://github.com/groveworklabs/bonsai/releases/download/engine-v$version/$asset" ||' \
   "$root/plugin/launcher" || fail "the launcher's address is not the literal one"
 # A misspelled hook would leave the guard off, and no other test would fail.
-hooks=$(tr -d ' \n' <"$root/plugin/hooks/hooks.json")
+hooks=$(sed -e 's/^ *//' -e 's/": /":/g' "$root/plugin/hooks/hooks.json" | tr -d '\n')
 # hook <event> <command> [<matcher>]: the event runs that command of the launcher, and stops it after five seconds.
 hook() {
   # shellcheck disable=SC2016 # Claude Code fills in the folder.
