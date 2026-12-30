@@ -60,7 +60,7 @@ engine() {
 rules=$(cat "$root/plugin/standing-rules.md")
 rules_and_line="$rules
 
-Bonsai's engine is not installed or is out of date, so its guard is off: Bonsai does not ask before a git command destroys uncommitted work."
+Bonsai's engine is not installed or is out of date, so its guard is off: Bonsai does not ask before a git command destroys work."
 rules_and_nothing="$rules_and_line
 This copy of the plugin has no engine to install on this machine."
 rules_and_variable="$rules_and_line
