@@ -50,7 +50,7 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS; the machine runs 27
 - **What to know:**
   - A subagent is recognised by `agent_id` in the hook's input. `agent_type` is no sign of one, because a main session started with `--agent` has it too.
   - The hook's working folder follows a `cd` from an earlier shell call, by [a comment on #12](https://github.com/groveworklabs/bonsai/issues/12#issuecomment-8173495535).
-- **Not tried:** `deny` for a subagent in `auto`, which would not start against a scripted model; `auto` with its own classifier deciding, because an allow rule was in place; `ask` on screen in `bypassPermissions` and `dontAsk`; a real model. The guard has changed since, in the review of #77 and in [#79], and neither reports a new run.
+- **Not tried:** `deny` for a subagent in `auto`, which would not start against a scripted model; `auto` with its own classifier deciding, because an allow rule was in place; `ask` on screen in `bypassPermissions` and `dontAsk`; a real model. The guard has changed since, in the review of #77 and in [#79]. On Claude Code 2.1.358 the review of the whole epic ran part of this again, with the guard as it was at `1820f7e`: `ask` on screen in `auto`, and `ask` and a subagent's `deny` in headless sessions with Bash allowed and in `bypassPermissions`. The work was kept every time.
 
 ## 4. After compaction
 
@@ -87,7 +87,7 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS; the machine runs 27
   - A page with a content-security policy must list `http://127.0.0.1:<port>` in `script-src` and in `connect-src`.
   - Even then the script is blocked by `'strict-dynamic'`, unless the tag carries the page's nonce, by a `script-src-elem` that leaves the helper out, and by `Cross-Origin-Embedder-Policy: require-corp`. It is also blocked with `crossorigin` or `type="module"` on the tag, because the server's answer names no allowed origin. Under `sandbox allow-scripts` it loads, and its post is refused.
   - The server must be given the origin in the address bar. `localhost` and `127.0.0.1` are two origins.
-  - The page must be served. One opened from disk has the origin `null`, which the server cannot accept, so its post is refused. The owner decided on 2026-12-29 that the helper server serves a plain HTML file and the project's files it needs ([#54]).
+  - The page must be served. One opened from disk has the origin `null`, which the server cannot accept, so its post is refused. The owner decided on 2026-12-29 that the helper server serves a plain HTML file and the project's files it needs ([#49]).
 - **Local-network rules:** by the documentation, a page on `localhost` gets no prompt in Chrome. On a page that headless Chrome was told is on a public address the script was blocked, because headless Chrome denies the prompt. Firefox has asked before a website connects to an app on the device since version 153. The specification exempts a page on `localhost`, and nothing was found that says whether Firefox does.
 - **What to know:**
   - The server refuses a post over 64 KiB, and nothing longer than the page's address was ever posted from a browser ([#50], [#52]).
@@ -136,9 +136,9 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS; the machine runs 27
   - The documentation promises a saved picture for Chrome only, where Claude's extension has to be installed and signed in first.
 - **Not tried:** another window size, another pixel density, Linux, and a Chromium browser other than Chrome.
 
+[#49]: https://github.com/groveworklabs/bonsai/issues/49
 [#50]: https://github.com/groveworklabs/bonsai/issues/50
 [#52]: https://github.com/groveworklabs/bonsai/issues/52
-[#54]: https://github.com/groveworklabs/bonsai/issues/54
 [#73]: https://github.com/groveworklabs/bonsai/pull/73
 [#74]: https://github.com/groveworklabs/bonsai/pull/74
 [#76]: https://github.com/groveworklabs/bonsai/pull/76

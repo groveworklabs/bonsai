@@ -60,7 +60,9 @@ engine() {
 rules=$(cat "$root/plugin/standing-rules.md")
 rules_and_line="$rules
 
-Bonsai's engine is not installed or is out of date, so its guard is off: nothing asks before a git command destroys uncommitted work."
+Bonsai's engine is not installed or is out of date, so its guard is off: Bonsai does not ask before a git command destroys uncommitted work."
+rules_and_nothing="$rules_and_line
+This version of the plugin has no engine to install on this machine."
 rules_and_variable="$rules_and_line
 BONSAI_ENGINE names the engine to run, so the user must correct it or unset it."
 rules_and_beside="$rules_and_line
@@ -94,7 +96,7 @@ escaped=$(printf '%s\n' "$subagent_rules" | sed -e 's/^{"hookSpecificOutput":{"h
   -e 's/"}}$//' -e 's/\\"/\\0042/g')
 [ "$(printf '%b' "$escaped")" = "$rules" ] || fail "the subagent's rules differ from the main agent's"
 
-check "missing engine" "$rules_and_line"
+check "missing engine" "$rules_and_nothing"
 
 engine "$plugin/bonsai" <<'EOF'
 #!/bin/sh
@@ -390,7 +392,7 @@ EOF
 install "no checksum" 1
 no_request "no checksum"
 cache_is "no checksum" ''
-check "no checksum" "$rules_and_line"
+check "no checksum" "$rules_and_nothing"
 
 cat >"$plugin/engine-pin" <<EOF
 7.8.9
@@ -406,7 +408,7 @@ for machine in 'Darwin x86_64' 'Linux riscv64'; do
   echo "$machine" >"$tmp/machine"
   install "$machine" 1
   no_request "$machine"
-  check "$machine" "$rules_and_line"
+  check "$machine" "$rules_and_nothing"
 done
 
 while read -r system processor asset; do
@@ -493,7 +495,7 @@ guard "altered engine" ''
 cp "$plugin/engine-pin" "$tmp/pin"
 echo 7.8.9 >"$plugin/engine-pin"
 only="$stubs:$tmp/few"
-check "no checksum and nothing to hash with" "$rules_and_line"
+check "no checksum and nothing to hash with" "$rules_and_nothing"
 only=''
 [ ! -e "$tmp/mark" ] || fail "an engine with no checksum was run"
 cp "$tmp/pin" "$plugin/engine-pin"
@@ -582,6 +584,20 @@ no_request "a command other than install"
 # shellcheck disable=SC2016 # The launcher's own text.
 grep -qxF '      "https://github.com/groveworklabs/bonsai/releases/download/engine-v$version/$asset" ||' \
   "$root/plugin/launcher" || fail "the launcher's address is not the literal one"
+# A misspelled hook would leave the guard off, and no other test would fail.
+hooks=$(tr -d ' \n' <"$root/plugin/hooks/hooks.json")
+# hook <event> <command> [<matcher>]: the event runs that command of the launcher, and stops it after five seconds.
+hook() {
+  # shellcheck disable=SC2016 # Claude Code fills in the folder.
+  runs='"hooks":[{"type":"command","command":"${CLAUDE_PLUGIN_ROOT}/launcher","args":["'$2'"],"timeout":5}]'
+  case $hooks in
+    *"\"$1\":[{${3:+\"matcher\":\"$3\",}$runs}]"*) ;;
+    *) fail "hooks.json does not run the launcher's $2 at $1" ;;
+  esac
+}
+hook SessionStart session-start
+hook SubagentStart subagent-start
+hook PreToolUse guard 'Bash|PowerShell'
 # Any other variable could change the address, or what runs.
 # shellcheck disable=SC2016 # `tr` takes the characters themselves.
 [ "$(grep -oE '\$\{?[A-Z_]+' "$root/plugin/launcher" | tr -d '${' | sort -u | tr '\n' ' ')" = \

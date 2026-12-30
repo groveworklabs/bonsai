@@ -43,7 +43,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - It reads the repository before the command runs, so it does not see a file that an earlier part of the same command writes.
 - It does not see which commits an earlier part of the same command makes, so an untracked file that stands in the way of one is not named.
 - It reads where a name points before the command runs. A branch that an earlier part of the same command moves without a fetch, as `git branch -f` does, is judged by where it pointed before, and so is `origin/main` after a `git push` to it.
-- It does not know every command that destroys work. `git checkout -f`, with a branch or without one, `git switch -f` and `git reset --merge` are among those it does not list yet. So is a switch to a branch that has something else where a submodule stands, when it is written any other way than `git checkout <branch>`, as with `git switch`.
+- It does not know every command that destroys work. `git restore <paths>`, which discards changes as `git checkout -- <paths>` does, `git checkout -f`, with a branch or without one, `git switch -f` and `git reset --merge` are among those it does not list yet. So is a switch to a branch that has something else where a submodule stands, when it is written any other way than `git checkout <branch>`, as with `git switch`.
 - Before `git checkout <branch>` it looks for a file in a submodule's place only on a commit it can already read. It does not see one:
   - when the name is only a branch of a remote;
   - when an earlier part of the same command moves what the name points to, a fetch included;

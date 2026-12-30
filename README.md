@@ -2,13 +2,13 @@
 
 One coherent set of skills, hooks and tools for a coding agent, across the whole development lifecycle.
 
-> **Status:** pre-release. `v0.1.0` is the phase in progress, and the repository holds only its foundation: a plugin that loads its standing rules and has a front door and the first of its conventions, and an engine whose guard knows a [first few destructive git commands](engine/guard-list.md). It does no development work yet.
+> **Status:** pre-release. `v0.1.0` is the phase in progress, and the repository holds only its foundation: a plugin that loads its standing rules and has a front door and the first of its conventions, and an engine whose guard knows a [first few destructive git commands](engine/guard-list.md). The engine is not published yet, and the plugin does no development work yet.
 
 Bonsai is a plugin for agentic development environments, Claude Code first. It is primarily inspired by [superpowers](https://github.com/obra/superpowers) for development process, [Impeccable](https://github.com/pbakaus/impeccable) for interface design, and [Ponytail](https://github.com/DietrichGebert/ponytail) for writing the least code that works. It is meant to be well-featured in its own right, not a copy of its influences.
 
 ## Install
 
-Bonsai needs [Claude Code](https://code.claude.com/docs/en/setup). In a shell:
+Bonsai needs [Claude Code](https://code.claude.com/docs/en/setup) 2.1.139 or later. In a shell:
 
 ```sh
 claude plugin marketplace add groveworklabs/bonsai
@@ -16,6 +16,8 @@ claude plugin install bonsai@bonsai
 ```
 
 Then start a new Claude Code session. `/bonsai` lists the skills, and `/bonsai <skill>` starts one.
+
+**There is no guard yet.** It runs in Bonsai's engine, which is a separate download and is not published yet. Until you have it, Bonsai does not ask before a git command destroys uncommitted work. Once it is published, uninstall the plugin and install it again, because an update does not bring it.
 
 ## Why Bonsai?
 

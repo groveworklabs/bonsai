@@ -127,13 +127,15 @@ case $1 in
   session-start)
     cat "$dir/standing-rules.md"
     if ! { find_engine && right_version; }; then
-      printf '\n%s\n' "Bonsai's engine is not installed or is out of date, so its guard is off: nothing asks before a git command destroys uncommitted work."
+      printf '\n%s\n' "Bonsai's engine is not installed or is out of date, so its guard is off: Bonsai does not ask before a git command destroys uncommitted work."
       # Installing helps only when the installed engine is the one that would run.
       case $source in
         variable) echo "BONSAI_ENGINE names the engine to run, so the user must correct it or unset it." ;;
         beside) printf '%s\n' "The engine to run is $(quoted "$dir/bonsai"), so the user must rebuild it or remove it." ;;
         cache)
-          if [ -n "$pinned" ] && [ -n "$cache" ]; then
+          if [ -z "$pinned" ]; then
+            echo "This version of the plugin has no engine to install on this machine."
+          elif [ -n "$cache" ]; then
             printf '%s\n' "If the user agrees, install it with: $(quoted "$0") install"
           fi
           ;;
