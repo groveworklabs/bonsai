@@ -8,7 +8,7 @@ use std::process::{ChildStdout, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Instant;
 
-use super::forms::{Destroys, hides_word, pathspecs};
+use super::forms::{Destroys, Loses, Overwrite, hides_word, pathspecs};
 use super::{Fetched, Listed};
 use crate::shell::UNKNOWN;
 
@@ -89,85 +89,31 @@ type Failure = &'static str;
 const FAILED: Failure = "git cannot read this repository";
 const SLOW: Failure = "git did not answer in time";
 
+/// Where the files come from that git puts in the folder.
+enum Source {
+    Index,
+    Head,
+    Commit(String),
+    /// A commit that only the shell knows, or that the guard cannot look up.
+    Hidden,
+    /// A name that an earlier fetch may move.
+    Fetched,
+    /// A name that git does not know here.
+    Missing,
+}
+
 impl Repository<'_> {
     /// What a listed form would destroy, and what it may if a commit that is not here yet has a file in its place.
     pub(super) fn at_risk(&self, listed: &Listed) -> Result<(Work, Work), Failure> {
-        let top = self.top()?;
-        let mut work = Work::default();
-        let mut in_its_way = Work::default();
-        let within = match &listed.destroys {
-            Destroys::Changes {
-                tree,
-                paths,
-                undecided,
-            } => {
-                let fetched = listed.before.fetched;
-                let (tree, paths) = if *undecided {
-                    self.decide(paths, fetched)?
-                } else {
-                    (tree.clone(), pathspecs(paths))
-                };
-                if *undecided && paths.is_empty() {
-                    let replaces = tree.map(|tree| self.replaces_submodule(&tree, &paths));
-                    if replaces.transpose()?.unwrap_or_default() {
-                        return Err(IN_SUBMODULE);
-                    }
+        self.top()?;
+        let (within, mut work, in_its_way) = match &listed.form.destroys {
+            Destroys::Changes(overwrite) => {
+                let overwrite = self.decide(overwrite, listed.before.fetched)?;
+                let (work, in_its_way) = self.overwritten(listed, &overwrite)?;
+                if overwrite.loses == Loses::Nothing {
                     return Ok((work, in_its_way));
                 }
-                self.names_no_filter()?;
-                let before = &listed.before;
-                let ignored = before.ignored;
-                let relative = |tree: &str| tree.contains(['@', '~', '^']) || tree.contains("HEAD");
-                let named = tree.as_deref().filter(|tree| *tree != "HEAD");
-                let relocated = before.moved && named.is_some_and(relative);
-                let unknown = tree.as_deref().is_some_and(|tree| tree.contains(UNKNOWN));
-                let fetches = match tree.as_deref() {
-                    Some(tree) if !unknown => self.may_move(tree, fetched)?,
-                    _ => false,
-                };
-                // What was staged may have put something else in a submodule's place.
-                let reaches = listed.recurses || unknown || fetches || relocated || before.staged;
-                if (reaches || self.recurses()?) && !self.submodules(&paths)?.is_empty() {
-                    return Err(IN_SUBMODULE);
-                }
-                match tree.as_deref() {
-                    None => work.changed = self.changed(&paths, true)?,
-                    Some(_) if fetches => {
-                        work.changed = self.uncommitted(&paths)?;
-                        in_its_way.untracked = self.untracked(&paths, ignored)?;
-                    }
-                    Some("HEAD") => work.changed = self.uncommitted(&paths)?,
-                    Some(_) if unknown => {
-                        work.changed = self.uncommitted(&paths)?;
-                        work.untracked = self.untracked(&paths, ignored)?;
-                    }
-                    Some(tree) => {
-                        if !self.is_tree(tree)? {
-                            return Err("the commit or branch it names is not in this repository");
-                        }
-                        if self.replaces_submodule(tree, &paths)? {
-                            return Err(IN_SUBMODULE);
-                        }
-                        work.changed = self.uncommitted(&paths)?;
-                        let added = [
-                            "diff",
-                            "--no-relative",
-                            "--ignore-submodules=dirty",
-                            "--name-only",
-                            "-z",
-                            "--no-renames",
-                            "--diff-filter=A",
-                            "HEAD",
-                        ];
-                        work.untracked = self.names(&added, Some(tree), &paths)?;
-                        work.untracked.retain(|name| in_the_way(&top.join(name)));
-                    }
-                }
-                if before.staged || relocated {
-                    in_its_way = Work::default();
-                    work.untracked.extend(self.untracked(&paths, ignored)?);
-                }
-                paths
+                (overwrite.paths, work, in_its_way)
             }
             Destroys::Untracked {
                 forced,
@@ -181,7 +127,7 @@ impl Repository<'_> {
                     "clean.requireForce",
                 ];
                 if !forced && self.git(&setting)? != "false\n" {
-                    return Ok((work, in_its_way));
+                    return Ok((Work::default(), Work::default()));
                 }
                 self.names_no_filter()?;
                 // With force given twice, it removes a submodule that an earlier part took out of the index.
@@ -197,19 +143,169 @@ impl Repository<'_> {
                 dry_run.extend(options.iter().map(String::as_str));
                 dry_run.push("--");
                 dry_run.extend(paths.iter().map(String::as_str));
-                work.untracked = self
-                    .git(&dry_run)?
+                let listing = self.git(&dry_run)?;
+                let names = listing
                     .lines()
-                    .filter_map(|line| line.strip_prefix("Would remove "))
-                    .map(str::to_owned)
-                    .collect();
-                paths.clone()
+                    .filter_map(|line| line.strip_prefix("Would remove "));
+                let work = Work {
+                    untracked: names.map(str::to_owned).collect(),
+                    ..Work::default()
+                };
+                (paths.clone(), work, Work::default())
             }
         };
         if listed.before.changed {
-            work.changed.extend(self.uncommitted(&within)?);
+            work.changed.extend(self.changed(&within, Loses::All)?);
         }
         Ok((work, in_its_way))
+    }
+
+    /// The same for files that git overwrites.
+    fn overwritten(&self, listed: &Listed, overwrite: &Overwrite) -> Result<(Work, Work), Failure> {
+        let mut work = Work::default();
+        let mut in_its_way = Work::default();
+        let Overwrite {
+            paths,
+            loses,
+            careful,
+            ..
+        } = overwrite;
+        // Git stops before it touches a change in a submodule too, unless something else stands in the submodule's place.
+        let keeps = *loses == Loses::Nothing;
+        if keeps {
+            if self.submodules(&[])?.is_empty() {
+                return Ok((work, in_its_way));
+            }
+        } else {
+            self.names_no_filter()?;
+        }
+        let before = &listed.before;
+        let source = self.source(overwrite, before.fetched)?;
+        let relative = |name: &str| {
+            name != "HEAD" && (name.contains(['@', '~', '^']) || name.contains("HEAD"))
+        };
+        let relocated = before.moved && overwrite.from.as_deref().is_some_and(relative);
+        // What was staged may have put something else in a submodule's place.
+        let reaches = matches!(source, Source::Hidden | Source::Fetched)
+            || relocated
+            || (!keeps && (listed.recurses || before.staged || self.recurses()?));
+        if reaches && !self.submodules(paths)?.is_empty() {
+            return Err(IN_SUBMODULE);
+        }
+        match &source {
+            Source::Missing if !keeps => {
+                return Err("the commit or branch it names is not in this repository");
+            }
+            Source::Commit(commit) if self.replaces_submodule(commit, paths)? => {
+                return Err(IN_SUBMODULE);
+            }
+            _ if keeps => return Ok((work, in_its_way)),
+            _ => {}
+        }
+        work.changed = self.changed(paths, *loses)?;
+        // Git stops at these when it is careful.
+        let untracked = || {
+            if *careful {
+                return Ok(BTreeSet::new());
+            }
+            self.untracked(paths, before.ignored)
+        };
+        match &source {
+            Source::Fetched => in_its_way.untracked = untracked()?,
+            Source::Hidden => work.untracked = untracked()?,
+            Source::Commit(commit) => work.untracked = self.in_the_way(commit, paths, *careful)?,
+            // The listed changes leave out a file that git was told to stop tracking, because the index keeps that.
+            Source::Head if *loses == Loses::Unstaged => {
+                work.untracked = self.in_the_way("HEAD", paths, *careful)?;
+            }
+            Source::Index | Source::Head | Source::Missing => {}
+        }
+        if before.staged {
+            in_its_way = Work::default();
+            work.untracked
+                .extend(self.untracked(paths, before.ignored)?);
+        } else if relocated {
+            in_its_way = Work::default();
+            work.untracked.extend(untracked()?);
+        }
+        Ok((work, in_its_way))
+    }
+
+    /// Where the files come from, by the names that git knows now.
+    fn source(&self, overwrite: &Overwrite, fetched: Fetched) -> Result<Source, Failure> {
+        let Some(name) = overwrite.from.as_deref() else {
+            return Ok(Source::Index);
+        };
+        if name.contains(UNKNOWN) || names_shared_commit(name) {
+            return Ok(Source::Hidden);
+        }
+        if self.may_move(name, fetched)? {
+            return Ok(Source::Fetched);
+        }
+        if name == "HEAD" {
+            return Ok(Source::Head);
+        }
+        if overwrite.switches {
+            return self.branch(name);
+        }
+        Ok(if self.is_tree(name)? {
+            Source::Commit(name.to_owned())
+        } else {
+            Source::Missing
+        })
+    }
+
+    /// What git switches to by a name: a branch before anything else, and a branch of a remote when there is nothing
+    /// else.
+    fn branch(&self, name: &str) -> Result<Source, Failure> {
+        for name in [format!("refs/heads/{name}"), name.to_owned()] {
+            if self.is_tree(&name)? {
+                return Ok(Source::Commit(name));
+            }
+        }
+        let of_remotes = format!("refs/remotes/*/{name}");
+        let listing = self.git(&["for-each-ref", "--format=%(refname)", &of_remotes])?;
+        let mut branches = listing.lines().map(str::to_owned);
+        match (branches.next(), branches.next()) {
+            (None, _) => Ok(Source::Missing),
+            (Some(branch), None) => Ok(Source::Commit(branch)),
+            _ => Err("more than one remote has a branch of that name"),
+        }
+    }
+
+    /// The untracked files that stand where a commit has one. When git is careful, only those it ignores.
+    fn in_the_way(
+        &self,
+        commit: &str,
+        paths: &[String],
+        careful: bool,
+    ) -> Result<BTreeSet<String>, Failure> {
+        // Those the commit has and the index has not.
+        let missing = [
+            "diff",
+            "--cached",
+            "--no-relative",
+            "--ignore-submodules=dirty",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--diff-filter=D",
+        ];
+        let top = self.top()?;
+        let mut names = self.names(&missing, Some(commit), paths)?;
+        names.retain(|name| in_the_way(&top.join(name)));
+        if careful && !names.is_empty() {
+            let others = [
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "--full-name",
+                "-z",
+            ];
+            let others = self.names(&others, None, &[":/".to_owned()])?;
+            names.retain(|name| !others.contains(name));
+        }
+        Ok(names)
     }
 
     /// Fails when the repository's own settings define a filter: a program that git runs when it compares the files.
@@ -309,61 +405,69 @@ impl Repository<'_> {
         Ok(entries.any(|entry| entry.split(' ').nth(1) == Some("blob")))
     }
 
-    /// Whether `git checkout` with one word and no `--` only switches to a branch, which destroys nothing unless the
-    /// branch has something else in a submodule's place. That is for the repository to say in which it runs, so with a
-    /// folder the command does not name, the word may be a file.
+    /// Whether a form only switches to a branch and destroys nothing. That is for the repository to say in which it
+    /// runs, so with a folder that the command does not name, the guard cannot tell.
     pub(super) fn switches(&self, listed: &Listed) -> bool {
-        let Destroys::Changes {
-            paths,
-            undecided: true,
-            ..
-        } = &listed.destroys
-        else {
+        let Destroys::Changes(overwrite) = &listed.form.destroys else {
             return false;
         };
-        let [word] = paths.as_slice() else {
-            return false;
-        };
-        if hides_word(word) || word.starts_with(':') {
+        if overwrite.loses != Loses::Nothing || listed.within.is_none() {
             return false;
         }
-        let Some(within) = &listed.within else {
-            return false;
-        };
-        let there = Repository { within, ..*self };
-        match there.is_tree(word) {
-            Ok(true) => there.replaces_submodule(word, &[]) == Ok(false),
-            // A name git knows neither as a commit nor as a file may be a branch of a remote.
-            Ok(false) => listed.unclear.is_none() && self.is_tracked(word) == Ok(false),
-            Err(_) => false,
-        }
+        // Behind another program, a name that git does not know here may be a file.
+        let known = |name: &str| listed.unclear.is_none() || self.is_tree(name) == Ok(true);
+        self.decide(overwrite, listed.before.fetched)
+            .is_ok_and(|decided| {
+                decided.loses == Loses::Nothing
+                    && (!overwrite.undecided || decided.from.as_deref().is_some_and(known))
+                    && self.overwritten(listed, &decided).is_ok()
+            })
     }
 
-    /// Tells the tree from the paths where no `--` does, as git does. With no paths, it switches to a branch.
-    fn decide(
-        &self,
-        words: &[String],
-        fetched: Fetched,
-    ) -> Result<(Option<String>, Vec<String>), Failure> {
+    /// Tells the commit from the paths where no `--` does, as git does. Alone, it is a branch to switch to.
+    fn decide(&self, overwrite: &Overwrite, fetched: Fetched) -> Result<Overwrite, Failure> {
+        let taken = |from: Option<&str>, paths: Vec<String>| Overwrite {
+            from: from.map(str::to_owned),
+            paths,
+            loses: if from.is_some() {
+                Loses::All
+            } else {
+                Loses::Unstaged
+            },
+            undecided: false,
+            ..*overwrite
+        };
+        let words = &overwrite.paths;
+        if !overwrite.undecided {
+            return Ok(Overwrite {
+                paths: pathspecs(words),
+                ..overwrite.clone()
+            });
+        }
         let (first, rest) = words.split_first().ok_or(FAILED)?;
         if hides_word(first) {
-            // It may be a path, or a tree and paths. When it is the only word it is often a branch, which keeps
-            // untracked files.
-            let tree = if rest.is_empty() { "HEAD" } else { "\0" };
-            return Ok((Some(tree.to_owned()), vec![":/".to_owned()]));
+            // It may be a path, or a commit and paths. When it is the only word it is often a branch, which keeps
+            // untracked files unless it is forced.
+            let often = rest.is_empty() && overwrite.loses == Loses::Nothing;
+            let from = if often { "HEAD" } else { "\0" };
+            return Ok(taken(Some(from), vec![":/".to_owned()]));
         }
-        // The commit two branches share, which `rev-parse` cannot verify.
-        if first.contains("...") {
-            return Ok((Some("\0".to_owned()), pathspecs(rest)));
-        }
-        if !first.starts_with(':') && self.is_tree(first)? {
-            return Ok((Some(first.clone()), pathspecs(rest)));
+        let is_commit =
+            names_shared_commit(first) || (!first.starts_with(':') && self.is_tree(first)?);
+        if rest.is_empty() && (is_commit || !self.is_tracked(first)?) {
+            return Ok(Overwrite {
+                from: Some(first.clone()),
+                paths: Vec::new(),
+                switches: true,
+                undecided: false,
+                ..*overwrite
+            });
         }
         // A name that is neither may come with the fetch.
-        if fetched > Fetched::Nothing && !rest.is_empty() && !self.is_tracked(first)? {
-            return Ok((Some(first.clone()), pathspecs(rest)));
+        if is_commit || (fetched > Fetched::Nothing && !self.is_tracked(first)?) {
+            return Ok(taken(Some(first), pathspecs(rest)));
         }
-        Ok((None, pathspecs(words)))
+        Ok(taken(None, pathspecs(words)))
     }
 
     fn is_tracked(&self, path: &str) -> Result<bool, Failure> {
@@ -398,19 +502,19 @@ impl Repository<'_> {
         }
     }
 
-    /// The files whose text in the work tree or in the index is in no commit.
-    fn uncommitted(&self, paths: &[String]) -> Result<BTreeSet<String>, Failure> {
-        self.changed(paths, false)
-    }
-
-    /// The tracked files that differ from the index in the work tree, and those the index has changed unless they are
-    /// left out.
-    fn changed(&self, paths: &[String], unstaged_only: bool) -> Result<BTreeSet<String>, Failure> {
+    /// The tracked files with a change that a form loses.
+    fn changed(&self, paths: &[String], loses: Loses) -> Result<BTreeSet<String>, Failure> {
         let entries = self.names(&STATUS, None, paths)?;
         // Each starts with a letter for the index, a letter for the work tree and a space.
-        let entries = entries
-            .iter()
-            .filter(|entry| !unstaged_only || entry.as_bytes().get(1) != Some(&b' '));
+        let entries = entries.iter().filter(|entry| {
+            let letter = |at| entry.as_bytes().get(at).copied().unwrap_or_default();
+            match loses {
+                Loses::Nothing => false,
+                Loses::Unstaged => letter(1) != b' ',
+                Loses::Staged => letter(0) != b' ' && !b"MT".contains(&letter(1)),
+                Loses::All => true,
+            }
+        });
         Ok(entries
             .filter_map(|entry| entry.get(3..))
             .map(str::to_owned)
@@ -509,6 +613,11 @@ impl Repository<'_> {
             Some(_) => Err(FAILED),
         }
     }
+}
+
+/// Whether a name such as `main...topic` stands for the commit that two branches share, which `rev-parse` cannot verify.
+fn names_shared_commit(name: &str) -> bool {
+    name.contains("...")
 }
 
 /// Gives a failure that says only that git failed the words that fit where it did.

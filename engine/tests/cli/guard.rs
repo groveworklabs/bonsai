@@ -96,12 +96,37 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
             git(folder, "add a.txt");
             write("a.txt", "committed\n");
         }
+        "deleted" => fs::remove_file(folder.join("a.txt")).unwrap(),
+        "staged and changed again" => {
+            write("a.txt", "staged\n");
+            git(folder, "add a.txt");
+            write("a.txt", "work\n");
+        }
+        "conflict" => {
+            git(folder, "checkout -q -b theirs");
+            write("a.txt", "theirs\n");
+            git(folder, "commit -q -a -m theirs");
+            git(folder, "checkout -q main");
+            write("a.txt", "ours\n");
+            git(folder, "commit -q -a -m ours");
+            // It succeeds, where `git merge` stops at the conflict.
+            git(folder, "read-tree -m -u --aggressive main~1 main theirs");
+            write("a.txt", "work\n");
+        }
+        "no longer tracked" => {
+            git(folder, "rm -q --cached a.txt");
+            write("a.txt", "work\n");
+        }
         "new file staged only" => {
             write("draft.txt", "work\n");
             git(folder, "add draft.txt");
             fs::remove_file(folder.join("draft.txt")).unwrap();
         }
         "untracked" => write("new.txt", "work\n"),
+        "untracked in a clone" => {
+            write("new.txt", "work\n");
+            leave_to_remote(folder, "other");
+        }
         "unrelated untracked" => write("notes.txt", "work\n"),
         "clone" | "clone with notes" => {
             git(folder, "remote add origin .");
@@ -118,11 +143,23 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
         | "deep submodule"
         | "magic submodule"
         | "empty submodule" => submodule(folder, state),
+        "submodule in a clone" => {
+            submodule(folder, state);
+            leave_to_remote(folder, "file");
+        }
         "untracked folder" => {
             fs::create_dir(folder.join("fresh")).unwrap();
             write("fresh/d.txt", "work\n");
         }
         "ignored" => write("x.log", "work\n"),
+        "ignored in the way" => {
+            git(folder, "checkout -q -b logs");
+            write("x.log", "of the branch\n");
+            git(folder, "add -f x.log");
+            git(folder, "commit -q -m logs");
+            git(folder, "checkout -q main");
+            write("x.log", "work\n");
+        }
         "stash" => {
             write("a.txt", "work\n");
             git(folder, "stash -q");
@@ -195,6 +232,16 @@ fn branch(folder: &Path, name: &str, tree: &[u8]) {
     let commit = format!("commit-tree -p HEAD -m {name} {}", tree.trim());
     let commit = git(folder, &commit);
     git(folder, &format!("branch {name} {}", commit.trim()));
+}
+
+/// Leaves a branch only as one of a remote.
+fn leave_to_remote(folder: &Path, name: &str) {
+    git(folder, "remote add origin .");
+    git(
+        folder,
+        &format!("update-ref refs/remotes/origin/{name} {name}"),
+    );
+    git(folder, &format!("branch -q -D {name}"));
 }
 
 /// Gives a repository a submodule `lib` with a change in it, and branches that put something else in its place.
@@ -399,7 +446,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 696);
+    assert_eq!(rows.len(), 1114);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -443,6 +490,24 @@ fn the_question_names_what_would_be_destroyed() {
         "`git reset --hard` would destroy uncommitted changes to \"a.txt\", \"b.txt\", \
          and files git does not track: \"1\", \"2\", \"3\", \"4\", \"5\\n\\\"6\" and 1 more."
     );
+    for (command, form) in [
+        ("git restore .", "git restore"),
+        ("git checkout -f", "git checkout -f"),
+        ("git checkout -f main", "git checkout -f"),
+        ("git switch -f main", "git switch -f"),
+        (
+            "git switch --discard-changes main",
+            "git switch --discard-changes",
+        ),
+    ] {
+        assert_eq!(
+            question(command),
+            format!("`{form}` would destroy uncommitted changes to \"a.txt\", \"b.txt\".")
+        );
+    }
+    let merge = question("git add a.txt b.txt && git reset --merge");
+    let changes = "`git reset --merge` would destroy uncommitted changes to \"a.txt\", \"b.txt\"";
+    assert!(merge.starts_with(changes), "{merge}");
     let both = question("git reset --hard && git clean -f");
     assert!(
         both.contains(
@@ -459,6 +524,9 @@ fn the_question_names_what_would_be_destroyed() {
         "git reset $(git merge-base main HEAD)",
         r#"git checkout -- "$FILE""#,
         r#"git clean "$FOLDER""#,
+        r#"git restore "$FILE""#,
+        "git restore $OPTIONS a.txt",
+        "git switch $OPTIONS main",
     ] {
         let unsure = question(unsure);
         let start = "Bonsai's guard cannot tell whether this would destroy ";
@@ -504,6 +572,10 @@ fn a_name_in_the_question_cannot_pass_for_its_text() {
         let escaped = format!("\"x\\u{{{:x}}}y\".", u32::from(odd));
         assert!(question.ends_with(&escaped), "{question}");
     }
+    fs::write(folder.0.join("x".repeat(150)), "work\n").unwrap();
+    let (_, question) = ask(&folder.0, "git clean -f").unwrap();
+    let cut = format!(" \"{}…\".", "x".repeat(100));
+    assert!(question.ends_with(&cut), "{question}");
 }
 
 #[test]
@@ -514,6 +586,93 @@ fn the_question_says_why_the_guard_cannot_tell() {
     repository(&folder.0, "clean");
     assert!(reason("git reset --hard gone").contains("names is not in this repository"));
     assert!(reason("git checkout gone -- a.txt").contains("names is not in this repository"));
+    assert!(reason("git switch -f gone").contains("names is not in this repository"));
+    for remote in ["one", "two"] {
+        let branch = format!("update-ref refs/remotes/{remote}/topic HEAD");
+        git(&folder.0, &branch);
+    }
+    assert!(reason("git switch -f topic").contains("more than one remote"));
+    let long = Folder::new("long");
+    repository(&long.0, "long listing");
+    let (_, reason) = ask(&long.0, "git checkout many -- .").unwrap();
+    assert!(
+        reason.contains("lists more here than the guard reads"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn a_cd_is_followed_to_where_the_shell_goes() {
+    let folder = Folder::new("followed");
+    let [real, seen] = ["real/deep", "real/next"].map(|name| folder.0.join(name));
+    let unseen = folder.0.join("next");
+    for (place, state) in [(&seen, "clean"), (&unseen, "unstaged")] {
+        fs::create_dir_all(place).unwrap();
+        repository(place, state);
+    }
+    fs::create_dir(&real).unwrap();
+    let link = folder.0.join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+
+    let to = |place: &Path| format!("cd '{}' && git reset --hard", place.display());
+    assert_eq!(ask(&folder.0, &to(&seen)), None);
+    let (_, reason) = ask(&folder.0, &to(&unseen)).unwrap();
+    assert!(reason.contains("\"a.txt\""), "{reason}");
+
+    // The shell goes to `next`, and the system to `real/next`.
+    let (_, reason) = ask(&folder.0, "cd ./link/../next && git reset --hard").unwrap();
+    assert!(reason.contains("changes the folder"), "{reason}");
+
+    // The shell takes `..` from the name it knows its folder by, which Claude Code does not give.
+    let input = input("cd ../next && git reset --hard", &real, false).to_string();
+    let known_as = |name: &Path| {
+        answer(&guard_on(&input, |engine| {
+            engine.env("PWD", name);
+        }))
+    };
+    assert_eq!(known_as(&real), None);
+    let (_, reason) = known_as(&link).unwrap();
+    assert!(reason.contains("changes the folder"), "{reason}");
+}
+
+/// Runs something until it is once within its time. A busy machine slows many of the tries down and hardly all of them,
+/// and what is slow by itself is slow every time.
+fn within<Result>(budget: Duration, mut run: impl FnMut() -> Result) -> Result {
+    let mut times = Vec::new();
+    while times.len() < 10 {
+        let start = Instant::now();
+        let result = run();
+        times.push(start.elapsed());
+        if times.last() < Some(&budget) {
+            return result;
+        }
+    }
+    panic!("not once within {budget:?}: {times:?}");
+}
+
+#[test]
+fn the_guard_answers_within_its_budget() {
+    let folder = Folder::new("budget");
+    repository(&folder.0, "untracked");
+    let harmless = Duration::from_millis(100);
+    let listed = Duration::from_millis(500);
+    for (budget, command, expected) in [
+        (harmless, "npm test", None),
+        (harmless, "git status && git push", None),
+        (listed, "git switch other", None),
+        (listed, "git restore .", None),
+        (listed, "cd ./sub && git checkout -f main", None),
+        (listed, "git switch -f other", Some("ask")),
+        (
+            listed,
+            "git add . && git reset --hard other && git clean -fdx",
+            Some("ask"),
+        ),
+    ] {
+        let answer = within(budget, || ask(&folder.0, command));
+        let decision = answer.as_ref().map(|(decision, _)| decision.as_str());
+        assert_eq!(decision, expected, "{command}");
+    }
 }
 
 #[test]
@@ -592,13 +751,13 @@ fn a_missing_or_slow_git_is_asked_about_in_time() {
     let programs = Folder::new("programs");
     let listed = input("git reset --hard", &folder.0, false).to_string();
     let harmless = input("git status", &folder.0, false).to_string();
+    // The launcher stops the engine after two seconds.
     let with_programs = |input: &str| {
-        let start = Instant::now();
-        let output = guard_on(input, |engine| {
-            engine.env("PATH", &programs.0);
-        });
-        assert!(start.elapsed() < Duration::from_millis(1950), "{input}");
-        answer(&output)
+        within(Duration::from_millis(1950), || {
+            answer(&guard_on(input, |engine| {
+                engine.env("PATH", &programs.0);
+            }))
+        })
     };
     let (decision, reason) = with_programs(&listed).unwrap();
     assert_eq!(decision, "ask");
@@ -894,6 +1053,59 @@ fn the_guard_runs_no_program_of_the_repository_and_writes_no_index_content() {
         "-c core.fsmonitor=false -c diff.external= diff --name-only",
     );
     assert!(mark.exists(), "the hook did not run");
+}
+
+#[test]
+fn the_guard_fetches_nothing() {
+    let folder = Folder::new("partial");
+    repository(&folder.0, "clean");
+    let programs =
+        Folder(std::env::temp_dir().join(format!("bonsai-{}-fetched", std::process::id())));
+    fs::create_dir(&programs.0).unwrap();
+    let mark = programs.0.join("mark");
+    program(&programs.0, &format!("echo x >'{}'\n", mark.display()));
+    // A clone that leaves objects at its remote, which git asks for them with this program.
+    let own = programs.0.join("git");
+    git(&folder.0, "config core.repositoryFormatVersion 1");
+    git(&folder.0, "config extensions.partialClone origin");
+    git(&folder.0, "config remote.origin.promisor true");
+    git(&folder.0, "config remote.origin.url ./.git");
+    let pack = format!("config remote.origin.uploadpack {}", own.display());
+    git(&folder.0, &pack);
+    let tree = git(&folder.0, "rev-parse other^{tree}");
+    let (start, end) = tree.trim().split_at(2);
+    fs::remove_file(folder.0.join(".git/objects").join(start).join(end)).unwrap();
+
+    for command in [
+        "git reset --hard other",
+        "git checkout other -- .",
+        "git restore -s other .",
+        "git switch -f other",
+    ] {
+        assert!(ask(&folder.0, command).is_some(), "{command}");
+        assert!(!mark.exists(), "{command} fetched");
+    }
+    let mut diff = Command::new("git");
+    diff.args(["diff", "--cached", "--name-only", "other"])
+        .current_dir(&folder.0);
+    super::run(isolated(&mut diff), piped);
+    assert!(mark.exists(), "git has not asked the remote");
+}
+
+#[test]
+fn git_answers_the_guard_in_one_language() {
+    let folder = Folder::new("language");
+    let programs = Folder::new("speaking");
+    // Stands for a git that is translated, which the one here may not be.
+    let speaks = "case \"$*\" in *--dry-run*) ;; *) exit 0;; esac\n\
+                  [ \"$LC_ALL\" = C ] && echo 'Would remove x' || echo 'Würde x löschen'\n";
+    program(&programs.0, speaks);
+    let input = input("git clean -f", &folder.0, false).to_string();
+    let output = guard_on(&input, |engine| {
+        engine.env("PATH", &programs.0).env("LC_ALL", "de_DE.UTF-8");
+    });
+    let (_, reason) = answer(&output).unwrap();
+    assert!(reason.contains("does not track: \"x\""), "{reason}");
 }
 
 #[test]

@@ -5,15 +5,13 @@ mod forms;
 mod repository;
 
 use std::io::Read;
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use crate::shell::{self, MOST_STEPS, PREFIXES, PRINTERS, UNKNOWN};
-use forms::{
-    CHECKOUT, CLEAN, Call, Destroys, RESET, checkout, clean, dashed, hides, hides_exclusion,
-    hides_word, is, reset,
-};
+use forms::{CLEAN, Call, Destroys, Form, Loses, Overwrite, dashed, hides_exclusion};
 use repository::{Repository, Work};
 
 /// More than any system takes as one command, so what is over it is asked about unread.
@@ -104,7 +102,7 @@ fn answer(command: &str, folder: Option<&str>, subagent: bool) -> Option<(&'stat
     let found = if command.len() > LONGEST_COMMAND {
         Err("is too long")
     } else {
-        find(command).ok_or("nests too deep, or takes too long to follow")
+        find(command, folder).ok_or("nests too deep, or takes too long to follow")
     };
     let mut found = match found {
         Ok(found) => found,
@@ -113,14 +111,9 @@ fn answer(command: &str, folder: Option<&str>, subagent: bool) -> Option<(&'stat
             return Some((if subagent { "deny" } else { "ask" }, reason));
         }
     };
-    let repository = Repository {
-        folder,
-        within: &[],
-        deadline,
-    };
-    found.retain(|listed| !repository.switches(listed));
+    found.retain(|listed| !listed.repository(folder, deadline).switches(listed));
     if subagent {
-        let form = found.first()?.form;
+        let form = found.first()?.form.name;
         return Some((
             "deny",
             format!(
@@ -132,10 +125,10 @@ fn answer(command: &str, folder: Option<&str>, subagent: bool) -> Option<(&'stat
     }
     let mut reasons: Vec<String> = Vec::new();
     for listed in &found {
-        let form = listed.form;
+        let form = listed.form.name;
         let work = listed
             .unclear
-            .map_or_else(|| repository.at_risk(listed), Err);
+            .map_or_else(|| listed.repository(folder, deadline).at_risk(listed), Err);
         let unsure = |work: &Work, why| {
             let work = work.describe();
             format!("Bonsai's guard cannot tell whether this would destroy {work}: {why}.")
@@ -151,7 +144,7 @@ fn answer(command: &str, folder: Option<&str>, subagent: bool) -> Option<(&'stat
             )),
             Ok((work, in_the_way)) => {
                 if !work.is_empty() {
-                    say(if listed.maybe {
+                    say(if listed.form.maybe {
                         unsure(&work, IN_VARIABLE)
                     } else {
                         format!("`{form}` would destroy {}.", work.describe())
@@ -171,17 +164,25 @@ fn answer(command: &str, folder: Option<&str>, subagent: bool) -> Option<(&'stat
 
 /// A listed form that a command holds.
 struct Listed {
-    form: &'static str,
-    destroys: Destroys,
+    form: Form,
     /// Why reading the repository would not tell what is lost.
     unclear: Option<&'static str>,
-    /// Only text the guard cannot see says whether it is the form, or which files it takes.
-    maybe: bool,
     /// It tells git to go into submodules, or holds a word before any `--` that only the shell knows and that may.
     recurses: bool,
     before: Before,
     /// The folders git is told to go to, one after the other, when the command says which repository it runs in.
     within: Option<Vec<String>>,
+}
+
+impl Listed {
+    /// The repository it runs in, which it says where nothing makes it `unclear`.
+    fn repository<'a>(&'a self, folder: Option<&'a str>, deadline: Instant) -> Repository<'a> {
+        Repository {
+            folder,
+            within: self.within.as_deref().unwrap_or_default(),
+            deadline,
+        }
+    }
 }
 
 /// What the git commands before a form may have done.
@@ -212,8 +213,10 @@ enum Fetched {
 }
 
 /// Every listed form in a command, or nothing when the command is too hard to follow.
-fn find(command: &str) -> Option<Vec<Listed>> {
+fn find(command: &str, folder: Option<&str>) -> Option<Vec<Listed>> {
     let reading = shell::read(command)?;
+    let start = reading.start.as_deref();
+    let strayed = start.is_some_and(|start| !same_folder(folder.unwrap_or_default(), start));
     let mut found = Vec::new();
     let mut before = Before::default();
     let mut configured = false;
@@ -301,25 +304,14 @@ fn find(command: &str) -> Option<Vec<Listed>> {
             }
             let hidden = unknown.find_map(|at| {
                 let call = Call::new(&words[at..])?;
-                let form = match call.subcommand {
-                    "reset" => reset(&call.arguments),
-                    "clean" => clean(&call.arguments, false).filter(|(_, destroys)| {
-                        matches!(destroys, Destroys::Untracked { forced: true, .. })
-                    }),
-                    "checkout" => checkout(&call.arguments).filter(|(_, destroys)| {
-                        !matches!(destroys, Destroys::Changes { undecided: true, paths, .. }
-                            if !paths.iter().any(|path| path.starts_with('.')))
-                    }),
-                    _ => None,
-                };
-                form.map(|form| (at, call, Some(form)))
+                call.hidden_form().map(|form| (at, call, Some(form)))
             });
             let Some(hidden) = hidden else {
                 continue;
             };
             hidden
         };
-        let Some((form, destroys)) = form else {
+        let Some(form) = form else {
             continue;
         };
         let from_variable = words[at].unknown()
@@ -329,26 +321,25 @@ fn find(command: &str) -> Option<Vec<Listed>> {
                         || word.program() == "git"
                         || word.text == call.subcommand)
             });
-        let within = call.within.clone().filter(|_| !command.elsewhere);
-        // It may turn out to switch to a branch.
-        let switches = matches!(
-            destroys,
-            Destroys::Changes {
-                undecided: true,
-                ..
-            }
-        );
+        let elsewhere = command.elsewhere || strayed;
+        let within = call.within.clone().filter(|_| !elsewhere);
+        let within =
+            within.map(|within| start.map(str::to_owned).into_iter().chain(within).collect());
+        // It may turn out to switch to a branch, and `git reset --merge` is careful and may move `HEAD` too.
+        let moves = matches!(&form.destroys, Destroys::Changes(to) if to.switches || to.undecided || to.careful);
+        let restages = call.subcommand == "restore"
+            && matches!(&form.destroys, Destroys::Changes(to) if to.loses == Loses::All);
         let unclear = if command.nested {
             Some("it is in a substitution, or in text that another shell runs")
-        } else if from_variable || (form == CLEAN && hides_exclusion(&words[at..])) {
+        } else if from_variable || (form.name == CLEAN && hides_exclusion(&words[at..])) {
             Some(IN_VARIABLE)
         } else if at > 0 {
             Some("another program runs it")
-        } else if command.elsewhere || call.elsewhere || (switches && within.is_none()) {
+        } else if elsewhere || call.elsewhere {
             Some("the command changes the folder or names another repository first")
         } else if command.settings || call.settings || configured {
             Some("it carries a setting or an option that may change what git does")
-        } else if form == CHECKOUT && call.takes_skipped() {
+        } else if call.takes_skipped() {
             Some(
                 "it takes files that git was told to skip, and git does not list a change to those",
             )
@@ -357,22 +348,15 @@ fn find(command: &str) -> Option<Vec<Listed>> {
         } else {
             None
         };
-        let maybe = match &destroys {
-            _ if form == RESET => !call.arguments.iter().any(|word| is(word, "--hard")),
-            Destroys::Changes { paths, .. } => paths.iter().any(|path| hides_word(path)),
-            Destroys::Untracked { .. } => call.arguments.iter().any(|word| hides(word)),
-        };
         found.push(Listed {
             form,
-            destroys,
             unclear,
-            maybe,
             recurses: call.recurses(),
             before,
             within,
         });
-        before.changed |= switches;
-        before.moved |= switches;
+        before.changed |= moves || restages;
+        before.moved |= moves;
     }
     Some(found)
 }
@@ -380,16 +364,49 @@ fn find(command: &str) -> Option<Vec<Listed>> {
 /// Stands for a form that the guard cannot name.
 fn unnamed(why: &'static str) -> Listed {
     Listed {
-        form: "git",
-        destroys: Destroys::Changes {
-            tree: None,
-            paths: Vec::new(),
-            undecided: false,
+        form: Form {
+            name: "git",
+            destroys: Destroys::Changes(Overwrite {
+                from: None,
+                paths: Vec::new(),
+                loses: Loses::All,
+                careful: false,
+                switches: false,
+                undecided: false,
+            }),
+            maybe: false,
         },
         unclear: Some(why),
-        maybe: false,
         recurses: false,
         before: Before::default(),
         within: None,
     }
+}
+
+/// Whether a shell's `cd` ends up where the system does. The system follows a link before it takes the `..` behind it,
+/// and a shell takes both out of the text. It may know its own folder by another name than Claude Code gives.
+fn same_folder(folder: &str, path: &str) -> bool {
+    if !Path::new(path)
+        .components()
+        .any(|part| part == Component::ParentDir)
+    {
+        return true;
+    }
+    let by_system = |path: &Path| path.canonicalize().ok();
+    let by_shell = |from: &Path| {
+        let mut to = PathBuf::new();
+        for part in from.join(path).components() {
+            if part == Component::ParentDir {
+                to.pop();
+            } else {
+                to.push(part);
+            }
+        }
+        by_system(&to)
+    };
+    let folder = Path::new(folder);
+    let known = std::env::var_os("PWD").map(PathBuf::from);
+    let known = known.filter(|known| by_system(known) == by_system(folder));
+    let to = by_system(&folder.join(path));
+    to.is_some() && by_shell(folder) == to && known.is_none_or(|known| by_shell(&known) == to)
 }
