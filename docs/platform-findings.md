@@ -4,7 +4,6 @@
 
 - **Held:** it worked wherever it was run.
 - **Held with a condition:** it works only when something is set up, and the entry says what.
-- **Waiting:** it has not been run.
 
 A verdict does not cover what stands under "Not tried".
 
@@ -14,7 +13,7 @@ A verdict does not cover what stands under "Not tried".
 | 2 | A hook runs the launcher by its plugin path, and it is still executable after an install | Held | The hooks need Claude Code 2.1.139 or later | Linux | [#74] |
 | 3 | The guard's `ask` and `deny` are honoured in each permission mode and in a subagent | Held, except where not tried | With nobody to answer, `ask` is a refusal | `deny` for a subagent in `auto` mode; `ask` on screen in `bypassPermissions` | [#77] |
 | 4 | A session-start hook with no matcher runs again after compaction | Held | By the documentation, the built-in `web-fetch` subagent never gets the standing rules | Automatic compaction | [#74] |
-| 5 | A downloaded, unsigned binary runs on macOS without a prompt | **Waiting** | It needs the first published engine | All of it | [#76] |
+| 5 | A downloaded, unsigned binary runs on macOS without a prompt | Held | The launcher downloads with `curl`, which sets no quarantine attribute | A download by a browser; another Mac | [#93] |
 | 6 | `claude plugin eval` runs cases with the engine present | Held with a condition | The engine sits beside the launcher; `BONSAI_ENGINE` does not reach the hooks | Linux; an engine that `install` put in the cache | [#80] |
 | 7 | A page loads a script from the helper server and posts back | Held with a condition | The page's policy lists the helper in `script-src` and in `connect-src`, and the page is not opened from disk | Safari and Firefox; a framework's dev server | [#81] |
 | 8 | The helper server listens and a command reaches it, with shell sandboxing on | Held with a condition on macOS, **not run on Linux** | macOS needs `sandbox.network.allowLocalBinding` | `sandbox.excludedCommands`, the documented way on Linux | [#81] |
@@ -62,10 +61,13 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS; the machine runs 27
 
 ## 5. The downloaded binary on macOS
 
-**Waiting for the first published engine.** What is known so far is in [#76]. `CONTRIBUTING.md` section 6 says when it is run, and the pull request that adds the engine's checksums records it here.
+**Held.** The published engine 0.1.0, Claude Code 2.1.358. Evidence: [#93], and [#76] for what was known before.
 
-- **What is known without it:** the linker gives the Apple-silicon binary an ad-hoc signature. The system's own check, `spctl`, rejects it, as it would any binary that is not notarised. The prompt depends on the quarantine attribute, which `curl` did not set: a local build, fetched with `curl` from a server on the same machine, ran from a shell with no prompt.
-- **Not tried:** the published binary, the download from GitHub, and the launcher's `install` with either.
+- **How it was run:** the plugin was installed with a pin that holds the published checksums. The launcher's `install` downloaded the engine from GitHub into an empty cache, and the binary ran at once. In headless sessions with Haiku its guard then asked before `git reset --hard` with an uncommitted change, and refused a subagent, and the change was kept. Asked to install Bonsai's engine, the model ran the command that the session-start text names.
+- **What to know:**
+  - The prompt depends on the quarantine attribute, which `curl` does not set. The binary has only the ad-hoc signature that the linker gives it, and the system's own check, `spctl`, rejects it, as it would any binary that is not notarised.
+  - Nobody watched the screen. That there was no prompt follows from the binary finishing within a fraction of a second, which it could not have done behind one.
+- **Not tried:** a download by a browser, which does set the attribute; another Mac or version of macOS.
 
 ## 6. Evals with the engine
 
@@ -148,3 +150,4 @@ Every run was made on 2026-12-28 or 2026-12-29 and on macOS; the machine runs 27
 [#81]: https://github.com/groveworklabs/bonsai/pull/81
 [#82]: https://github.com/groveworklabs/bonsai/pull/82
 [#88]: https://github.com/groveworklabs/bonsai/pull/88
+[#93]: https://github.com/groveworklabs/bonsai/pull/93

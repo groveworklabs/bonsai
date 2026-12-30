@@ -194,24 +194,16 @@ A change that breaks any of these waits for the next major version and is marked
 
 The owner pushes the tag and publishes. A published binary is never replaced: a mistake is fixed by releasing the next version.
 
-**The order.** The engine is published first. The commit that moves the pin lands on the epic's branch next, and the epic's merge brings it to `main` last. The first engine is the one exception: it is tagged on `main`, after its epic has merged, so its checksums need a second merge.
+**The order.** The engine is published first. The commit that moves the pin lands on the epic's branch next, and the epic's merge brings it to `main` last. The first engine, `0.1.0`, was the one exception: it was tagged on `main` after its epic had merged, so its checksums came with a second epic pull request. Whoever installed the plugin between the two has to install it again, as the README says.
 
 **Two settings hold a published engine in place:** the ruleset `Protect engine tags`, and immutable releases.
 
-**The first engine, `0.1.0`.** The pin already names `0.1.0`, with no checksum, so no engine can be installed from `main` until the last step. Until then an install from `main` gives the skills and the standing rules, and no guard.
-
-1. Add the checks and the code scanning rule that section 1 lists to `Protect main`, then open the epic pull request. It is an exception to section 4: it opens with #7 and #12 unfinished, because both need a published engine, and so it uses `Refs #3`. The owner merges it only when its three `Build` jobs are green as well: they are not required checks, and a tag cannot be moved to a commit that builds. Then tag its merge commit and push the tag: `git tag engine-v0.1.0 <commit>`, then `git push origin engine-v0.1.0`.
-2. The `Release engine` workflow checks the tag against the workspace's version, builds and runs the three binaries, and puts them in a draft release. The run's summary and the draft's notes hold the commit they were built from and their checksum lines.
-3. Check the draft as described below, and publish it.
-4. Cut `epic/v0.1.0` from `main` again; GitHub deleted it at the merge. A task pull request into it adds the three checksum lines, copied from the run's summary, to `plugin/engine-pin`, runs the downloaded engine on macOS, records platform behaviour 5 in the findings document, and changes the README: its status line no longer says that the engine is not published, and the step that installs the engine replaces the warning that there is no guard. What an earlier install has to do stays there. #7 and #12 can then be closed.
-5. A second epic pull request, with `Closes #3`, brings this to `main`. Whoever installed from `main` before it has to update the marketplace, uninstall the plugin and install it again: its version has not changed, so an update of the plugin brings nothing. The `v0.2.0` epic starts after it.
-
-**A later version.** The checksums exist only after a build, and the pin, the checksums and the plugin's version reach an epic's branch in one commit. So the build is made from the release's own task branch, and the squash merge makes its commits one.
+**The steps.** The checksums exist only after a build, and the pin, the checksums and the plugin's version reach an epic's branch in one commit. So the build is made from the release's own task branch, and the squash merge makes its commits one.
 
 1. After the epic's last task that touches the engine has merged, cut `release/<issue-number>-engine-v<version>` from the epic's branch. Until it has merged, merge nothing else into the epic's branch that touches `engine/`, `Cargo.*` or `rust-toolchain.toml`: such a change would reach `main` without being in the binary.
 2. On that branch, raise the version in `Cargo.toml`, `Cargo.lock`, `plugin/.claude-plugin/plugin.json` and the first line of `plugin/engine-pin`, and open the pull request.
 3. Once its review is triaged, the fixes are in and CI is green, the owner tags the branch's last commit `engine-v<version>` and pushes the tag. **This is the commit that is tagged and built.**
-4. The workflow builds the draft; the owner checks it as described below, and publishes it.
+4. The `Release engine` workflow checks the tag against the workspace's version, builds and runs the three binaries, and puts them in a draft release. The owner checks the draft as described below, and publishes it.
 5. One more commit on the same branch adds the three checksum lines, copied from the run's summary, and changes nothing else. The `Plugin` check then downloads each binary and verifies it.
 6. Before merging, compare the tag with what the merge will give:
 
