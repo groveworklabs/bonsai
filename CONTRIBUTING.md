@@ -26,7 +26,7 @@ Where GitHub offers rulesets to this repository, three active GitHub Repository 
 - **Required status checks and code scanning results:** The same as `main`. A pull request need not be brought up to date with the epic's branch before it merges, so a merge does not re-run CI on every other open pull request; the next task pull request and the epic pull request test the combined state.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
 
-**`Engine (macOS)` is skipped for documents.** GitHub has too few Apple silicon machines, so a job can wait a long time for one, and the job is skipped when every file that a pull request into an epic's branch changes is on the list in `scripts/documents-only.sh`. GitHub counts a skipped job as passed, so anything else makes it run: one other file, a comparison that fails, a pull request into `main` and a push to `main`. A document that a test or the launcher reads, such as `engine/guard-list.md`, stays off the list. The checks on Linux always run, because they start at once and take less than two minutes.
+**`Engine (macOS)` is skipped for documents.** GitHub has too few Apple silicon machines, so a job can wait a long time for one, and the job is skipped when every file that a pull request into an epic's branch changes is on the list in `scripts/documents-only.sh`. GitHub counts a skipped job as passed, so anything else makes it run: one other file, a comparison that fails, a pull request into `main` and a push to `main`. A document that the engine's tests or the launcher read, such as `engine/guard-list.md`, stays off the list. The skills are on it, because `tests/skills.sh` reads them in the same way on Linux. After the base of a pull request is changed, close it and open it again: GitHub does not run CI again for that by itself. The checks on Linux always run, because they start at once and take about two minutes.
 
 To keep GitHub Actions time down, nothing runs on a push to an epic's branch, and the epic pull request is opened only when the epic's sub-issues are done.
 
@@ -96,7 +96,7 @@ PR titles and squash commit messages must follow [Conventional Commits](https://
 Allowed types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `perf`, `security`, `build`, `revert`.
 Use `!` before `:` (e.g., `feat(api)!: ...`) for breaking changes.
 
-> **Enforced automatically:** The `PR Conventions` GitHub Actions workflow validates the branch name, the PR title and where the pull request points on every pull request.
+> **Enforced automatically:** The `PR Conventions` GitHub Actions workflow validates the branch name, the PR title, where the pull request points, its `area:` labels and its milestone on every pull request.
 
 **Examples:**
 

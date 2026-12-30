@@ -1,6 +1,7 @@
 #!/bin/sh
 # Succeeds when every file named on stdin, one on a line, is a document that the tests on Linux cover as well as those on macOS.
-# A document that a test or the launcher reads, such as engine/guard-list.md or plugin/standing-rules.md, stays off the list.
+# A document that the engine's tests or the launcher read, such as engine/guard-list.md or plugin/standing-rules.md, stays off the list.
+# The skills are on it: tests/skills.sh reads them too, and does so in the same way on Linux.
 
 files=$(cat)
 [ -n "$files" ] || exit 1

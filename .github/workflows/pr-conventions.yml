@@ -86,7 +86,8 @@ jobs:
           if not any(label["name"].startswith("area:") for label in pr["labels"]):
               print("::error::The pull request has no area: label. A maintainer sets the ones its issue has, or those that fit.")
               sys.exit(1)
-          linked = re.search(r"^(?:Closes|Refs) #([0-9]+)", pr["body"], re.I | re.M)
+          line = lambda word: re.search(rf"^{word} #([0-9]+)", pr["body"], re.I | re.M)
+          linked = line("Closes") or line("Refs")
           wanted = view("issue", linked[1], "milestone")["milestone"] if linked else None
           if wanted and wanted != pr["milestone"]:
               print(f"::error::The pull request is not in the milestone of #{linked[1]}, '{wanted['title']}'. A maintainer sets it.")
