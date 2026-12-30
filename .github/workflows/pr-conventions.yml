@@ -9,9 +9,8 @@ permissions:
   issues: read
   pull-requests: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+# No concurrency group: a pull request opened with labels starts several runs within a second, in no fixed order.
+# When the newest of them is the one cancelled, GitHub blocks the merge although another run has passed.
 
 jobs:
   pr-conventions:
