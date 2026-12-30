@@ -29,7 +29,7 @@ const _: () = assert!(GIT_TIME.as_millis() < 2000);
 
 /// Subcommands that leave no work at risk that was not at risk before.
 /// `config` is one only when it reads: a setting may change what a later command does.
-const HARMLESS: [&str; 16] = [
+const HARMLESS: [&str; 19] = [
     "status",
     "log",
     "diff",
@@ -46,6 +46,9 @@ const HARMLESS: [&str; 16] = [
     "push",
     "commit",
     "tag",
+    "worktree",
+    "reflog",
+    "gc",
 ];
 
 /// Subcommands that may move `HEAD` and change tracked files, and never stage a file git does not track: where one stands
@@ -233,6 +236,12 @@ impl Listed {
             return history::losses(repository, steps, self.chain, destroys, changed);
         }
         let (work, in_the_way) = repository.at_risk(self)?;
+        let undone = |step: &Step| matches!(step.act, commits::Act::Resets { keeps: true, .. });
+        let undone = if steps.iter().any(undone) {
+            history::losses(repository, steps, self.chain, &self.form.destroys, false)?
+        } else {
+            Vec::new()
+        };
         let fetches = "an earlier part of the command fetches commits";
         let works = [(work, None), (in_the_way, Some(fetches))].into_iter();
         Ok(works
@@ -241,6 +250,7 @@ impl Listed {
                 what: format!("destroy {}", work.describe()),
                 unsure,
             })
+            .chain(undone)
             .collect())
     }
 }
@@ -338,7 +348,7 @@ fn find(command: &str, folder: Option<&str>) -> Option<(Vec<Listed>, Vec<Step>)>
                     Destroys::Changes(_) | Destroys::Untracked { .. }
                 )
             };
-            if call.subcommand == "rm" || !forms.iter().any(of_files) {
+            if !forms.iter().any(of_files) {
                 unstashed |= call.subcommand == "stash"
                     && call.arguments.iter().any(|word| {
                         ["pop", "apply", "branch"].contains(word) || word.contains(UNKNOWN)

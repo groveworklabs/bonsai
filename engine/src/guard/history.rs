@@ -15,6 +15,7 @@ const STRAYED: Failure = "an earlier part of the command may change which branch
 const MOVED: Failure = "an earlier part of the command may move the branch";
 const EARLIER: Failure = "an earlier part of the command may change which branches there are";
 const FAILS: Failure = "an earlier part of the command may fail";
+const UNDOES: Failure = "an earlier part of the command turns it into changes";
 const FETCHES: Failure = "an earlier part of the command fetches commits";
 const PUSHES: Failure = "an earlier part of the command pushes";
 const ELSEWHERE: Failure =
@@ -142,6 +143,8 @@ struct History<'a> {
     refs: BTreeMap<String, Option<Tip>>,
     /// What a step gave a remote.
     given: Vec<Tip>,
+    /// Where the branch stood before a reset that made the commits it left changes again.
+    undone: Vec<Tip>,
     /// The branches that were fetched, or all when there are none.
     fetched: Option<Vec<String>>,
     /// Branches of remotes may be gone.
@@ -176,6 +179,7 @@ impl<'a> History<'a> {
             switched: BTreeSet::new(),
             refs: BTreeMap::new(),
             given: Vec::new(),
+            undone: Vec::new(),
             fetched: None,
             pruned: false,
             untagged: false,
@@ -204,9 +208,16 @@ impl<'a> History<'a> {
             Destroys::Pushed(push) => self.dropped(push),
             Destroys::Stashes(which) => self.stashes(which.as_deref()),
             Destroys::Worktree { path, forced } => self.worktree(path, *forced, changed),
-            Destroys::Changes(_) | Destroys::Untracked { .. } | Destroys::Always(_) => {
-                Ok(Vec::new())
+            Destroys::Changes(_) | Destroys::Untracked { .. } => {
+                let place = self.place.clone();
+                let head = self.stands(self.repository, &place)?;
+                let mut losses = self.lost(&self.undone, &[], Some(&head))?;
+                for loss in &mut losses {
+                    loss.unsure = Some(UNDOES);
+                }
+                Ok(losses)
             }
+            Destroys::Always(_) => Ok(Vec::new()),
         }
     }
 
@@ -270,26 +281,22 @@ impl<'a> History<'a> {
                     self.put(&place, tip);
                 }
             }
-            Act::Points {
-                name,
-                to,
-                new,
-                switches,
-            } => {
+            Act::Resets { to, keeps } => {
                 let Some(to) = self.resolve(there, &place, to)? else {
                     return Ok(());
                 };
-                let Some(name) = name else {
-                    self.head(there, &place)?;
-                    self.put(&place, to);
+                let left = self.stands(there, &place)?;
+                if *keeps && place == self.place {
+                    self.undone.push(left);
+                }
+                self.put(&place, to);
+            }
+            Act::Points { name, to, switches } => {
+                let Some(to) = self.resolve(there, &place, to)? else {
                     return Ok(());
                 };
                 let hidden = hides_word(name);
-                self.unnamed |= hidden && !new;
                 if !hidden {
-                    if *new && self.is_taken(name)? {
-                        return Ok(());
-                    }
                     self.refs.insert(name.clone(), Some(to));
                 }
                 if *switches {
@@ -306,18 +313,13 @@ impl<'a> History<'a> {
                     self.switch(place, head);
                 }
             }
-            Act::Renames {
-                from,
-                to,
-                copies,
-                new,
-            } => {
+            Act::Renames { from, to, copies } => {
                 let from = match (from, self.head(there, &place)?) {
                     (Some(from), _) => full(from),
                     (None, Head::On(name)) => name,
                     _ => return Ok(()),
                 };
-                self.rename(from, full(to), *copies, *new)?;
+                self.rename(from, full(to), *copies)?;
             }
             Act::Deletes(names) => {
                 for name in names {
@@ -325,10 +327,7 @@ impl<'a> History<'a> {
                         self.unnamed = true;
                         continue;
                     };
-                    // Git does not delete the branch it is on.
-                    if !matches!(self.head(there, &place)?, Head::On(on) if on == name) {
-                        self.refs.insert(name, None);
-                    }
+                    self.refs.insert(name, None);
                 }
             }
             Act::Fetches(names) => {
@@ -360,13 +359,13 @@ impl<'a> History<'a> {
         Ok(())
     }
 
-    fn rename(&mut self, from: String, to: String, copies: bool, new: bool) -> Result<(), Failure> {
+    fn rename(&mut self, from: String, to: String, copies: bool) -> Result<(), Failure> {
         if hides_word(&to) || hides_word(&from) {
             self.unnamed = true;
             return Ok(());
         }
         let tip = self.tip(&from)?.filter(|_| from != to);
-        if tip.is_none() || (new && self.is_taken(&to)?) {
+        if tip.is_none() {
             return Ok(());
         }
         self.refs.insert(to.clone(), tip);
@@ -491,21 +490,6 @@ impl<'a> History<'a> {
         }
     }
 
-    /// Whether git would refuse to make a branch or a tag, because one stands there or in a folder's place.
-    fn is_taken(&self, name: &str) -> Result<bool, Failure> {
-        if let Some(tip) = self.refs.get(name) {
-            return Ok(tip.is_some());
-        }
-        let above = name.match_indices('/').skip(2).map(|(end, _)| &name[..end]);
-        let mut listing = vec!["for-each-ref", "--format=%(refname)", name];
-        listing.extend(above.clone());
-        let listing = self.repository.git(&listing)?;
-        let within = format!("{name}/");
-        Ok(listing.lines().any(|taken| {
-            taken == name || taken.starts_with(&within) || above.clone().any(|above| above == taken)
-        }))
-    }
-
     /// The commit that a name stands for after the steps, or nothing when git does not know it.
     fn resolve(
         &mut self,
@@ -513,7 +497,7 @@ impl<'a> History<'a> {
         place: &str,
         name: &str,
     ) -> Result<Option<Tip>, Failure> {
-        if hides_word(name) || name.contains("...") {
+        if hides_word(name) {
             return Ok(Some(Tip::default()));
         }
         let end = name.find(['~', '^', ':']).unwrap_or(name.len());
@@ -532,7 +516,6 @@ impl<'a> History<'a> {
         } else {
             let known = [full(base), format!("refs/tags/{base}")];
             match known.iter().find_map(|name| self.refs.get(name)) {
-                Some(None) => return Ok(None),
                 Some(Some(tip)) if !suffix.starts_with("@{") => {
                     return self.relative(tip.clone(), suffix);
                 }
@@ -760,23 +743,12 @@ impl<'a> History<'a> {
     /// The last commit, when a remote has it already.
     fn amended(&mut self) -> Result<Vec<Loss>, Failure> {
         let place = self.place.clone();
-        let head = self.head(self.repository, &place)?;
         let tip = self.stands(self.repository, &place)?;
         // The commit was made a moment ago.
         if (tip.made && !self.pushed) || !self.has_remotes()? {
             return Ok(Vec::new());
         }
-        if matches!(head, Head::Unknown) {
-            return Err(STRAYED);
-        }
-        let Some(commit) = &tip.commit else {
-            // There is none on a new branch, and git stops.
-            return if tip.is_exact() || self.refs.is_empty() {
-                Ok(Vec::new())
-            } else {
-                Err(MOVED)
-            };
-        };
+        let commit = tip.commit.as_ref().ok_or(MOVED)?;
         let unsure = if self.pushed {
             Some(PUSHES)
         } else {
@@ -808,8 +780,6 @@ impl<'a> History<'a> {
             let tip = self.tip(&full(name))?;
             let tip = tip.or(self.resolve(repository, &place, name)?);
             tip.ok_or(MISSING)?
-        } else if matches!(self.head(repository, &place)?, Head::Unknown) {
-            return Err(STRAYED);
         } else {
             self.stands(repository, &place)?
         };
@@ -890,7 +860,7 @@ impl<'a> History<'a> {
 
     fn has_remotes(&self) -> Result<bool, Failure> {
         let listing = ["for-each-ref", "--count=1", "refs/remotes"];
-        Ok(self.fetched.is_some() || !self.repository.git(&listing)?.is_empty())
+        Ok(!self.repository.git(&listing)?.is_empty())
     }
 
     /// What a push takes from the remote.
@@ -1045,12 +1015,7 @@ impl<'a> History<'a> {
                 from: Some(self.stands(repository, &place)?),
             });
         }
-        let mut places = places.iter();
-        while let Some(word) = places.next() {
-            if word == "tag" {
-                places.next();
-                continue;
-            }
+        for word in places {
             let word = word.trim_start_matches('+');
             if word == ":" || word.contains('*') {
                 return Err(SEVERAL);
@@ -1063,10 +1028,6 @@ impl<'a> History<'a> {
                 ("", None) => return Err(STRAYED),
                 (to, _) => to,
             };
-            // This clone keeps no copy of anything else that a remote has.
-            if to.starts_with("refs/") && !to.starts_with("refs/heads/") {
-                continue;
-            }
             let from = if push.deletes || from.is_empty() {
                 None
             } else if of_head {

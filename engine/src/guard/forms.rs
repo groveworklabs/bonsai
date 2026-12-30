@@ -617,11 +617,8 @@ impl<'a> Given<'a> {
 
     fn find(&self, letter: &str, long: &str) -> Option<Option<&'a str>> {
         let mut options = self.options.iter().rev();
-        // Written in full, `--force` is no other option.
-        let named =
-            |name: &str| name == letter || (is(name, long) && (name != "--force" || name == long));
         options
-            .find(|(name, _)| named(name))
+            .find(|(name, _)| *name == letter || is(name, long))
             .map(|(_, value)| *value)
     }
 

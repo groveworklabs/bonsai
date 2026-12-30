@@ -31,8 +31,8 @@ pub(super) fn form(subcommand: &str, arguments: &[&str], settings: bool) -> Opti
             let name = ["git reset --hard", "git reset --merge", "git reset --keep"]
                 .into_iter()
                 .find(|name| name.ends_with(mode))?;
-            // Only the last of them has no other form that a subagent is refused for.
-            Some(commits(name, &[], to, mode == "--keep"))
+            // A subagent is refused the first two for what they do to files.
+            Some(commits(name, &[], to))
         }
         "checkout" => {
             let given = checkout(&split(arguments).0);
@@ -41,7 +41,6 @@ pub(super) fn form(subcommand: &str, arguments: &[&str], settings: bool) -> Opti
                 "git checkout -B",
                 &[name],
                 given.words.first().copied().unwrap_or("HEAD"),
-                true,
             ))
         }
         "switch" => {
@@ -51,7 +50,6 @@ pub(super) fn form(subcommand: &str, arguments: &[&str], settings: bool) -> Opti
                 "git switch -C",
                 &[name],
                 given.words.first().copied().unwrap_or("HEAD"),
-                true,
             ))
         }
         "branch" => branches(arguments),
@@ -98,7 +96,7 @@ pub(super) fn form(subcommand: &str, arguments: &[&str], settings: bool) -> Opti
 }
 
 /// The form in which these branches leave their commits, or `HEAD`'s when there are none, for another commit.
-fn commits(name: &'static str, branches: &[&str], to: &str, ordinary: bool) -> Form {
+fn commits(name: &'static str, branches: &[&str], to: &str) -> Form {
     Form {
         name,
         maybe: branches.iter().any(|name| hides_word(name)),
@@ -106,7 +104,7 @@ fn commits(name: &'static str, branches: &[&str], to: &str, ordinary: bool) -> F
             branches: branches.iter().map(|name| (*name).to_owned()).collect(),
             to: Some(branch(to).to_owned()),
         },
-        ordinary,
+        ordinary: true,
     }
 }
 
@@ -240,14 +238,14 @@ fn branches(arguments: &[&str]) -> Option<Form> {
             },
             ordinary: false,
         }),
-        (Change::Points(name, to), _) => Some(commits("git branch -f", &[name], to, true)),
+        (Change::Points(name, to), _) => Some(commits("git branch -f", &[name], to)),
         (Change::Renames { from, to, copies }, _) => {
             let name = if copies {
                 "git branch -C"
             } else {
                 "git branch -M"
             };
-            Some(commits(name, &[to], from.unwrap_or("HEAD"), true))
+            Some(commits(name, &[to], from.unwrap_or("HEAD")))
         }
     }
 }
@@ -272,7 +270,7 @@ fn worktree(arguments: &[&str]) -> Option<Form> {
         "add" => {
             let name = given.value("B", "")?;
             let to = words.get(2).copied().unwrap_or("HEAD");
-            Some(commits("git worktree add -B", &[name], to, true))
+            Some(commits("git worktree add -B", &[name], to))
         }
         _ => None,
     }
@@ -437,12 +435,15 @@ pub(super) enum Act {
         branch: Option<String>,
         holds: Vec<String>,
     },
-    /// Puts a branch or a tag at a commit, or the branch `HEAD` is on.
-    Points {
-        name: Option<String>,
+    /// Puts `HEAD`, and the branch it is on, at a commit. When it `keeps` what it leaves, that is a change in the folder.
+    Resets {
         to: String,
-        /// It stops when there is one of that name.
-        new: bool,
+        keeps: bool,
+    },
+    /// Puts a branch or a tag at a commit.
+    Points {
+        name: String,
+        to: String,
         switches: bool,
     },
     Switches {
@@ -453,7 +454,6 @@ pub(super) enum Act {
         from: Option<String>,
         to: String,
         copies: bool,
-        new: bool,
     },
     Deletes(Vec<String>),
     /// Fetches these branches, or all when there are none.
@@ -489,11 +489,10 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
             .map(|word| word.split('=').next().unwrap_or_default());
         names.any(|name| options.iter().any(|option| is(name, option)))
     };
-    let point = |name: String, to: &str, new, switches| {
+    let point = |name: String, to: &str, switches| {
         vec![Act::Points {
-            name: Some(name),
+            name,
             to: branch(to).to_owned(),
-            new,
             switches,
         }]
     };
@@ -575,11 +574,9 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
             }
         },
         "reset" => match reset(&call.arguments) {
-            Some((_, to)) if !["HEAD", "@"].contains(&to) => vec![Act::Points {
-                name: None,
+            Some((mode, to)) if !["HEAD", "@"].contains(&to) => vec![Act::Resets {
                 to: branch(to).to_owned(),
-                new: false,
-                switches: false,
+                keeps: matches!(mode, None | Some("--soft" | "--mixed")),
             }],
             _ => Vec::new(),
         },
@@ -599,12 +596,11 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
             Some((Change::Deletes(names), _)) => {
                 vec![Act::Deletes(names.into_iter().map(str::to_owned).collect())]
             }
-            Some((Change::Points(name, to), forced)) => point(full(name), to, !forced, false),
-            Some((Change::Renames { from, to, copies }, forced)) => vec![Act::Renames {
+            Some((Change::Points(name, to), _)) => point(full(name), to, false),
+            Some((Change::Renames { from, to, copies }, _)) => vec![Act::Renames {
                 from: from.map(str::to_owned),
                 to: to.to_owned(),
                 copies,
-                new: !forced,
             }],
         },
         "tag" => {
@@ -617,7 +613,7 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
             match given.words.as_slice() {
                 [name, rest @ ..] if !lists => {
                     let to = rest.first().copied().unwrap_or("HEAD");
-                    point(format!("refs/tags/{name}"), to, true, false)
+                    point(format!("refs/tags/{name}"), to, false)
                 }
                 _ => Vec::new(),
             }
@@ -625,9 +621,8 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
         "worktree" => {
             let given = Given::new(&before, "bB", &["--reason"]);
             let to = given.words.get(2).copied().unwrap_or("HEAD");
-            match (given.value("b", ""), given.value("B", "")) {
-                (Some(name), _) => point(full(name), to, true, false),
-                (_, Some(name)) => point(full(name), to, false, false),
+            match given.value("b", "").or(given.value("B", "")) {
+                Some(name) => point(full(name), to, false),
                 _ if given.words.first() == Some(&"move") => vec![Act::Moves],
                 _ => Vec::new(),
             }
@@ -695,9 +690,8 @@ fn fetches(call: &Call, before: &[&str]) -> Vec<Act> {
         // `+` lets it take a branch back too.
         if from.starts_with('+') && !to.is_empty() {
             acts.push(Act::Points {
-                name: Some(full(to)),
+                name: full(to),
                 to: "\0".to_owned(),
-                new: false,
                 switches: false,
             });
         } else if !to.is_empty() {
@@ -736,22 +730,19 @@ fn switches(subcommand: &str, before: &[&str], paths: bool) -> Vec<Act> {
         )
     };
     let first = given.words.first().map(|word| branch(word));
-    let point = |name: &str, new| {
+    let start = first.unwrap_or("HEAD");
+    let point = |name: &str, to: &str| {
         vec![Act::Points {
-            name: Some(full(name)),
-            to: first.unwrap_or("HEAD").to_owned(),
-            new,
+            name: full(name),
+            to: to.to_owned(),
             switches: true,
         }]
     };
-    if let Some(name) = forced {
-        return point(name, false);
+    if let Some(name) = new.or(forced) {
+        return point(name, start);
     }
-    if let Some(name) = new {
-        return point(name, true);
-    }
-    if given.has("", "--orphan") {
-        return vec![Act::Strays];
+    if let Some(name) = given.value("", "--orphan") {
+        return point(name, "\0");
     }
     // With paths it stays where it is.
     if paths || given.words.len() > 1 || given.has("p", "--patch") {
@@ -762,7 +753,7 @@ fn switches(subcommand: &str, before: &[&str], paths: bool) -> Vec<Act> {
         .filter(|_| given.has("t", "--track"))
         .and_then(|first| first.split_once('/'))
     {
-        return point(name, true);
+        return point(name, start);
     }
     let to = first.or(detaches.then_some("HEAD"));
     to.map(|to| Act::Switches {

@@ -570,7 +570,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1540);
+    assert_eq!(rows.len(), 1676);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -723,6 +723,41 @@ fn the_question_says_why_the_guard_cannot_tell() {
         reason.contains("lists more here than the guard reads"),
         "{reason}"
     );
+}
+
+#[test]
+fn the_question_says_what_an_earlier_part_leaves_open() {
+    let folder = Folder::new("open");
+    repository(&folder.0, "stash");
+    let reason = |command: &str| ask(&folder.0, command).unwrap().1;
+    let stash = reason("git stash && git stash drop");
+    let start = "Bonsai's guard cannot tell whether this would destroy the stash \"WIP on main:";
+    assert!(stash.starts_with(start), "{stash}");
+    assert!(
+        stash.ends_with(": an earlier part of the command changes the stashes."),
+        "{stash}"
+    );
+    let push = reason("git push --force-with-lease \"$REMOTE\"");
+    assert!(push.contains("is in a variable"), "{push}");
+    let push = reason("git rebase --abort; git push --force-with-lease");
+    assert!(
+        push.contains("may change which branch `HEAD` is on"),
+        "{push}"
+    );
+}
+
+#[test]
+fn a_worktree_with_a_submodule_is_asked_about_with_force() {
+    let folder = Folder::new("worktree with a submodule");
+    repository(&folder.0, "submodule");
+    git(&folder.0, "worktree add -q wt");
+    // Git stops at a submodule by itself without force, whatever is in it.
+    let lib = folder.0.join("wt/lib");
+    git(&lib, "init -q");
+    fs::write(lib.join("l.txt"), "work\n").unwrap();
+    assert_eq!(ask(&folder.0, "git worktree remove wt"), None);
+    let (_, reason) = ask(&folder.0, "git worktree remove --force wt").unwrap();
+    assert!(reason.contains("submodule"), "{reason}");
 }
 
 #[test]
@@ -983,6 +1018,70 @@ fn a_setting_that_drops_the_need_for_force_is_read() {
     assert_eq!(ask(&folder.0, "git clean -d"), None);
     git(&folder.0, "config clean.requireForce false");
     assert!(ask(&folder.0, "git clean -d").is_some());
+}
+
+#[test]
+fn a_setting_that_makes_a_fetch_prune_is_read() {
+    let folder = Folder::new("prune");
+    repository(&folder.0, "branches");
+    let command = "git fetch && git branch -D shared";
+    assert_eq!(ask(&folder.0, command), None);
+    git(&folder.0, "config fetch.prune true");
+    let (_, reason) = ask(&folder.0, command).unwrap();
+    assert!(
+        reason.contains("may change which branches there are"),
+        "{reason}"
+    );
+    // The branch that the remote calls its own stays.
+    git(
+        &folder.0,
+        "symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/shared",
+    );
+    assert_eq!(ask(&folder.0, command), None);
+}
+
+#[test]
+fn a_setting_that_says_where_a_push_goes_is_read() {
+    let folder = Folder::new("push");
+    repository(&folder.0, "rewritten");
+    let reason = |command: &str| ask(&folder.0, command).map(|(_, reason)| reason);
+    let push = "git push --force-with-lease";
+    let config = |setting: &str| git(&folder.0, &format!("config {setting}"));
+    git(&folder.0, "checkout -q main");
+    assert_eq!(reason(push), None);
+    for (name, value, why) in [
+        ("push.default", "matching", "may reach any branch"),
+        ("remote.origin.push", "refs/heads/*", "may reach any branch"),
+        (
+            "--add remote.origin.fetch",
+            "+refs/heads/topic:refs/remotes/elsewhere/topic",
+            "keeps the branches of the remote in another place",
+        ),
+    ] {
+        config(&format!("{name} {value}"));
+        let reason = reason(push).unwrap();
+        assert!(reason.contains(why), "{reason}");
+        let name = name.trim_start_matches("--add ");
+        config(&format!("--fixed-value --unset {name} {value}"));
+    }
+    git(&folder.0, "checkout -q other");
+    config("branch.other.remote origin");
+    config("branch.other.merge refs/heads/topic");
+    assert_eq!(reason(push), None);
+    config("push.default upstream");
+    assert!(reason(push).unwrap().contains("1 commit from \"topic\""));
+
+    // Another branch of the remote has the commit, and what the remote calls `HEAD` is no other one.
+    let push = "git push --force-with-lease origin topic";
+    assert!(reason(push).is_some());
+    let head = "refs/remotes/origin/HEAD refs/remotes/origin/topic";
+    git(&folder.0, &format!("symbolic-ref {head}"));
+    assert!(reason(push).is_some());
+    git(
+        &folder.0,
+        "update-ref refs/remotes/origin/again refs/remotes/origin/topic",
+    );
+    assert_eq!(reason(push), None);
 }
 
 #[test]
