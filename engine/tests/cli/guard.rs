@@ -156,6 +156,16 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
             submodule(folder, state);
             git(folder, "tag file main");
         }
+        "branches" => branches(folder),
+        "detached" => {
+            git(folder, "checkout -q --detach");
+            commit(folder, "topic");
+        }
+        "pushed" | "pushed and ahead" | "rewritten" | "behind" | "behind and merged"
+        | "overtaken" => {
+            pushed(folder, state);
+        }
+        "worktrees" => worktrees(folder),
         "untracked folder" => {
             fs::create_dir(folder.join("fresh")).unwrap();
             write("fresh/d.txt", "work\n");
@@ -241,6 +251,114 @@ fn branch(folder: &Path, name: &str, tree: &[u8]) {
     let commit = format!("commit-tree -p HEAD -m {name} {}", tree.trim());
     let commit = git(folder, &commit);
     git(folder, &format!("branch {name} {}", commit.trim()));
+}
+
+/// Commits a new file, named like the commit.
+fn commit(folder: &Path, name: &str) {
+    fs::write(folder.join(format!("{name}.txt")), format!("{name}\n")).unwrap();
+    git(folder, &format!("add {name}.txt"));
+    git(folder, &format!("commit -q -m {name}"));
+}
+
+/// Gives a repository a remote of its own, which no other folder has, and pushes these branches to it.
+fn remote(folder: &Path, branches: &[&str]) {
+    git(folder, "init -q --bare .git/remote.git");
+    git(folder, "remote add origin ./.git/remote.git");
+    git(folder, &format!("push -q -u origin {}", branches.join(" ")));
+}
+
+/// Makes branches that hold a commit of their own, and others that hold it too.
+fn branches(folder: &Path) {
+    for (name, start) in [
+        ("topic", "main"),
+        ("twin", "main"),
+        ("tagged", "main"),
+        ("shared", "main"),
+    ] {
+        git(folder, &format!("checkout -q -b {name} {start}"));
+        commit(folder, name);
+    }
+    git(folder, "checkout -q main");
+    git(folder, "branch merged");
+    git(folder, "branch twin-too twin");
+    git(folder, "tag v1 tagged");
+    remote(folder, &["main", "shared"]);
+    // Somebody has deleted it there since.
+    git(folder, "--git-dir .git/remote.git branch -q -D shared");
+}
+
+/// Puts a repository on the branch `topic`, whose first commit a remote has.
+fn pushed(folder: &Path, state: &str) {
+    git(folder, "checkout -q -b topic");
+    commit(folder, "first");
+    remote(folder, &["main", "topic"]);
+    if state == "pushed and ahead" {
+        commit(folder, "second");
+    }
+    if state == "rewritten" {
+        git(folder, "commit -q --amend -m again");
+    }
+    if state.starts_with("behind") {
+        git(folder, "checkout -q main");
+        commit(folder, "later");
+        git(folder, "push -q");
+        git(folder, "checkout -q topic");
+    }
+    if state == "behind and merged" {
+        git(folder, "merge -q --no-edit main");
+    }
+    if state == "overtaken" {
+        git(folder, "checkout -q --detach");
+        commit(folder, "unseen");
+        // A push would tell this clone, from git 2.56 on also one to the address.
+        git(folder, "--git-dir .git/remote.git fetch -q . HEAD:topic");
+        git(folder, "checkout -q topic");
+    }
+}
+
+/// Adds a worktree for each thing that one may hold.
+fn worktrees(folder: &Path) {
+    let write = |name: &str| {
+        let file = folder.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, name).unwrap();
+    };
+    write(".git/info/exclude");
+    fs::write(folder.join(".git/info/exclude"), "/wt/\nnode_modules/\n").unwrap();
+    fs::write(folder.join("a.txt"), "work\n").unwrap();
+    git(folder, "stash -q");
+    for name in ["clean", "changed", "new", "ignored", "both", "rebasing"] {
+        git(folder, &format!("worktree add -q -b {name} wt/{name}"));
+    }
+    for name in ["detached", "gone", "looking"] {
+        git(folder, &format!("worktree add -q --detach wt/{name}"));
+        if name != "looking" {
+            commit(&folder.join("wt").join(name), name);
+        }
+    }
+    fs::remove_dir_all(folder.join("wt/gone")).unwrap();
+    write("wt/changed/a.txt");
+    write("wt/new/new.txt");
+    write("wt/ignored/node_modules/x/y.js");
+    write("wt/ignored/x.log");
+    write("wt/both/a.txt");
+    write("wt/both/x.log");
+    let rebasing = folder.join("wt/rebasing");
+    commit(&rebasing, "one");
+    commit(&rebasing, "two");
+    // It stops after the first commit, which git reports as a failure.
+    let mut rebase = Command::new("git");
+    rebase
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+        ])
+        .args(["rebase", "-q", "--exec", "false", "main"])
+        .current_dir(&rebasing);
+    super::run(isolated(&mut rebase), piped);
+    assert!(folder.join(".git/worktrees/rebasing/rebase-merge").exists());
 }
 
 /// Leaves a branch only as one of a remote.
@@ -455,7 +573,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1156);
+    assert_eq!(rows.len(), 1722);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -611,6 +729,44 @@ fn the_question_says_why_the_guard_cannot_tell() {
 }
 
 #[test]
+fn the_question_says_what_an_earlier_part_leaves_open() {
+    let folder = Folder::new("open");
+    repository(&folder.0, "stash");
+    let reason = |command: &str| ask(&folder.0, command).unwrap().1;
+    let stash = reason("git stash && git stash drop");
+    let start = "Bonsai's guard cannot tell whether this would destroy the stash \"WIP on main:";
+    assert!(stash.starts_with(start), "{stash}");
+    assert!(
+        stash.ends_with(": an earlier part of the command changes the stashes."),
+        "{stash}"
+    );
+    let push = reason("git push --force-with-lease \"$REMOTE\"");
+    assert!(push.contains("is in a variable"), "{push}");
+    let push = reason("git rebase --abort; git push --force-with-lease");
+    assert!(
+        push.contains("may change which branch `HEAD` is on"),
+        "{push}"
+    );
+}
+
+#[test]
+fn a_worktree_with_a_submodule_is_asked_about_with_force() {
+    let folder = Folder::new("worktree with a submodule");
+    repository(&folder.0, "submodule");
+    git(&folder.0, "worktree add -q wt");
+    // Git stops at a submodule by itself without force, whatever is in it.
+    let lib = folder.0.join("wt/lib");
+    git(&lib, "init -q");
+    fs::write(lib.join("l.txt"), "work\n").unwrap();
+    assert_eq!(ask(&folder.0, "git worktree remove wt"), None);
+    let (_, reason) = ask(&folder.0, "git worktree remove --force wt").unwrap();
+    assert!(
+        reason.contains("destroy work in the worktree \"wt\": it may reach into a submodule"),
+        "{reason}"
+    );
+}
+
+#[test]
 fn a_cd_is_followed_to_where_the_shell_goes() {
     let folder = Folder::new("followed");
     let [real, seen] = ["real/deep", "real/next"].map(|name| folder.0.join(name));
@@ -672,6 +828,12 @@ fn the_guard_answers_within_its_budget() {
         (listed, "git restore .", None),
         (listed, "cd ./sub && git checkout -f main", None),
         (listed, "git switch -f other", Some("ask")),
+        (listed, "git branch -D other", Some("ask")),
+        (
+            listed,
+            "git add -A && git commit --amend --no-edit && git push --force-with-lease",
+            None,
+        ),
         (
             listed,
             "git add . && git reset --hard other && git clean -fdx",
@@ -719,6 +881,14 @@ fn what_the_guard_cannot_read_is_asked_about() {
     assert!(reason.contains("too long"), "{reason}");
     let long = input(&harmless((64 << 10) + 1), &folder.0, true);
     assert_eq!(decision(&long.to_string()).0, "deny");
+
+    // Each form goes through all the parts before it, in every way they may go.
+    let parts = "git merge x; ".repeat(5)
+        + &"git commit -m x && git branch -f a && ".repeat(1_500)
+        + "git status";
+    let (answer, reason) = within(Duration::from_millis(1950), || ask(&folder.0, &parts)).unwrap();
+    assert_eq!(answer, "ask");
+    assert!(reason.contains("takes too long to follow"), "{reason}");
 
     // Text under the cap that nests, or that costs more to follow the longer it gets.
     let doubled: Vec<_> = (0..60).map(|n| format!("A{}=$A{n}$A{n}", n + 1)).collect();
@@ -865,6 +1035,161 @@ fn a_setting_that_drops_the_need_for_force_is_read() {
 }
 
 #[test]
+fn a_setting_that_makes_a_fetch_prune_is_read() {
+    let folder = Folder::new("prune");
+    repository(&folder.0, "branches");
+    let command = "git fetch && git branch -D shared";
+    assert_eq!(ask(&folder.0, command), None);
+    git(&folder.0, "config fetch.prune true");
+    let (_, reason) = ask(&folder.0, command).unwrap();
+    assert!(
+        reason.contains("may change which branches there are"),
+        "{reason}"
+    );
+    // The branch that the remote calls its own stays.
+    git(
+        &folder.0,
+        "symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/shared",
+    );
+    assert_eq!(ask(&folder.0, command), None);
+}
+
+#[test]
+fn a_setting_that_says_where_a_push_goes_is_read() {
+    let folder = Folder::new("push");
+    repository(&folder.0, "rewritten");
+    let reason = |command: &str| ask(&folder.0, command).map(|(_, reason)| reason);
+    let push = "git push --force-with-lease";
+    let config = |setting: &str| git(&folder.0, &format!("config {setting}"));
+    git(&folder.0, "checkout -q main");
+    assert_eq!(reason(push), None);
+    for (name, value, why) in [
+        ("push.default", "matching", "may reach any branch"),
+        ("remote.origin.push", "refs/heads/*", "may reach any branch"),
+        (
+            "--add remote.origin.fetch",
+            "+refs/heads/topic:refs/remotes/elsewhere/topic",
+            "keeps the branches of the remote in another place",
+        ),
+    ] {
+        config(&format!("{name} {value}"));
+        let reason = reason(push).unwrap();
+        assert!(reason.contains(why), "{reason}");
+        let name = name.trim_start_matches("--add ");
+        config(&format!("--fixed-value --unset {name} {value}"));
+    }
+    git(&folder.0, "checkout -q other");
+    config("branch.other.remote origin");
+    config("branch.other.merge refs/heads/topic");
+    assert_eq!(reason(push), None);
+    config("push.default upstream");
+    assert!(reason(push).unwrap().contains("1 commit from \"topic\""));
+
+    // Another branch of the remote has the commit, and what the remote calls `HEAD` is no other one.
+    let push = "git push --force-with-lease origin topic";
+    assert!(reason(push).is_some());
+    let head = "refs/remotes/origin/HEAD refs/remotes/origin/topic";
+    git(&folder.0, &format!("symbolic-ref {head}"));
+    assert!(reason(push).is_some());
+    // One of another remote does not help.
+    git(
+        &folder.0,
+        "update-ref refs/remotes/backup/topic refs/remotes/origin/topic",
+    );
+    assert!(reason(push).is_some());
+    git(
+        &folder.0,
+        "update-ref refs/remotes/origin/again refs/remotes/origin/topic",
+    );
+    assert_eq!(reason(push), None);
+
+    // What a push gives the remote does not get lost here, but it may give it something else.
+    git(&folder.0, "checkout -q topic");
+    let pushed = "git push && git reset --hard main";
+    config("push.default simple");
+    assert_eq!(reason(pushed), None);
+    config("push.default matching");
+    assert!(reason(pushed).is_some());
+    config("push.default simple");
+    config("remote.origin.push refs/heads/main");
+    assert!(reason(pushed).is_some());
+}
+
+#[test]
+fn a_lease_that_names_a_commit_is_judged_by_that_commit() {
+    let folder = Folder::new("lease");
+    repository(&folder.0, "overtaken");
+    let commit = |name: &str| {
+        git(&folder.0, &format!("rev-parse {name}"))
+            .trim()
+            .to_owned()
+    };
+    let there = git(&folder.0, "--git-dir .git/remote.git rev-parse topic");
+    let there = there.trim();
+    fs::write(folder.0.join("a.txt"), "ahead\n").unwrap();
+    git(&folder.0, "commit -q -a -m ahead");
+    let push = |rest: &str| {
+        ask(&folder.0, &format!("git push --force-with-lease={rest}")).map(|(_, reason)| reason)
+    };
+    // Somebody else's commit is there, which this clone has only heard of.
+    let unseen = "cat-file --batch-all-objects --batch-check=%(objectname)";
+    let objects = git(&folder.0, unseen);
+    assert!(objects.contains(there), "git has to know it for this test");
+    for rest in [
+        format!("topic:{there} origin topic"),
+        format!("refs/heads/topic:{there} origin HEAD"),
+        format!("topic:{there}"),
+        format!("topic:{there} --force-if-includes origin topic"),
+        format!("topic:{there} ./.git/remote.git topic"),
+    ] {
+        let reason = push(&rest).unwrap();
+        assert!(reason.contains("unseen\""), "{rest}: {reason}");
+    }
+    // This clone does not have it.
+    let nowhere = "1234567".repeat(6)[..40].to_owned();
+    let reason = push(&format!("topic:{nowhere} origin topic")).unwrap();
+    assert!(
+        reason.contains("the lease names a commit that is not in this repository"),
+        "{reason}"
+    );
+    let reason = push("topic:$LAST origin topic").unwrap();
+    assert!(reason.contains("in a variable"), "{reason}");
+    // It is where this clone last saw the branch, which a fetch does not change.
+    let last = commit("origin/topic");
+    assert_eq!(push(&format!("topic:{last} origin topic")), None);
+    let fetched = format!("git fetch && git push --force-with-lease=topic:{last} origin topic");
+    assert_eq!(ask(&folder.0, &fetched), None);
+}
+
+#[test]
+fn an_amend_is_asked_about_where_a_remote_has_the_branch() {
+    let folder = Folder::new("counterparts");
+    repository(&folder.0, "pushed");
+    let amends = || ask(&folder.0, "git commit --amend").is_some();
+    assert!(
+        amends(),
+        "a remote has a branch of that name, which it follows"
+    );
+    git(&folder.0, "branch --unset-upstream");
+    assert!(amends(), "a remote has a branch of that name");
+    git(&folder.0, "branch -m renamed");
+    assert!(!amends(), "no branch of a remote stands for it");
+    git(&folder.0, "branch -q -u origin/topic");
+    assert!(amends(), "it follows a branch of a remote");
+    git(&folder.0, "update-ref -d refs/remotes/origin/topic");
+    assert!(!amends(), "the branch it follows is gone");
+    git(&folder.0, "update-ref refs/remotes/fork/renamed HEAD");
+    assert!(amends(), "another remote has a branch of that name");
+    // It follows a branch of this repository.
+    git(&folder.0, "branch -q -m again");
+    git(&folder.0, "branch -q -u main");
+    assert!(!amends(), "it follows a branch of this repository");
+    git(&folder.0, "update-ref refs/remotes/origin/again HEAD~1");
+    assert!(!amends(), "only another branch of a remote has the commit");
+    assert_eq!(ask(&folder.0, "git rebase -i HEAD~1"), None);
+}
+
+#[test]
 fn a_filter_of_the_repository_does_not_run() {
     let folder = Folder::new("filter");
     repository(&folder.0, "clean");
@@ -915,6 +1240,20 @@ fn a_filter_of_the_repository_does_not_run() {
         }
         unset(place);
     }
+    // These look at the files too: one where a worktree goes, the other for what there is to stash.
+    git(&folder.0, "worktree add -q wt");
+    fs::write(folder.0.join("wt/a.txt"), "Committed\n").unwrap();
+    set("--local");
+    for command in [
+        "git worktree remove wt",
+        "git worktree remove --force wt",
+        "git stash && git stash drop",
+    ] {
+        let reason = asked(command, nowhere).unwrap();
+        assert!(reason.contains("filter"), "{command}: {reason}");
+        assert!(!mark.exists(), "{command} ran the filter");
+    }
+    unset("--local");
     // The user's own filter runs, or the guard would not see what git sees.
     let reason = asked("git checkout -- .", &file).unwrap();
     assert!(reason.contains("\"a.txt\""), "{reason}");
@@ -970,6 +1309,7 @@ fn a_program_of_a_submodule_does_not_run() {
         "git add -f . && git reset --hard",
         "git checkout other && git clean -ffdx",
         "git clean -ffdx",
+        "git stash && git stash drop",
     ] {
         ask(&folder.0, command);
         assert!(!mark.exists(), "{command} ran a program of the submodule");
@@ -986,6 +1326,13 @@ fn a_program_of_a_submodule_does_not_run() {
 fn the_guard_runs_no_program_of_the_repository_and_writes_no_index_content() {
     let folder = Folder::new("programs of its own");
     repository(&folder.0, "unstaged");
+    // Something for every form to look at.
+    git(&folder.0, "stash -q");
+    git(&folder.0, "worktree add -q -b topic wt");
+    git(&folder.0, "update-ref refs/remotes/origin/main other");
+    for changed in ["a.txt", "wt/a.txt"] {
+        fs::write(folder.0.join(changed), "work\n").unwrap();
+    }
     // Settings that name programs. A filter has a test of its own.
     let programs =
         Folder(std::env::temp_dir().join(format!("bonsai-{}-hooks", std::process::id())));
@@ -1020,6 +1367,27 @@ fn the_guard_runs_no_program_of_the_repository_and_writes_no_index_content() {
         git(&folder.0, &format!("config {name} {}", own.display()));
     }
     git(&folder.0, "config status.submoduleSummary true");
+    // To show a signature, git runs a program. That of a stash and that of a commit do not have to be real.
+    git(&folder.0, "config log.showSignature true");
+    let signed = |name: &str| {
+        let commit = git(&folder.0, &format!("cat-file commit {name}"));
+        let signature =
+            "gpgsig -----BEGIN PGP SIGNATURE-----\n x\n -----END PGP SIGNATURE-----\n\n";
+        let file = programs.0.join("commit");
+        fs::write(&file, commit.replacen("\n\n", &format!("\n{signature}"), 1)).unwrap();
+        git(
+            &folder.0,
+            &format!("hash-object -t commit -w {}", file.display()),
+        )
+    };
+    git(
+        &folder.0,
+        &format!("update-ref refs/stash {}", signed("refs/stash").trim()),
+    );
+    git(
+        &folder.0,
+        &format!("branch -f other {}", signed("other").trim()),
+    );
     let index = folder.0.join(".git/index");
     let touched = fs::File::options()
         .write(true)
@@ -1047,6 +1415,14 @@ fn the_guard_runs_no_program_of_the_repository_and_writes_no_index_content() {
             "git clean -fdx",
             "git add . && git reset --hard",
             "git fetch && git reset --hard origin/main",
+            "git branch -D other",
+            "git stash drop",
+            "git worktree remove --force wt",
+            "git push --force",
+            "git push --force-with-lease",
+            "git checkout other && git commit --amend",
+            "git rebase --root",
+            "git rm -f a.txt",
         ] {
             ask(&folder.0, command);
             assert!(!mark.exists(), "{command} ran a program of the repository");
@@ -1083,6 +1459,8 @@ fn the_guard_fetches_nothing() {
     git(&folder.0, &pack);
     let tree = git(&folder.0, "rev-parse other^{tree}");
     let (start, end) = tree.trim().split_at(2);
+    // A stash whose files git would have to ask for.
+    git(&folder.0, "update-ref --create-reflog refs/stash other");
     fs::remove_file(folder.0.join(".git/objects").join(start).join(end)).unwrap();
 
     for command in [
@@ -1090,6 +1468,10 @@ fn the_guard_fetches_nothing() {
         "git checkout other -- .",
         "git restore -s other .",
         "git switch -f other",
+        "git branch -D other",
+        "git stash drop",
+        "git push --force",
+        "git fetch && git push --force-with-lease",
     ] {
         assert!(ask(&folder.0, command).is_some(), "{command}");
         assert!(!mark.exists(), "{command} fetched");
@@ -1127,4 +1509,262 @@ fn an_inherited_way_to_match_paths_can_be_turned_off_in_the_command() {
         engine.env("GIT_LITERAL_PATHSPECS", "1");
     });
     assert_eq!(answer(&output).unwrap().0, "ask");
+}
+
+#[test]
+fn the_question_names_the_commits_stashes_and_worktrees_that_would_go() {
+    let question = |folder: &Folder, command| {
+        let (_, reason) = ask(&folder.0, command).unwrap();
+        // The short names of the commits differ in every run.
+        let mut words: Vec<_> = reason.split(' ').collect();
+        words.retain(|word| {
+            let name = word.trim_start_matches('"');
+            name.len() < 7 || !name.chars().all(|letter| letter.is_ascii_hexdigit())
+        });
+        words.join(" ")
+    };
+    let folder = Folder::new("branches named");
+    repository(&folder.0, "branches");
+    let lost = "that no other branch, branch of a remote or tag has";
+    let of = |branch: &str| format!("1 commit of \"{branch}\" {lost}: ");
+    for (command, expected) in [
+        ("git branch -D topic", format!("`git branch -D` would lose {}topic\".", of("topic"))),
+        (
+            "git switch -C topic main",
+            format!("`git switch -C` would lose {}topic\".", of("topic")),
+        ),
+        (
+            "git checkout topic && git reset --hard main",
+            format!("`git reset --hard` would lose {}topic\".", of("topic")),
+        ),
+        (
+            "git merge topic; git branch -D topic",
+            format!(
+                "Bonsai's guard cannot tell whether this would lose {}topic\": an earlier part of the command may fail.",
+                of("topic")
+            ),
+        ),
+        (
+            "git checkout shared && git commit --amend",
+            "`git commit --amend` would replace a commit that a remote already has: shared\".".to_owned(),
+        ),
+        (
+            "git gc --prune=now",
+            "`git gc --prune=now` would destroy the commits and files that no branch, tag or reflog entry reaches, \
+             which git could still bring back."
+                .to_owned(),
+        ),
+    ] {
+        assert_eq!(question(&folder, command), expected, "{command}");
+    }
+
+    // Each with the branch that loses it, or both when they stand at the same one.
+    let several = question(&folder, "git branch -D twin topic twin-too");
+    let both = "1 commit of \"twin\", \"twin-too\"";
+    let expected = format!(
+        "`git branch -D` would lose {}topic\". `git branch -D` would lose {both} {lost}: twin\".",
+        of("topic")
+    );
+    assert_eq!(several, expected);
+    let mirrored = question(&folder, "git push --mirror && git branch -D topic");
+    assert!(!mirrored.contains("git branch -D"), "{mirrored}");
+    let nowhere = question(
+        &folder,
+        "git push --delete origin topic && git branch -D topic",
+    );
+    assert!(nowhere.contains("`git branch -D` would lose"), "{nowhere}");
+
+    let folder = Folder::new("rewritten named");
+    repository(&folder.0, "rewritten");
+    let gone = "1 commit would go that no other branch there has: first\".";
+    for (command, expected) in [
+        (
+            "git push --force",
+            format!(
+                "`git push --force` would overwrite \"topic\" on the remote \"origin\", whatever is there by now. As this \
+                 clone last saw it, {gone}"
+            ),
+        ),
+        (
+            "git commit --allow-empty -m more && git reset --hard HEAD~1",
+            "`git reset --hard` would lose a commit that an earlier part of the command makes.".to_owned(),
+        ),
+        (
+            "git reset --hard HEAD~1 && git clean -fd",
+            format!("`git reset --hard` would lose {}again\".", of("topic")),
+        ),
+        (
+            "git push origin :topic",
+            format!(
+                "`git push --delete` would delete \"topic\" on the remote \"origin\", whatever is there by now. As this \
+                 clone last saw it, {gone}"
+            ),
+        ),
+        (
+            "git push -f origin main",
+            "`git push --force` would overwrite \"main\" on the remote \"origin\", whatever is there by now. As this \
+             clone last saw it, no commit would go."
+                .to_owned(),
+        ),
+        (
+            "git push -f origin other",
+            "`git push --force` would overwrite \"other\" on the remote \"origin\", whatever is there by now. This clone \
+             has not seen it there."
+                .to_owned(),
+        ),
+        (
+            "git push --mirror backup",
+            "`git push --mirror` would overwrite what is on the remote \"backup\", whatever is there by now. The guard \
+             cannot tell which commits would go: it may reach any branch."
+                .to_owned(),
+        ),
+        (
+            "git push --force-with-lease",
+            "`git push --force-with-lease` would take 1 commit from \"topic\" on the remote \"origin\" that no other \
+             branch there has: first\"."
+                .to_owned(),
+        ),
+        (
+            "git fetch && git push --force-with-lease",
+            "Bonsai's guard cannot tell whether this would take commits from \"topic\" on the remote \"origin\" that \
+             nobody has looked at: an earlier part of the command fetches commits."
+                .to_owned(),
+        ),
+    ] {
+        assert_eq!(question(&folder, command), expected, "{command}");
+    }
+
+    let folder = Folder::new("behind named");
+    repository(&folder.0, "behind");
+    assert_eq!(
+        question(&folder, "git rebase main"),
+        "`git rebase` would replace 1 commit that a remote already has: first\"."
+    );
+
+    let folder = Folder::new("stash named");
+    repository(&folder.0, "stash");
+    let drop = question(&folder, "git stash drop");
+    assert!(
+        drop.starts_with("`git stash drop` would destroy the stash \"WIP on main:"),
+        "{drop}"
+    );
+    assert!(drop.ends_with("with changes to \"a.txt\"."), "{drop}");
+    fs::write(folder.0.join("b.txt"), "work\n").unwrap();
+    git(&folder.0, "stash push -q -m second");
+    assert!(question(&folder, "git stash clear").starts_with(
+        "`git stash clear` would destroy 2 stashes: \"On main: second\", \"WIP on main:"
+    ));
+    // The second one is on top when the first is gone.
+    let both = question(&folder, "git stash drop && git stash drop");
+    let second = "\"On main: second\" with changes to \"b.txt\". `git stash drop` would destroy the stash \"WIP on main:";
+    assert!(both.contains(second), "{both}");
+    let next = question(
+        &folder,
+        "git stash apply && git stash drop && git stash drop",
+    );
+    assert!(next.contains("the stash \"WIP on main:"), "{next}");
+    let kept = question(
+        &folder,
+        "git stash apply 1 && git stash drop && git stash drop",
+    );
+    assert!(
+        kept.ends_with("\"On main: second\" with changes to \"b.txt\"."),
+        "{kept}"
+    );
+    let other = question(&folder, "git stash apply 1 && git stash clear");
+    assert!(other.contains("the stash \"On main: second\""), "{other}");
+    let all = question(&folder, "git stash clear && git stash drop");
+    assert!(
+        !all.contains("cannot tell") && !all.contains("git stash drop"),
+        "{all}"
+    );
+
+    let folder = Folder::new("worktrees named");
+    repository(&folder.0, "worktrees");
+    for (command, expected) in [
+        (
+            "git worktree remove wt/ignored",
+            "destroy files git ignores: \"node_modules/\", \"x.log\" in the worktree \"wt/ignored\".".to_owned(),
+        ),
+        (
+            "git worktree remove --force wt/changed",
+            "destroy uncommitted changes to \"a.txt\" in the worktree \"wt/changed\".".to_owned(),
+        ),
+        (
+            "git worktree remove wt/detached",
+            format!("lose 1 commit of the worktree \"wt/detached\" {lost}: detached\"."),
+        ),
+        (
+            "git worktree remove gone",
+            format!("lose 1 commit of the worktree \"gone\" {lost}: gone\"."),
+        ),
+        (
+            "git worktree remove wt/rebasing",
+            "destroy the rebase that is in progress in the worktree \"wt/rebasing\", with any change that git put aside \
+             for it."
+                .to_owned(),
+        ),
+    ] {
+        let expected = format!("`git worktree remove` would {expected}");
+        assert_eq!(question(&folder, command), expected, "{command}");
+    }
+    // No branch loses it.
+    let (_, reason) = ask(&folder.0.join("wt/detached"), "git reset --hard main").unwrap();
+    assert!(
+        reason.contains("would lose 1 commit that no other branch"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn the_output_stays_whole_and_within_its_budget() {
+    let folder = Folder::new("cap");
+    repository(&folder.0, "clean");
+    // Each of these characters takes eight in the question, and nine in its JSON.
+    let name = |start: &str| format!("{start}{}", "\u{202e}".repeat(40));
+    for number in 0..6 {
+        fs::write(folder.0.join(name(&format!("tracked{number}"))), "x\n").unwrap();
+    }
+    git(&folder.0, "add .");
+    git(&folder.0, "commit -q -m odd");
+    for number in 0..6 {
+        fs::write(folder.0.join(name(&format!("tracked{number}"))), "work\n").unwrap();
+        fs::write(folder.0.join(name(&format!("new{number}"))), "work\n").unwrap();
+    }
+    let output = |command: &str| {
+        let output = guard_on(&input(command, &folder.0, false).to_string(), |_| {});
+        let length = String::from_utf8(output.stdout.clone())
+            .unwrap()
+            .chars()
+            .count();
+        assert!(length < 5_000, "{length} characters");
+        let (decision, reason) = answer(&output).unwrap();
+        assert_eq!(decision, "ask");
+        reason
+    };
+    let few = output("git reset --hard; git checkout .; git clean -fd");
+    assert!(
+        few.starts_with("`git reset --hard` would destroy uncommitted changes to \"tracked0"),
+        "{few}"
+    );
+    let all_but = |number| format!("git checkout -- . ':!tracked{number}*'; ");
+    let more = output(
+        &((0..6).map(all_but).collect::<String>()
+            + "git restore .; git clean -fd; git checkout -f; git reset --hard"),
+    );
+    assert!(more.contains(" There is no room for "), "{more}");
+    assert!(more.ends_with(" more of what it would do."), "{more}");
+
+    // Many branches at one commit are one reason, which nothing else shortens.
+    git(&folder.0, "stash -q");
+    let names = (0..8).map(|number| format!("{number:x>90}"));
+    let names = Vec::from_iter(names).join(" ");
+    git(&folder.0, "checkout -q --detach");
+    git(&folder.0, "commit -q --allow-empty -m theirs");
+    for name in names.split(' ') {
+        git(&folder.0, &format!("branch {name}"));
+    }
+    git(&folder.0, "checkout -q main");
+    let many = output(&format!("git branch -D {names}"));
+    assert!(many.contains(" and 3 more that no other"), "{many}");
 }
