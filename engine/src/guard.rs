@@ -227,31 +227,7 @@ impl Listed {
         if let Some(why) = self.unclear {
             return Err(why);
         }
-        if !matches!(
-            self.form.destroys,
-            Destroys::Changes(_) | Destroys::Untracked { .. }
-        ) {
-            let changed = self.before.changed || !steps.is_empty();
-            let destroys = &self.form.destroys;
-            return history::losses(repository, steps, self.chain, destroys, changed);
-        }
-        let (work, in_the_way) = repository.at_risk(self)?;
-        let undone = |step: &Step| matches!(step.act, commits::Act::Resets { keeps: true, .. });
-        let undone = if steps.iter().any(undone) {
-            history::losses(repository, steps, self.chain, &self.form.destroys, false)?
-        } else {
-            Vec::new()
-        };
-        let fetches = "an earlier part of the command fetches commits";
-        let works = [(work, None), (in_the_way, Some(fetches))].into_iter();
-        Ok(works
-            .filter(|(work, _)| !work.is_empty())
-            .map(|(work, unsure)| Loss {
-                what: format!("destroy {}", work.describe()),
-                unsure,
-            })
-            .chain(undone)
-            .collect())
+        history::losses(repository, steps, self)
     }
 }
 
@@ -264,8 +240,6 @@ struct Before {
     staged: bool,
     /// Staged files that git ignores.
     ignored: bool,
-    /// Moved `HEAD`, so a commit named after it is another one by now.
-    moved: bool,
     fetched: Fetched,
 }
 
@@ -362,7 +336,6 @@ fn find(command: &str, folder: Option<&str>) -> Option<(Vec<Listed>, Vec<Step>)>
                 if !reads && !HARMLESS.contains(&call.subcommand) {
                     let moves = MOVERS.contains(&call.subcommand);
                     before.changed = true;
-                    before.moved |= moves;
                     before.staged |= !moves && !call.restores_from_head();
                     before.ignored |= call.adds_ignored(at > 0, &words[at..]);
                 }
@@ -441,7 +414,6 @@ fn find(command: &str, folder: Option<&str>) -> Option<(Vec<Listed>, Vec<Step>)>
                 chain: command.chain,
             });
             before.changed |= moves || restages;
-            before.moved |= moves;
         }
         acts.extend(commits::acts(&call).into_iter().map(|act| Step {
             act,

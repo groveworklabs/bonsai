@@ -1,7 +1,7 @@
 //! Reads what a listed form would destroy in the repository it runs in.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, Read};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,8 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use super::forms::{Destroys, Loses, Overwrite, hides_word, pathspecs};
-use super::{Fetched, Listed, Loss};
+use super::history::{FETCHES, History, Tip};
+use super::{Fetched, IN_VARIABLE, Listed, Loss};
 use crate::shell::UNKNOWN;
 
 /// Enough to name what would be lost; the rest is only counted.
@@ -128,6 +129,8 @@ pub(super) struct Worktree {
 /// Why git gave no answer. The guard then asks, and gives the reason.
 pub(super) type Failure = &'static str;
 pub(super) const FAILED: Failure = "git cannot read this repository";
+/// Git found nothing, where it says so apart from a failure.
+const NO_MATCH: Failure = "git finds nothing";
 const SLOW: Failure = "git did not answer in time";
 
 /// Where the files come from that git puts in the folder.
@@ -135,8 +138,8 @@ enum Source {
     Index,
     Head,
     Commit(String),
-    /// A commit that only the shell knows, or that the guard cannot look up.
-    Hidden,
+    /// A commit that the guard does not know, for this reason.
+    Unknown(Failure),
     /// A name that an earlier fetch may move.
     Fetched,
     /// A name that git does not know here.
@@ -146,25 +149,30 @@ enum Source {
 }
 
 impl Repository<'_> {
-    /// What a listed form would destroy, and what it may if a commit that is not here yet has a file in its place.
-    pub(super) fn at_risk(&self, listed: &Listed) -> Result<(Work, Work), Failure> {
+    /// The files that a listed form would destroy where the earlier parts of the command leave the repository.
+    pub(super) fn at_risk(
+        &self,
+        listed: &Listed,
+        history: &mut History,
+    ) -> Result<Vec<Loss>, Failure> {
         self.top()?;
-        let (within, mut work, in_its_way) = match &listed.form.destroys {
+        let before = &listed.before;
+        let (within, mut work, doubtful, why) = match &listed.form.destroys {
             Destroys::Changes(overwrite) => {
-                let overwrite = self.decide(overwrite, listed.before.fetched)?;
+                let overwrite = self.decide(overwrite, before.fetched, Some(history))?;
                 if overwrite.loses == Loses::Nothing {
                     return if self.removes_submodule(&overwrite)? {
                         Err(IN_SUBMODULE)
                     } else {
-                        Ok((Work::default(), Work::default()))
+                        Ok(Vec::new())
                     };
                 }
-                let (work, in_its_way) = self.overwritten(listed, &overwrite)?;
+                let (work, doubtful, why) = self.overwritten(listed, &overwrite, history)?;
                 // Git keeps a change that is not staged, and no earlier part has staged one.
-                if overwrite.loses == Loses::Staged && !listed.before.staged {
-                    return Ok((work, in_its_way));
+                if overwrite.loses == Loses::Staged && !before.staged {
+                    return Ok(losses(work, doubtful, why));
                 }
-                (overwrite.paths, work, in_its_way)
+                (overwrite.paths, work, doubtful, why)
             }
             Destroys::Untracked {
                 forced,
@@ -178,38 +186,239 @@ impl Repository<'_> {
                     "clean.requireForce",
                 ];
                 if !forced && self.git(&setting)? != "false\n" {
-                    return Ok((Work::default(), Work::default()));
+                    return Ok(Vec::new());
                 }
                 self.names_no_filter()?;
+                let laid = history.laid();
+                let commits = laid.as_ref().and_then(Option::as_deref);
                 // With force given twice, it removes a submodule that an earlier part took out of the index.
                 let twice = options.iter().filter(|option| *option == "-f").count() > 1;
-                if listed.before.changed
-                    && (twice || listed.recurses)
-                    && !self.submodules(&[])?.is_empty()
+                if (twice || listed.recurses)
+                    && (before.changed || laid.is_some())
+                    && self.may_lack_submodule(commits.filter(|_| !before.changed))?
                 {
                     return Err(IN_SUBMODULE);
                 }
-                // The dry run comes first and nothing in `options` undoes it: `clean` builds them, one by one.
-                let mut dry_run = vec!["clean", "--dry-run"];
-                dry_run.extend(options.iter().map(String::as_str));
-                dry_run.push("--");
-                dry_run.extend(paths.iter().map(String::as_str));
-                let listing = self.git(&dry_run)?;
-                let names = listing
-                    .lines()
-                    .filter_map(|line| line.strip_prefix("Would remove "));
-                let work = Work {
-                    untracked: names.map(str::to_owned).collect(),
+                let mut work = Work {
+                    untracked: self.cleaned(options, paths)?,
                     ..Work::default()
                 };
-                (paths.clone(), work, Work::default())
+                let mut doubtful = Work::default();
+                if laid.is_some() {
+                    let exposed = self.exposed(options, paths, &work.untracked, commits)?;
+                    // A mix may leave out any of them, and a fetch may bring other rules.
+                    if history.lays_one() {
+                        work.untracked.extend(exposed.untracked);
+                        work.ignored = exposed.ignored;
+                    } else {
+                        doubtful = exposed;
+                    }
+                }
+                (paths.clone(), work, doubtful, history.doubt())
             }
-            _ => return Ok((Work::default(), Work::default())),
+            _ => return Ok(Vec::new()),
         };
-        if listed.before.changed {
+        if before.changed {
             work.changed.extend(self.changed(&within, Loses::All)?);
         }
-        Ok((work, in_its_way))
+        Ok(losses(work, doubtful, why))
+    }
+
+    /// The files that `git clean` would remove now, with these options and paths.
+    fn cleaned(&self, options: &[String], paths: &[String]) -> Result<BTreeSet<String>, Failure> {
+        // The dry run comes first and nothing in `options` undoes it: `clean` builds them, one by one.
+        let mut dry_run = vec!["clean", "--dry-run"];
+        dry_run.extend(options.iter().map(String::as_str));
+        dry_run.push("--");
+        dry_run.extend(paths.iter().map(String::as_str));
+        let listing = self.git(&dry_run)?;
+        let names = listing
+            .lines()
+            .filter_map(|line| line.strip_prefix("Would remove "));
+        Ok(names.map(str::to_owned).collect())
+    }
+
+    /// What `git clean` would remove besides what it would `now`, with the files of these commits in the folder or mixed
+    /// there. They may ignore less, or have a file in a folder that only holds others now. Without a list it may be any.
+    fn exposed(
+        &self,
+        options: &[String],
+        paths: &[String],
+        now: &BTreeSet<String>,
+        commits: Option<&[&str]>,
+    ) -> Result<Work, Failure> {
+        let mut work = Work::default();
+        let Some(head) = self.commit("HEAD")? else {
+            return Ok(work);
+        };
+        let others = commits.unwrap_or_default();
+        let has = |letter: &str| options.iter().any(|option| option == letter);
+        // Below a path, git goes into every folder.
+        let everywhere = has("-d") || !paths.is_empty();
+        let folders = ["-d".to_owned()];
+        if !everywhere {
+            let all = self.cleaned(&[options, &folders].concat(), paths)?;
+            work.untracked = beside(all, now);
+        }
+        if !has("-x") {
+            let all = others.iter().copied().chain([head.as_str()]);
+            let rules = self.ignore_rules(&all.collect())?;
+            let here = &rules[head.as_str()];
+            let there = others.iter().map(|commit| &rules[commit]);
+            let there: BTreeSet<_> = there.filter(|there| *there != here).collect();
+            if commits.is_none() || !there.is_empty() {
+                let own = self.own_rules()?;
+                // The rules of a commit take the place of those in the folder, and the user's options count after them.
+                let cleaned = |kind: &str, rules: &[String]| {
+                    let given = options.iter().filter(|option| *option != "-X").cloned();
+                    let kind = [kind.to_owned()];
+                    let options = [&kind, &own[..], rules, &folders, &given.collect::<Vec<_>>()];
+                    self.cleaned(&options.concat(), paths)
+                };
+                let kind = if has("-X") { "-X" } else { "-x" };
+                let here = cleaned(kind, here)?;
+                let mut all = BTreeSet::new();
+                if commits.is_none() {
+                    all = cleaned("-x", &[])?;
+                }
+                for rules in there {
+                    all.extend(cleaned(kind, rules)?);
+                }
+                let names = if has("-X") {
+                    &mut work.untracked
+                } else {
+                    &mut work.ignored
+                };
+                names.extend(beside(all, &here));
+            }
+        }
+        // Without `-d`, it goes only into a folder that has a tracked file.
+        if commits.is_some() && !everywhere {
+            fn folder(name: &str) -> Option<&str> {
+                let above = || name.rsplit_once('/').map(|(folder, _)| folder);
+                name.strip_suffix('/').or_else(above)
+            }
+            let names = work.untracked.iter().chain(&work.ignored);
+            let within: BTreeSet<_> = names.filter_map(|name| folder(name)).collect();
+            let mut tracked = BTreeSet::new();
+            for commit in others {
+                let listing = [
+                    "--literal-pathspecs",
+                    "ls-tree",
+                    "-d",
+                    "-t",
+                    "--name-only",
+                    "-z",
+                ];
+                let listing = listing.into_iter().chain([*commit, "--"]);
+                let folders =
+                    self.git(&listing.chain(within.iter().copied()).collect::<Vec<_>>())?;
+                tracked.extend(folders.split_terminator('\0').map(str::to_owned));
+            }
+            for names in [&mut work.untracked, &mut work.ignored] {
+                names.retain(|name| folder(name).is_none_or(|folder| tracked.contains(folder)));
+            }
+        }
+        Ok(work)
+    }
+
+    /// The rules in each `.gitignore` of these commits, as options of `git clean`. Those deeper down come later and count
+    /// more.
+    fn ignore_rules<'c>(
+        &self,
+        commits: &BTreeSet<&'c str>,
+    ) -> Result<BTreeMap<&'c str, Vec<String>>, Failure> {
+        // Settings may change what it prints.
+        let mut search = vec![
+            "grep",
+            "--no-recurse-submodules",
+            "--no-color",
+            "--no-line-number",
+            "--no-column",
+            "--full-name",
+            "--text",
+            "--basic-regexp",
+            "-z",
+            "-e",
+            ".",
+        ];
+        search.extend(commits);
+        search.extend(["--", ":(top,glob)**/.gitignore"]);
+        let lines = match self.search(&search) {
+            Err(NO_MATCH) => String::new(),
+            lines => lines?,
+        };
+        let of = |commit: &str| {
+            let mut rules: Vec<_> = lines
+                .lines()
+                .filter_map(|line| {
+                    line.strip_prefix(commit)?
+                        .strip_prefix(':')?
+                        .split_once('\0')
+                })
+                .collect();
+            rules.sort_by_key(|(file, _)| file.matches('/').count());
+            let rules = rules.into_iter();
+            rules
+                .filter_map(|(file, rule)| exclusion(file, rule))
+                .collect()
+        };
+        Ok(commits.iter().map(|commit| (*commit, of(commit))).collect())
+    }
+
+    /// The rules that are in no commit, in the same form: first those of the user, which count less than those of the
+    /// repository.
+    fn own_rules(&self) -> Result<Vec<String>, Failure> {
+        let named = match self.git(&["config", "--type=path", "core.excludesFile"]) {
+            Ok(name) => Some(self.top()?.join(name.trim_end_matches('\n'))),
+            Err(FAILED) => {
+                let folder = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+                let folder = folder("XDG_CONFIG_HOME").map(PathBuf::from);
+                let home = || Some(PathBuf::from(std::env::var_os("HOME")?).join(".config"));
+                folder.or_else(home).map(|folder| folder.join("git/ignore"))
+            }
+            Err(why) => return Err(why),
+        };
+        let mut rules = Vec::new();
+        for file in named
+            .into_iter()
+            .chain([self.common()?.join("info/exclude")])
+        {
+            // Anything else might never end.
+            if !file.is_file() {
+                continue;
+            }
+            let mut text = Vec::new();
+            let read = std::fs::File::open(file)
+                .and_then(|file| file.take(LARGEST_LISTING).read_to_end(&mut text));
+            if read.is_err() || text.len() as u64 == LARGEST_LISTING {
+                return Err("it cannot read which files the user's own rules ignore");
+            }
+            let text = String::from_utf8_lossy(&text);
+            rules.extend(
+                text.lines()
+                    .filter_map(|line| exclusion(".gitignore", line)),
+            );
+        }
+        Ok(rules)
+    }
+
+    /// Whether one of these commits lacks a submodule that is checked out. Without a list it may be any.
+    fn may_lack_submodule(&self, commits: Option<&[&str]>) -> Result<bool, Failure> {
+        let submodules = self.submodules(&[])?;
+        if submodules.is_empty() {
+            return Ok(false);
+        }
+        let Some(commits) = commits else {
+            return Ok(true);
+        };
+        for commit in commits {
+            let kinds = self.kinds(commit, submodules.iter().map(String::as_str))?;
+            if kinds.iter().filter(|kind| *kind == "commit").count() < submodules.len() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether a switch that keeps every change has something else in a submodule's place, as far as the names tell
@@ -218,16 +427,24 @@ impl Repository<'_> {
         if self.submodules(&[])?.is_empty() {
             return Ok(false);
         }
-        match self.source(switch, Fetched::Nothing)? {
-            Source::Commit(commit) => self.replaces_submodule(&commit, &[]),
+        let name = switch.from.as_deref();
+        let name = name.filter(|name| !name.contains(UNKNOWN));
+        match name.map(|name| self.branch(name)).transpose()? {
+            Some(Source::Commit(commit)) => self.replaces_submodule(&commit, &[]),
             _ => Ok(false),
         }
     }
 
-    /// The same as `at_risk` for files that git overwrites.
-    fn overwritten(&self, listed: &Listed, overwrite: &Overwrite) -> Result<(Work, Work), Failure> {
+    /// The files that git overwrites, those it may, and why the guard cannot tell.
+    fn overwritten(
+        &self,
+        listed: &Listed,
+        overwrite: &Overwrite,
+        history: &mut History,
+    ) -> Result<(Work, Work, Failure), Failure> {
         let mut work = Work::default();
-        let mut in_its_way = Work::default();
+        let mut doubtful = Work::default();
+        let mut why = FETCHES;
         let Overwrite {
             paths,
             loses,
@@ -236,14 +453,9 @@ impl Repository<'_> {
         } = overwrite;
         self.names_no_filter()?;
         let before = &listed.before;
-        let source = self.source(overwrite, before.fetched)?;
-        let relative = |name: &str| {
-            name != "HEAD" && (name.contains(['@', '~', '^']) || name.contains("HEAD"))
-        };
-        let relocated = before.moved && overwrite.from.as_deref().is_some_and(relative);
+        let source = self.source(overwrite, before.fetched, history)?;
         // What was staged may have put something else in a submodule's place.
-        let reaches = matches!(source, Source::Hidden | Source::Fetched)
-            || relocated
+        let reaches = matches!(source, Source::Unknown(_) | Source::Fetched)
             || listed.recurses
             || before.staged
             || self.recurses()?;
@@ -261,16 +473,11 @@ impl Repository<'_> {
             _ => {}
         }
         work.changed = self.changed(paths, *loses)?;
-        // Git stops at these when it is careful.
-        let untracked = || {
-            if *careful {
-                return Ok(BTreeSet::new());
-            }
-            self.untracked(paths, before.ignored)
-        };
         match &source {
-            Source::Fetched => in_its_way.untracked = untracked()?,
-            Source::Hidden => work.untracked = untracked()?,
+            // Git stops at one of these when it is careful.
+            Source::Fetched | Source::Unknown(_) if !careful => {
+                doubtful.untracked = self.untracked(paths, false)?;
+            }
             Source::Commit(commit) => work.untracked = self.in_the_way(commit, paths, *careful)?,
             // The listed changes leave out a file that git was told to stop tracking, because the index keeps that.
             Source::Head if *loses == Loses::Unstaged => {
@@ -278,30 +485,68 @@ impl Repository<'_> {
             }
             _ => {}
         }
+        // A file that the index then holds is a change to it.
+        let indexed = history.indexed()?;
+        if let Some(commit) = indexed.as_ref().and_then(Tip::exact) {
+            work.untracked
+                .extend(self.in_the_way(commit, paths, false)?);
+        }
+        let doubt = match source {
+            Source::Unknown(doubt) => Some(doubt),
+            _ => indexed
+                .filter(|tip| tip.exact().is_none())
+                .map(|_| history.doubt()),
+        };
+        // The commit may track a file that this one ignores, and git overwrites those in any case.
+        if let Some(doubt) = doubt {
+            why = doubt;
+            let everywhere = [":/".to_owned()];
+            let paths = if paths.is_empty() {
+                &everywhere
+            } else {
+                &paths[..]
+            };
+            doubtful.ignored = self.cleaned(&["-d", "-X"].map(str::to_owned), paths)?;
+        }
         if before.staged {
-            in_its_way = Work::default();
+            doubtful.untracked.clear();
             work.untracked
                 .extend(self.untracked(paths, before.ignored)?);
-        } else if relocated {
-            in_its_way = Work::default();
-            work.untracked.extend(untracked()?);
         }
-        Ok((work, in_its_way))
+        Ok((work, doubtful, why))
     }
 
-    /// Where the files come from, by the names that git knows now.
-    fn source(&self, overwrite: &Overwrite, fetched: Fetched) -> Result<Source, Failure> {
+    /// Where the files come from, by the names that git knows where the form runs.
+    fn source(
+        &self,
+        overwrite: &Overwrite,
+        fetched: Fetched,
+        history: &mut History,
+    ) -> Result<Source, Failure> {
         let Some(name) = overwrite.from.as_deref() else {
             return Ok(Source::Index);
         };
-        if name.contains(UNKNOWN) || names_shared_commit(name) {
-            return Ok(Source::Hidden);
+        if name.contains(UNKNOWN) {
+            return Ok(Source::Unknown(IN_VARIABLE));
+        }
+        if names_shared_commit(name) {
+            return Ok(Source::Unknown(
+                "the guard does not look up the commit that two branches share",
+            ));
         }
         if self.may_move(name, fetched)? {
             return Ok(Source::Fetched);
         }
         if name == "HEAD" {
             return Ok(Source::Head);
+        }
+        // A switch takes a branch before anything else.
+        let branch = overwrite.switches.then(|| format!("refs/heads/{name}"));
+        for name in branch.iter().map(String::as_str).chain([name]) {
+            if let Some(tip) = history.names(name)? {
+                let commit = tip.exact().map(str::to_owned);
+                return Ok(commit.map_or_else(|| Source::Unknown(history.doubt()), Source::Commit));
+            }
         }
         if overwrite.switches {
             return self.branch(name);
@@ -444,6 +689,19 @@ impl Repository<'_> {
         if submodules.is_empty() {
             return Ok(false);
         }
+        let within = submodules.iter().flat_map(|name| {
+            let above = name.match_indices('/').map(|(end, _)| &name[..end]);
+            above.chain([name.as_str()])
+        });
+        Ok(self.kinds(tree, within)?.iter().any(|kind| kind == "blob"))
+    }
+
+    /// What kind of thing a tree has at each of these names, as far as it has one.
+    fn kinds<'n>(
+        &self,
+        tree: &'n str,
+        names: impl Iterator<Item = &'n str>,
+    ) -> Result<Vec<String>, Failure> {
         // The names are git's own, and one may look like a pattern.
         let mut arguments = vec![
             "--literal-pathspecs",
@@ -454,13 +712,12 @@ impl Repository<'_> {
             tree,
             "--",
         ];
-        for name in &submodules {
-            arguments.extend(name.match_indices('/').map(|(end, _)| &name[..end]));
-            arguments.push(name);
-        }
+        arguments.extend(names);
         let entries = self.git(&arguments)?;
-        let mut entries = entries.split_terminator('\0');
-        Ok(entries.any(|entry| entry.split(' ').nth(1) == Some("blob")))
+        let kinds = entries
+            .split_terminator('\0')
+            .filter_map(|entry| entry.split(' ').nth(1));
+        Ok(kinds.map(str::to_owned).collect())
     }
 
     /// Whether a form only switches to a branch, and nothing shows that it destroys anything.
@@ -480,7 +737,7 @@ impl Repository<'_> {
         }
         // Behind another program, a name that git does not know here may be a file.
         let known = |name: &str| listed.unclear.is_none() || self.is_tree(name) == Ok(true);
-        self.decide(overwrite, listed.before.fetched)
+        self.decide(overwrite, listed.before.fetched, None)
             .is_ok_and(|decided| {
                 decided.loses == Loses::Nothing
                     && decided.from.as_deref().is_some_and(known)
@@ -489,7 +746,12 @@ impl Repository<'_> {
     }
 
     /// Tells the commit from the paths where no `--` does, as git does. Alone, it is a branch to switch to.
-    fn decide(&self, overwrite: &Overwrite, fetched: Fetched) -> Result<Overwrite, Failure> {
+    fn decide(
+        &self,
+        overwrite: &Overwrite,
+        fetched: Fetched,
+        history: Option<&History>,
+    ) -> Result<Overwrite, Failure> {
         let taken = |from: Option<&str>, paths: Vec<String>| Overwrite {
             from: from.map(str::to_owned),
             paths,
@@ -516,8 +778,9 @@ impl Repository<'_> {
             let from = if often { "HEAD" } else { "\0" };
             return Ok(taken(Some(from), vec![":/".to_owned()]));
         }
-        let is_commit =
-            names_shared_commit(first) || (!first.starts_with(':') && self.is_tree(first)?);
+        let is_commit = names_shared_commit(first)
+            || history.is_some_and(|history| history.made(first))
+            || (!first.starts_with(':') && self.is_tree(first)?);
         if rest.is_empty() && (is_commit || !self.is_tracked(first)?) {
             return Ok(Overwrite {
                 from: Some(first.clone()),
@@ -839,6 +1102,12 @@ impl Repository<'_> {
 
     /// What a git command prints. A listing longer than the guard reads is a failure, because what is cut off may matter.
     pub(super) fn git(&self, arguments: &[&str]) -> Result<String, Failure> {
+        let answer = self.search(arguments);
+        answer.map_err(|why| if why == NO_MATCH { FAILED } else { why })
+    }
+
+    /// The same for a command that may find nothing, which is then a failure of its own.
+    fn search(&self, arguments: &[&str]) -> Result<String, Failure> {
         let folders = self.folder.into_iter();
         let folders = folders.chain(self.within.iter().map(String::as_str));
         // An empty word stands between the two.
@@ -909,6 +1178,7 @@ impl Repository<'_> {
             Some(listing) if status.success() => {
                 String::from_utf8(listing).map_err(|_| "git lists a name that is not in UTF-8")
             }
+            Some(_) if status.code() == Some(1) => Err(NO_MATCH),
             Some(_) => Err(FAILED),
         }
     }
@@ -917,6 +1187,69 @@ impl Repository<'_> {
 /// Whether a name such as `main...topic` stands for the commit that two branches share, which `rev-parse` cannot verify.
 fn names_shared_commit(name: &str) -> bool {
     name.contains("...")
+}
+
+/// Those that are not in `known`, by themselves or with their whole folder.
+fn beside(names: BTreeSet<String>, known: &BTreeSet<String>) -> BTreeSet<String> {
+    let folders: Vec<_> = known.iter().filter(|name| name.ends_with('/')).collect();
+    let is_known = |name: &String| {
+        known.contains(name)
+            || folders
+                .iter()
+                .any(|folder| name.starts_with(folder.as_str()))
+    };
+    names.into_iter().filter(|name| !is_known(name)).collect()
+}
+
+/// A line of a `.gitignore` as the option of `git clean` that means the same.
+fn exclusion(file: &str, line: &str) -> Option<String> {
+    let folder = file.strip_suffix(".gitignore")?;
+    // An editor may put a mark before the first line.
+    let line = line.trim_start_matches('\u{feff}');
+    let kept = line.trim_end_matches(' ');
+    // A backslash keeps the space behind it.
+    let kept = if kept.ends_with('\\') {
+        line.get(..=kept.len()).unwrap_or(kept)
+    } else {
+        kept
+    };
+    if kept.is_empty() || kept.starts_with('#') {
+        return None;
+    }
+    if folder.is_empty() {
+        return Some(format!("--exclude={kept}"));
+    }
+    let (not, rule) = match kept.strip_prefix('!') {
+        Some(rule) => ("!", rule),
+        None => ("", kept),
+    };
+    let mut place = String::new();
+    for letter in folder.chars() {
+        if ['\\', '*', '?', '['].contains(&letter) {
+            place.push('\\');
+        }
+        place.push(letter);
+    }
+    // Without a slash inside, it counts at any depth.
+    let depth = if rule.strip_suffix('/').unwrap_or(rule).contains('/') {
+        ""
+    } else {
+        "**/"
+    };
+    let rule = rule.strip_prefix('/').unwrap_or(rule);
+    Some(format!("--exclude={not}/{place}{depth}{rule}"))
+}
+
+/// What the question says about these files, of which the last may be lost.
+fn losses(work: Work, doubtful: Work, why: Failure) -> Vec<Loss> {
+    [(work, None), (doubtful, Some(why))]
+        .into_iter()
+        .filter(|(work, _)| !work.is_empty())
+        .map(|(work, unsure)| Loss {
+            what: format!("destroy {}", work.describe()),
+            unsure,
+        })
+        .collect()
 }
 
 /// Gives a failure that says only that git failed the words that fit where it did.
