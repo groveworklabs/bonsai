@@ -158,9 +158,29 @@ pub(super) struct Form {
 }
 
 /// The subcommand in the name of a program such as `git-reset`, which git keeps in a folder of its own.
-pub(super) fn dashed(word: &Word) -> Option<&str> {
-    let name = word.text.rsplit('/').next()?;
-    name.trim_start_matches(['=', '{']).strip_prefix("git-")
+pub(super) fn dashed(word: &Word) -> Option<&'static str> {
+    let program = word.program();
+    [
+        "reset",
+        "clean",
+        "checkout",
+        "restore",
+        "switch",
+        "branch",
+        "commit",
+        "filter-branch",
+        "filter-repo",
+        "gc",
+        "prune",
+        "push",
+        "rebase",
+        "reflog",
+        "rm",
+        "stash",
+        "worktree",
+    ]
+    .into_iter()
+    .find(|name| program.strip_prefix("git-") == Some(name))
 }
 
 /// What a call of git says.

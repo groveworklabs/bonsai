@@ -643,7 +643,7 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
                 "--no-merged",
             ];
             let names = ["--message", "--file", "--local-user", "--sort", "--format"];
-            let given = Given::new(&before, "mFu", &[&names[..], &asks].concat());
+            let given = Given::new(&before, "mFu", &names);
             if given.has("d", "--delete") || given.has("f", "--force") {
                 return vec![Act::Forgets { tags: true }];
             }

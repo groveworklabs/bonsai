@@ -325,6 +325,8 @@ fn worktrees(folder: &Path) {
     };
     write(".git/info/exclude");
     fs::write(folder.join(".git/info/exclude"), "/wt/\nnode_modules/\n").unwrap();
+    fs::write(folder.join("a.txt"), "work\n").unwrap();
+    git(folder, "stash -q");
     for name in ["clean", "changed", "new", "ignored", "both", "rebasing"] {
         git(folder, &format!("worktree add -q -b {name} wt/{name}"));
     }
@@ -571,7 +573,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1705);
+    assert_eq!(rows.len(), 1722);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states

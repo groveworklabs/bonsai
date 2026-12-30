@@ -185,6 +185,8 @@ struct History<'a> {
     stashes: Option<Vec<usize>>,
     /// The places on that list of those whose changes are in the folder again.
     applied: BTreeSet<usize>,
+    /// The work trees that a step put the changes of a stash in.
+    unstashed: BTreeSet<String>,
     /// What a step made a branch from, which it follows when that is a branch of a remote.
     starts: BTreeMap<String, String>,
     /// A branch may follow another one than before.
@@ -220,6 +222,7 @@ impl<'a> History<'a> {
             stashed: false,
             stashes: None,
             applied: BTreeSet::new(),
+            unstashed: BTreeSet::new(),
             starts: BTreeMap::new(),
             refollowed: false,
             moved: false,
@@ -424,7 +427,10 @@ impl<'a> History<'a> {
                     }
                 }
             }
-            Act::Unstashes { which, drops } => self.unstash(which.as_deref(), *drops)?,
+            Act::Unstashes { which, drops } => {
+                self.unstash(which.as_deref(), *drops)?;
+                self.unstashed.insert(place);
+            }
             Act::Starts | Act::Stashes => {}
             Act::Follows => self.refollowed = true,
             Act::Moves => self.moved = true,
@@ -1398,6 +1404,9 @@ impl<'a> History<'a> {
             return self.lost(tip.as_slice(), &[], None);
         }
         let place = there.place()?;
+        if self.unstashed.contains(&place) {
+            return Err("an earlier part of the command takes work out of the stash there");
+        }
         let mut losses = match there.held(forced, changed) {
             Ok(held) => Vec::from_iter(held),
             Err(why) => vec![Loss {

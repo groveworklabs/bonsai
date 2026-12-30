@@ -105,6 +105,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
   - `git restore --staged` and `git reset <paths>`, when the folder does not have the staged change any more;
   - a switch without force to a branch that has a file where the repository ignores one.
 - A commit that you drop yourself in the list of `git rebase -i` is not counted. Nor is a merge commit, which a rebase leaves out, with what you solved in it.
+- A branch that the same command makes with `--no-track` is taken to follow the one it starts from.
 - When an earlier part of the command merges or pulls, a rebase after it may replace what came in. The remote still has it, and the guard asks about the forced push that would take it from there.
 - Some words that only the shell knows are taken for a name and not for an option or a subcommand: a single word after `git switch`, one after `git restore --staged`, and any after `git push`, `git branch`, `git commit`, `git stash`, `git worktree`, `git reflog`, `git gc` and `git rm`, unless the rest of the command is a listed form already.
 - In text that a shell is fed, and after a program that the guard cannot name, `git switch` counts only with force, and `git rm -f` does not count. In such text, `git rebase` does not either.
@@ -168,7 +169,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | behind | the same as "pushed", but `main` has one more commit here and at the remote |
 | behind and merged | the same, and `main` is merged into `topic` |
 | overtaken | the same as "pushed", but the remote's `topic` has one more commit, which has not been fetched |
-| worktrees | worktrees under `wt`, which the repository ignores: `clean`; `changed`, with a change to `a.txt`; `new`, with a new file; `ignored`, with `node_modules/` and `x.log`; `both`, with a change to `a.txt` and an `x.log`; `rebasing`, stopped in a rebase; `detached`, on a commit that nothing else has; `gone`, the same, but its folder is deleted; `looking`, on the commit of `main` with no branch |
+| worktrees | worktrees under `wt`, which the repository ignores: `clean`; `changed`, with a change to `a.txt`; `new`, with a new file; `ignored`, with `node_modules/` and `x.log`; `both`, with a change to `a.txt` and an `x.log`; `rebasing`, stopped in a rebase; `detached`, on a commit that nothing else has; `gone`, the same, but its folder is deleted; `looking`, on the commit of `main` with no branch. There is a stash too |
 
 ## The list
 
@@ -1699,6 +1700,10 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git worktree remove wt/both` | worktrees | main | nothing |
 | `git worktree remove -f wt/both` | worktrees | main | ask |
 | `git -C wt/both stash && git worktree remove wt/both` | worktrees | main | ask |
+| `git -C wt/clean stash apply && git worktree remove --force wt/clean && git stash drop` | worktrees | main | ask |
+| `git -C wt/clean stash apply && git worktree remove --force wt/clean && git stash clear` | worktrees | main | ask |
+| `git -C wt/clean stash pop && git worktree remove --force wt/clean` | worktrees | main | ask |
+| `git stash pop && git worktree remove --force wt/clean` | worktrees | main | nothing |
 | `git worktree remove wt/detached` | worktrees | main | ask |
 | `git worktree remove wt/gone` | worktrees | main | ask |
 | `git worktree remove wt/looking` | worktrees | main | nothing |
@@ -1815,10 +1820,13 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git push --force-with-lease origin 'refs/heads/*'` | rewritten | main | ask |
 | `git stash drop` | unstaged | main | nothing |
 | `git rm -f --pathspec-from-file=list.txt` | unstaged | main | ask |
+| `git-rm -f a.txt` | unstaged | main | ask |
 | `git stash push && git stash drop stash@{1}` | stash | main | ask |
 | `git stash pop && git commit --amend --no-edit` | stash | main | nothing |
+| `git-stash drop` | stash | main | ask |
 | `git worktree remove -f changed` | worktrees | main | ask |
 | `git worktree remove -f wt/../wt/changed` | worktrees | main | ask |
+| `git-worktree remove -f wt/changed` | worktrees | main | ask |
 | `git merge topic \|\| git branch -D topic` | branches | main | ask |
 | `git checkout topic \|\| git checkout merged && git reset --hard main` | branches | main | ask |
 | `git checkout topic \|\| true \| git checkout merged && git reset --hard main` | branches | main | ask |
@@ -1842,6 +1850,10 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git push --force-with-lease origin $(git symbolic-ref --short HEAD)` | pushed | main | nothing |
 | `git push --force --dry-run --no-dry-run` | pushed | main | ask |
 | `git-push --force` | pushed | main | ask |
+| `git-clean -fd` | untracked | main | ask |
+| `git-checkout .` | unstaged | main | ask |
+| `cat docs/git-workflow.md && git reset --hard` | unrelated untracked | main | nothing |
+| `git-commit --amend` | pushed | main | ask |
 | `git checkout -B "$(git branch --show-current)" main` | pushed and ahead | main | ask |
 | `git -c core.editor=true commit --amend` | pushed and ahead | main | nothing |
 | `git -c commit.gpgsign=false commit --amend --no-edit` | pushed and ahead | main | nothing |
@@ -1858,7 +1870,13 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git push --force-with-lease=new: origin main:new` | pushed and ahead | main | nothing |
 | `git commit -m more && git push --force-with-lease=topic:HEAD origin topic` | pushed | main | ask |
 | `$GIT rebase main` | behind | main | ask |
+| `git-rebase main` | behind | main | ask |
 | `git switch other && git commit --allow-empty -m more && git rebase --onto="$BASE" HEAD~1` | clean | main | ask |
+| `git-gc --prune=now` | clean | main | ask |
+| `git-prune` | clean | main | ask |
+| `git-reflog expire --all` | clean | main | ask |
+| `git-filter-branch HEAD` | clean | main | ask |
+| `git-filter-repo --path a.txt` | clean | main | ask |
 | `git rebase -h` | outside | main | nothing |
 | `git worktree add ../elsewhere && git reset --hard` | untracked | main | nothing |
 | `git gc && git reflog && git reset --hard` | untracked | main | nothing |
