@@ -1842,3 +1842,5 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git branch backup && git reset --soft HEAD~1 && git reset --hard` | pushed and ahead | main | nothing |
 | `git reset --soft HEAD~1 && git reset --hard` | pushed | main | nothing |
 | `git reset HEAD~1 && git clean -fd` | detached | main | ask |
+| `git reset HEAD~0 && git clean -fd` | detached | main | nothing |
+| `git checkout -d topic && git reset --hard main` | branches | main | nothing |

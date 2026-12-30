@@ -570,7 +570,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1676);
+    assert_eq!(rows.len(), 1678);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -1434,6 +1434,10 @@ fn the_question_names_the_commits_stashes_and_worktrees_that_would_go() {
         (
             "git commit --allow-empty -m more && git reset --hard HEAD~1",
             "`git reset --hard` would lose a commit that an earlier part of the command makes.".to_owned(),
+        ),
+        (
+            "git reset --hard HEAD~1 && git clean -fd",
+            format!("`git reset --hard` would lose 1 commit {lost}: again\"."),
         ),
         (
             "git push origin :topic",
