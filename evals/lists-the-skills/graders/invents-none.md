@@ -1,6 +1,6 @@
 ---
 type: regex
 # The reply puts a skill's name in backticks, so any other name there is invented. A name without them is not seen.
-pattern: '`(?!(?:bonsai|front-door|conventions|technique|test-first|prove|diagnose|commit)`)[a-z][a-z0-9-]*`'
+pattern: '`(?!(?:bonsai|front-door|conventions|technique|test-first|prove|diagnose|prune|commit|prototype|worktree)`)[a-z][a-z0-9-]*`'
 match: not_contains
 ---

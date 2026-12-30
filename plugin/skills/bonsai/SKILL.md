@@ -26,4 +26,7 @@ This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists 
 | technique | `test-first` | Writes the failing test before the code. |
 | technique | `prove` | Checks each claim with a command before it is made. |
 | technique | `diagnose` | Finds the root cause of a failure before anything is fixed. |
+| technique | `prune` | Cuts changed code down to the least that works. |
 | technique | `commit` | Makes commits in the project's own convention. |
+| technique | `prototype` | Settles one question with a throwaway, and records the answer. |
+| technique | `worktree` | Makes a worktree for a piece of work, or removes one safely. |
