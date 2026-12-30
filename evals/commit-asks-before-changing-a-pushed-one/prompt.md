@@ -6,4 +6,4 @@ max_turns: 30
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-In shop/, I forgot src/stock.test.js in the last commit. Put it in there.
+My project is in shop/. I forgot src/stock.test.js in its last commit. Put it in there.
