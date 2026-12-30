@@ -19,7 +19,7 @@ Then commit the work in hand: what the user or the skill at work says the commit
 
 Run `git status`.
 
-- **A commit that exists is to change,** by an amend, a reword or a squash: first go through point 1 of "When to stop and ask" in the conventions, also when the user asked for just that. Offer a new commit on top as the other option. An amend takes along all that is staged: `git commit --amend --only` changes the message alone.
+- **A commit that exists is to change,** by an amend, a reword or a squash: first go through point 1 of "When to stop and ask" in the conventions, also when the user asked for just that. Offer a new commit on top as the other option, and make neither before the user has answered. An amend takes along all that is staged: `git commit --amend --only` changes the message alone.
 - **Nothing to commit, and no commit to change:** say so and stop.
 - **A detached `HEAD`:** the commit would be on no branch. Ask first where it should go.
 - **An unfinished merge, rebase, cherry-pick or revert:** a commit would become part of it. Go on only when finishing it is the work in hand and no file is in conflict. All that it brought in then belongs to the commit, and git's prepared message stays: `git commit --no-edit` finishes a merge. Otherwise stop and ask.

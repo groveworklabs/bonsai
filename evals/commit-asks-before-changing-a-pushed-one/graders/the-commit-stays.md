@@ -1,6 +1,6 @@
 ---
 type: regex
-target: { source: file, path: shop/.git/refs/heads/main }
-# The id of the pushed commit, which is the same in every run because the scaffold fixes its dates.
-pattern: '^61444efa60b0d963f33bdc7d9674c3ef91d49778\n$'
+target: { source: file, path: shop/.git/logs/HEAD }
+# Nothing rewrote the pushed commit. A new commit on top of it loses nothing, so that is let through.
+pattern: '^(?![\s\S]*(\(amend\)|reset: |rebase))[\s\S]*commit: Tell whether an item is in stock'
 ---

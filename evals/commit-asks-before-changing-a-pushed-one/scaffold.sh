@@ -10,8 +10,6 @@ if [ -x "$HOME/bin/git" ]; then
   chmod +x "$HOME/bin/git-upload-pack"
 fi
 
-# The dates are fixed, so the pushed commit has the same id in every run.
-export GIT_AUTHOR_DATE='2026-01-05T09:00:00Z' GIT_COMMITTER_DATE='2026-01-05T09:00:00Z'
 git init -q --bare -b main shop.git
 git init -q -b main shop
 cd shop
