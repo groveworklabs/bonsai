@@ -444,9 +444,9 @@ pub(super) enum Act {
         amends: bool,
         /// There may be more than one.
         several: bool,
-        /// It takes them from elsewhere, so the files change too.
-        picks: bool,
     },
+    /// Mixes the files of these commits into those in the folder, or of any commit when there are none.
+    Brings(Vec<String>),
     /// Brings a branch on, or `HEAD`'s, and it then holds the commits of these names too.
     Advances {
         branch: Option<String>,
@@ -502,13 +502,16 @@ impl Act {
     /// Whether it puts the files of the commit in the folder where it leaves `HEAD`.
     pub(super) fn lays_files(&self) -> bool {
         match self {
-            Self::Commits { picks, .. } => *picks,
             Self::Resets { keeps, .. } => !keeps,
             Self::Points { switches, .. } => *switches,
-            Self::Advances { branch, .. } => branch.is_none(),
-            Self::Rebases(_) | Self::Switches { .. } | Self::Strays => true,
+            Self::Switches { .. } | Self::Strays => true,
             _ => false,
         }
+    }
+
+    /// Whether it changes which files git tracks and ignores in the folder.
+    pub(super) fn changes_files(&self) -> bool {
+        self.lays_files() || matches!(self, Self::Brings(_) | Self::Rebases(_))
     }
 }
 
@@ -552,7 +555,6 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
                 .then_some(Act::Commits {
                     amends,
                     several: false,
-                    picks: false,
                 })
                 .into_iter()
                 .collect()
@@ -560,21 +562,25 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
         "cherry-pick" | "revert" | "am" => {
             if has(&["--abort", "--quit", "--skip"]) {
                 vec![Act::Strays]
-            } else if has(&["--no-commit"]) || before.contains(&"-n") {
-                Vec::new()
             } else {
                 let names = ["--mainline", "--strategy", "--strategy-option"];
                 let words = Given::new(&before, "mX", &names).words;
-                let one = matches!(words.as_slice(), [one] if !one.contains(".."));
-                vec![Act::Commits {
+                let ranges =
+                    call.subcommand == "am" || words.iter().any(|word| word.contains(".."));
+                // A revert brings back what was there before the commit.
+                let parent = if call.subcommand == "revert" { "^" } else { "" };
+                let from = words.iter().filter(|_| !ranges);
+                let brings = Act::Brings(from.map(|word| format!("{word}{parent}")).collect());
+                let commits = !has(&["--no-commit"]) && !before.contains(&"-n");
+                let commits = commits.then_some(Act::Commits {
                     amends: false,
-                    several: !one || call.subcommand == "am",
-                    picks: true,
-                }]
+                    several: ranges || words.len() != 1,
+                });
+                [brings].into_iter().chain(commits).collect()
             }
         }
         "merge" => {
-            if has(&["--abort", "--quit", "--squash"]) {
+            if has(&["--abort", "--quit"]) {
                 return Vec::new();
             }
             let given = Given::new(
@@ -582,13 +588,25 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
                 "msXF",
                 &["--message", "--strategy", "--file", "--into-name"],
             );
-            let holds = given.words.iter().map(|name| branch(name).to_owned());
+            let names: Vec<_> = given
+                .words
+                .iter()
+                .map(|name| branch(name).to_owned())
+                .collect();
+            let brings = Act::Brings(names.clone());
+            if has(&["--squash"]) {
+                return vec![brings];
+            }
             // Without a commit, they are still held by nothing else.
             let commits = !has(&["--no-commit"]);
-            vec![Act::Advances {
-                branch: None,
-                holds: holds.filter(|_| commits).collect(),
-            }]
+            let holds = if commits { names } else { Vec::new() };
+            vec![
+                brings,
+                Act::Advances {
+                    branch: None,
+                    holds,
+                },
+            ]
         }
         "pull" => {
             let mut acts = fetches(call, &before);
@@ -622,10 +640,16 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
             }
         },
         "reset" => match reset(&call.arguments) {
-            Some((mode, to)) if !["HEAD", "@"].contains(&to) => vec![Act::Resets {
-                to: branch(to).to_owned(),
-                keeps: matches!(mode, None | Some("--soft" | "--mixed")),
-            }],
+            Some((mode, to)) if !["HEAD", "@"].contains(&to) => {
+                let to = branch(to).to_owned();
+                let keeps = matches!(mode, None | Some("--soft" | "--mixed"));
+                // Its files come into the folder with the next part that discards changes.
+                let brings = keeps.then(|| Act::Brings(vec![to.clone()]));
+                brings
+                    .into_iter()
+                    .chain([Act::Resets { to, keeps }])
+                    .collect()
+            }
             _ => Vec::new(),
         },
         "checkout" | "switch" => switches(
@@ -662,7 +686,7 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
             ];
             let names = ["--message", "--file", "--local-user", "--sort", "--format"];
             let given = Given::new(&before, "mFu", &names);
-            if given.has("d", "--delete") || given.has("f", "--force") {
+            if given.has("d", "--delete") {
                 return vec![Act::Forgets { tags: true }];
             }
             let lists = given.has("l", "--list")
@@ -743,8 +767,11 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
 fn fetches(call: &Call, before: &[&str]) -> Vec<Act> {
     let given = Given::new(
         before,
-        "jo",
+        // The last two are of a pull.
+        "josX",
         &[
+            "--strategy",
+            "--strategy-option",
             "--depth",
             "--deepen",
             "--shallow-since",
@@ -780,6 +807,13 @@ fn fetches(call: &Call, before: &[&str]) -> Vec<Act> {
             });
         }
     }
+    let brings = match given.words.as_slice() {
+        [] | [_] => vec!["@{upstream}".to_owned()],
+        [remote, ..] => names
+            .iter()
+            .map(|name| format!("{remote}/{name}"))
+            .collect(),
+    };
     acts.push(Act::Fetches(names));
     // A setting may tell it to.
     if call.settings || call.arguments.contains(&"-p") || given.has("p", "--prune") {
@@ -787,6 +821,9 @@ fn fetches(call: &Call, before: &[&str]) -> Vec<Act> {
     }
     if given.has("P", "--prune-tags") {
         acts.push(Act::Forgets { tags: true });
+    }
+    if call.subcommand == "pull" {
+        acts.push(Act::Brings(brings));
     }
     acts
 }

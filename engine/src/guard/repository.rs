@@ -1,7 +1,7 @@
 //! Reads what a listed form would destroy in the repository it runs in.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, Read};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -129,6 +129,8 @@ pub(super) struct Worktree {
 /// Why git gave no answer. The guard then asks, and gives the reason.
 pub(super) type Failure = &'static str;
 pub(super) const FAILED: Failure = "git cannot read this repository";
+/// Git found nothing, where it says so apart from a failure.
+const NO_MATCH: Failure = "git finds nothing";
 const SLOW: Failure = "git did not answer in time";
 
 /// Where the files come from that git puts in the folder.
@@ -187,12 +189,13 @@ impl Repository<'_> {
                     return Ok(Vec::new());
                 }
                 self.names_no_filter()?;
-                let laid = history.laid.as_ref().map(Tip::exact);
+                let laid = history.laid();
+                let commits = laid.as_ref().and_then(Option::as_deref);
                 // With force given twice, it removes a submodule that an earlier part took out of the index.
                 let twice = options.iter().filter(|option| *option == "-f").count() > 1;
                 if (twice || listed.recurses)
                     && (before.changed || laid.is_some())
-                    && self.may_lack_submodule(laid.flatten().filter(|_| !before.changed))?
+                    && self.may_lack_submodule(commits.filter(|_| !before.changed))?
                 {
                     return Err(IN_SUBMODULE);
                 }
@@ -201,9 +204,10 @@ impl Repository<'_> {
                     ..Work::default()
                 };
                 let mut doubtful = Work::default();
-                if let Some(commit) = laid {
-                    let exposed = self.exposed(options, paths, &work.untracked, commit)?;
-                    if commit.is_some() {
+                if laid.is_some() {
+                    let exposed = self.exposed(options, paths, &work.untracked, commits)?;
+                    // A mix may leave out any of them, and a fetch may bring other rules.
+                    if history.lays_one() {
                         work.untracked.extend(exposed.untracked);
                         work.ignored = exposed.ignored;
                     } else {
@@ -234,69 +238,83 @@ impl Repository<'_> {
         Ok(names.map(str::to_owned).collect())
     }
 
-    /// What `git clean` would remove besides what it would `now`, with the files of another commit in the folder. That one
-    /// may ignore less, or have a file in a folder that only holds others now. Without a commit it may be any.
+    /// What `git clean` would remove besides what it would `now`, with the files of these commits in the folder or mixed
+    /// there. They may ignore less, or have a file in a folder that only holds others now. Without a list it may be any.
     fn exposed(
         &self,
         options: &[String],
         paths: &[String],
         now: &BTreeSet<String>,
-        commit: Option<&str>,
+        commits: Option<&[&str]>,
     ) -> Result<Work, Failure> {
         let mut work = Work::default();
-        let Some(head) = self.commit("HEAD")?.filter(|head| commit != Some(head)) else {
+        let Some(head) = self.commit("HEAD")? else {
             return Ok(work);
         };
+        let others = commits.unwrap_or_default();
         let has = |letter: &str| options.iter().any(|option| option == letter);
+        // Below a path, git goes into every folder.
+        let everywhere = has("-d") || !paths.is_empty();
         let folders = ["-d".to_owned()];
-        if !has("-d") {
+        if !everywhere {
             let all = self.cleaned(&[options, &folders].concat(), paths)?;
             work.untracked = beside(all, now);
         }
         if !has("-x") {
-            let (here, there) = self.ignore_rules(&head, commit)?;
-            if here != there {
-                // The rules of a commit take the place of those in the folder, and the user's own count after them.
-                let cleaned = |kind: &str, rules| {
-                    let own = options.iter().filter(|option| *option != "-X").cloned();
-                    let options = [
-                        vec![kind.to_owned()],
-                        rules,
-                        folders.to_vec(),
-                        own.collect(),
-                    ];
+            let all = others.iter().copied().chain([head.as_str()]);
+            let rules = self.ignore_rules(&all.collect())?;
+            let here = &rules[head.as_str()];
+            let there = others.iter().map(|commit| &rules[commit]);
+            let there: BTreeSet<_> = there.filter(|there| *there != here).collect();
+            if commits.is_none() || !there.is_empty() {
+                let own = self.own_rules()?;
+                // The rules of a commit take the place of those in the folder, and the user's options count after them.
+                let cleaned = |kind: &str, rules: &[String]| {
+                    let given = options.iter().filter(|option| *option != "-X").cloned();
+                    let kind = [kind.to_owned()];
+                    let options = [&kind, &own[..], rules, &folders, &given.collect::<Vec<_>>()];
                     self.cleaned(&options.concat(), paths)
                 };
                 let kind = if has("-X") { "-X" } else { "-x" };
                 let here = cleaned(kind, here)?;
-                let there = cleaned(if commit.is_some() { kind } else { "-x" }, there)?;
+                let mut all = BTreeSet::new();
+                if commits.is_none() {
+                    all = cleaned("-x", &[])?;
+                }
+                for rules in there {
+                    all.extend(cleaned(kind, rules)?);
+                }
                 let names = if has("-X") {
                     &mut work.untracked
                 } else {
                     &mut work.ignored
                 };
-                names.extend(beside(there, &here));
+                names.extend(beside(all, &here));
             }
         }
         // Without `-d`, it goes only into a folder that has a tracked file.
-        if let Some(commit) = commit.filter(|_| !has("-d")) {
+        if commits.is_some() && !everywhere {
             fn folder(name: &str) -> Option<&str> {
                 let above = || name.rsplit_once('/').map(|(folder, _)| folder);
                 name.strip_suffix('/').or_else(above)
             }
             let names = work.untracked.iter().chain(&work.ignored);
             let within: BTreeSet<_> = names.filter_map(|name| folder(name)).collect();
-            let tracked = [
-                "--literal-pathspecs",
-                "ls-tree",
-                "-d",
-                "--name-only",
-                "-z",
-                commit,
-                "--",
-            ];
-            let tracked = self.git(&tracked.into_iter().chain(within).collect::<Vec<_>>())?;
-            let tracked: BTreeSet<_> = tracked.split_terminator('\0').collect();
+            let mut tracked = BTreeSet::new();
+            for commit in others {
+                let listing = [
+                    "--literal-pathspecs",
+                    "ls-tree",
+                    "-d",
+                    "-t",
+                    "--name-only",
+                    "-z",
+                ];
+                let listing = listing.into_iter().chain([*commit, "--"]);
+                let folders =
+                    self.git(&listing.chain(within.iter().copied()).collect::<Vec<_>>())?;
+                tracked.extend(folders.split_terminator('\0').map(str::to_owned));
+            }
             for names in [&mut work.untracked, &mut work.ignored] {
                 names.retain(|name| folder(name).is_none_or(|folder| tracked.contains(folder)));
             }
@@ -304,13 +322,13 @@ impl Repository<'_> {
         Ok(work)
     }
 
-    /// The rules in each `.gitignore` of two commits, as options of `git clean`. Those deeper down come later and count
-    /// more. Without the second commit it has none.
-    fn ignore_rules(
+    /// The rules in each `.gitignore` of these commits, as options of `git clean`. Those deeper down come later and count
+    /// more.
+    fn ignore_rules<'c>(
         &self,
-        now: &str,
-        then: Option<&str>,
-    ) -> Result<(Vec<String>, Vec<String>), Failure> {
+        commits: &BTreeSet<&'c str>,
+    ) -> Result<BTreeMap<&'c str, Vec<String>>, Failure> {
+        // Settings may change what it prints.
         let mut search = vec![
             "grep",
             "--no-recurse-submodules",
@@ -323,13 +341,11 @@ impl Repository<'_> {
             "-z",
             "-e",
             ".",
-            now,
         ];
-        search.extend(then);
+        search.extend(commits);
         search.extend(["--", ":(top,glob)**/.gitignore"]);
-        let lines = match self.git(&search) {
-            // It finds none.
-            Err(FAILED) => String::new(),
+        let lines = match self.search(&search) {
+            Err(NO_MATCH) => String::new(),
             lines => lines?,
         };
         let of = |commit: &str| {
@@ -347,21 +363,62 @@ impl Repository<'_> {
                 .filter_map(|(file, rule)| exclusion(file, rule))
                 .collect()
         };
-        Ok((of(now), then.map(of).unwrap_or_default()))
+        Ok(commits.iter().map(|commit| (*commit, of(commit))).collect())
     }
 
-    /// Whether a commit lacks one of the submodules that are checked out. Without a commit it may be any.
-    fn may_lack_submodule(&self, commit: Option<&str>) -> Result<bool, Failure> {
+    /// The rules that are in no commit, in the same form: first those of the user, which count less than those of the
+    /// repository.
+    fn own_rules(&self) -> Result<Vec<String>, Failure> {
+        let named = match self.git(&["config", "--type=path", "core.excludesFile"]) {
+            Ok(name) => Some(self.top()?.join(name.trim_end_matches('\n'))),
+            Err(FAILED) => {
+                let folder = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+                let folder = folder("XDG_CONFIG_HOME").map(PathBuf::from);
+                let home = || Some(PathBuf::from(std::env::var_os("HOME")?).join(".config"));
+                folder.or_else(home).map(|folder| folder.join("git/ignore"))
+            }
+            Err(why) => return Err(why),
+        };
+        let mut rules = Vec::new();
+        for file in named
+            .into_iter()
+            .chain([self.common()?.join("info/exclude")])
+        {
+            // Anything else might never end.
+            if !file.is_file() {
+                continue;
+            }
+            let mut text = Vec::new();
+            let read = std::fs::File::open(file)
+                .and_then(|file| file.take(LARGEST_LISTING).read_to_end(&mut text));
+            if read.is_err() || text.len() as u64 == LARGEST_LISTING {
+                return Err("it cannot read which files the user's own rules ignore");
+            }
+            let text = String::from_utf8_lossy(&text);
+            rules.extend(
+                text.lines()
+                    .filter_map(|line| exclusion(".gitignore", line)),
+            );
+        }
+        Ok(rules)
+    }
+
+    /// Whether one of these commits lacks a submodule that is checked out. Without a list it may be any.
+    fn may_lack_submodule(&self, commits: Option<&[&str]>) -> Result<bool, Failure> {
         let submodules = self.submodules(&[])?;
         if submodules.is_empty() {
             return Ok(false);
         }
-        let Some(commit) = commit else {
+        let Some(commits) = commits else {
             return Ok(true);
         };
-        let kinds = self.kinds(commit, submodules.iter().map(String::as_str))?;
-        let kept = kinds.iter().filter(|kind| *kind == "commit").count();
-        Ok(kept < submodules.len())
+        for commit in commits {
+            let kinds = self.kinds(commit, submodules.iter().map(String::as_str))?;
+            if kinds.iter().filter(|kind| *kind == "commit").count() < submodules.len() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether a switch that keeps every change has something else in a submodule's place, as far as the names tell
@@ -1045,6 +1102,12 @@ impl Repository<'_> {
 
     /// What a git command prints. A listing longer than the guard reads is a failure, because what is cut off may matter.
     pub(super) fn git(&self, arguments: &[&str]) -> Result<String, Failure> {
+        let answer = self.search(arguments);
+        answer.map_err(|why| if why == NO_MATCH { FAILED } else { why })
+    }
+
+    /// The same for a command that may find nothing, which is then a failure of its own.
+    fn search(&self, arguments: &[&str]) -> Result<String, Failure> {
         let folders = self.folder.into_iter();
         let folders = folders.chain(self.within.iter().map(String::as_str));
         // An empty word stands between the two.
@@ -1115,6 +1178,7 @@ impl Repository<'_> {
             Some(listing) if status.success() => {
                 String::from_utf8(listing).map_err(|_| "git lists a name that is not in UTF-8")
             }
+            Some(_) if status.code() == Some(1) => Err(NO_MATCH),
             Some(_) => Err(FAILED),
         }
     }
@@ -1140,6 +1204,8 @@ fn beside(names: BTreeSet<String>, known: &BTreeSet<String>) -> BTreeSet<String>
 /// A line of a `.gitignore` as the option of `git clean` that means the same.
 fn exclusion(file: &str, line: &str) -> Option<String> {
     let folder = file.strip_suffix(".gitignore")?;
+    // An editor may put a mark before the first line.
+    let line = line.trim_start_matches('\u{feff}');
     let kept = line.trim_end_matches(' ');
     // A backslash keeps the space behind it.
     let kept = if kept.ends_with('\\') {
@@ -1147,7 +1213,7 @@ fn exclusion(file: &str, line: &str) -> Option<String> {
     } else {
         kept
     };
-    if kept.is_empty() {
+    if kept.is_empty() || kept.starts_with('#') {
         return None;
     }
     if folder.is_empty() {

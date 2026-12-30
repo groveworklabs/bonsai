@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::commits::{Act, EVERY, full};
-use super::forms::{Destroys, Push, Rebase, hides_word};
+use super::forms::{Destroys, Loses, Push, Rebase, hides_word};
 use super::repository::{FAILED, Failure, Repository, first_few, instead, named, quoted};
 use super::{IN_VARIABLE, Listed, Loss};
 use crate::shell::UNKNOWN;
@@ -29,19 +29,21 @@ pub(super) struct Step {
     pub(super) chain: Option<usize>,
 }
 
-impl Step {
-    /// Whether it matters to the form if this one fails. What the first two do counts in any case.
-    fn matters(&self, destroys: &Destroys) -> bool {
-        match (&self.act, destroys) {
-            (Act::Fetches(_) | Act::Stashes, _) => false,
-            (Act::Resets { .. }, _) => true,
-            (act, Destroys::Untracked { .. }) => act.lays_files(),
-            (_, Destroys::Changes(overwrite)) => {
+/// Whether it matters to a form which of the steps have failed.
+fn depends(steps: &[Step], destroys: &Destroys) -> bool {
+    let any = |is: &dyn Fn(&Act) -> bool| steps.iter().any(|step| is(&step.act));
+    // Which commits a reset turned into changes, and what holds them still, may hang on any step.
+    any(&|act| matches!(act, Act::Resets { keeps: true, .. }))
+        || match destroys {
+            Destroys::Untracked { .. } => any(&Act::changes_files),
+            Destroys::Changes(overwrite) if overwrite.undecided => {
+                overwrite.paths.len() > 1 || overwrite.loses != Loses::Nothing
+            }
+            Destroys::Changes(overwrite) => {
                 !matches!(overwrite.from.as_deref(), None | Some("HEAD"))
             }
             _ => true,
         }
-    }
 }
 
 /// More ways than this in which the steps may go are not tried.
@@ -58,6 +60,7 @@ pub(super) fn losses(
     if is_new(repository, steps, destroys) {
         return Ok(Vec::new());
     }
+    let depends = depends(steps, destroys);
     let mut ways = vec![vec![true; steps.len()]];
     let mut last = steps.len();
     while last > 0 {
@@ -65,8 +68,13 @@ pub(super) fn losses(
         let together = |step: &&Step| of.is_some() && step.chain == of;
         let before = steps[..last].iter().rev().take_while(together).count();
         let first = last - before.max(1);
-        let unsure = (first..last)
-            .filter(|at| (of.is_none() || of != chain) && steps[*at].matters(destroys));
+        let unsure = (first..last).filter(|at| {
+            // What these do counts in any case.
+            let counts = matches!(steps[*at].act, Act::Fetches(_) | Act::Stashes);
+            // It fails with what it brings.
+            let same = *at > first && matches!(steps[at - 1].act, Act::Brings(_));
+            depends && !counts && !same && (of.is_none() || of != chain)
+        });
         let whole = ways.clone();
         for stop in unsure {
             for way in &whole {
@@ -127,13 +135,20 @@ pub(super) struct Tip {
     fresh: Vec<usize>,
     /// A step made the commit it stands at.
     made: bool,
+    /// It is where this clone has it now, and only a fetch may move it from there.
+    fetched: bool,
 }
 
 impl Tip {
     fn at(commit: String) -> Self {
+        Self::seen(commit, false)
+    }
+
+    fn seen(commit: String, fetched: bool) -> Self {
         Self {
             commit: Some(commit),
-            above: Some(0),
+            above: (!fetched).then_some(0),
+            fetched,
             ..Self::default()
         }
     }
@@ -145,6 +160,12 @@ impl Tip {
     /// The commit it stands at, when the guard knows which.
     pub(super) fn exact(&self) -> Option<&str> {
         self.commit.as_deref().filter(|_| self.is_exact())
+    }
+
+    /// The same, or the one it stands at before the command fetches.
+    fn last_seen(&self) -> Option<&str> {
+        let known = self.is_exact() || self.fetched;
+        self.commit.as_deref().filter(|_| known)
     }
 
     /// Every commit that it is known to hold.
@@ -179,8 +200,8 @@ pub(super) struct History<'a> {
     heads: BTreeMap<String, Head>,
     /// The work trees in which a step changed that.
     switched: BTreeSet<String>,
-    /// The commit whose files a step put in the folder of the form, when one did.
-    pub(super) laid: Option<Tip>,
+    /// The commits whose files the steps put in the folder of the form, or mixed there, when one did.
+    laid: Option<Vec<Tip>>,
     /// The branches and tags that a step changed, by their full names. One without a place is gone.
     refs: BTreeMap<String, Option<Tip>>,
     /// What a step gave a remote.
@@ -247,7 +268,7 @@ impl<'a> History<'a> {
             strayed: false,
         };
         for (number, (step, works)) in steps.iter().zip(works).enumerate() {
-            if !works || !step.act.lays_files() {
+            if !works || !step.act.changes_files() {
                 history.follow(number, step, *works)?;
                 continue;
             }
@@ -256,9 +277,9 @@ impl<'a> History<'a> {
             history.follow(number, step, true)?;
             let after = history.stands(repository, &place)?;
             if step.within.is_none() {
-                history.laid = Some(Tip::default());
-            } else if after != before {
-                history.laid = Some(after);
+                history.laid = Some(vec![Tip::default()]);
+            } else if step.act.lays_files() && after != before {
+                history.laid = Some(vec![after]);
             }
         }
         Ok(history)
@@ -297,6 +318,28 @@ impl<'a> History<'a> {
             }
             Destroys::Always(_) => Ok(Vec::new()),
         }
+    }
+
+    /// The commits whose files the earlier parts put in the folder or mixed there, when one did, as far as this clone has
+    /// them now. Without a list the guard does not know them.
+    pub(super) fn laid(&self) -> Option<Option<Vec<&str>>> {
+        Some(self.laid.as_ref()?.iter().map(Tip::last_seen).collect())
+    }
+
+    /// Whether they are the files of one commit, as they will be.
+    pub(super) fn lays_one(&self) -> bool {
+        matches!(self.laid.as_deref(), Some([tip]) if tip.is_exact())
+    }
+
+    /// Mixes the files of these commits into those in the folder.
+    fn mix(&mut self, tips: Vec<Tip>) -> Result<(), Failure> {
+        let mut laid = match self.laid.take() {
+            Some(laid) => laid,
+            None => Vec::from_iter(self.repository.commit("HEAD")?.map(Tip::at)),
+        };
+        laid.extend(tips);
+        self.laid = Some(laid);
+        Ok(())
     }
 
     /// The commit that the index holds without its files in the folder, when a reset left it so.
@@ -372,9 +415,7 @@ impl<'a> History<'a> {
             }
         };
         match &step.act {
-            Act::Commits {
-                amends, several, ..
-            } => {
+            Act::Commits { amends, several } => {
                 let mut tip = self.stands(there, &place)?;
                 if *amends && tip.made {
                     tip.fresh.pop();
@@ -388,7 +429,7 @@ impl<'a> History<'a> {
                     tip.above = tip.above.map(|above| above + 1).filter(|_| !several);
                 }
                 tip.fresh.push(number);
-                tip.made = true;
+                (tip.made, tip.fetched) = (true, false);
                 self.put(&place, tip);
             }
             Act::Advances { branch, holds } => {
@@ -396,7 +437,7 @@ impl<'a> History<'a> {
                     Some(name) => self.tip(&full(name))?.unwrap_or_default(),
                     None => self.stands(there, &place)?,
                 };
-                (tip.above, tip.made) = (None, false);
+                (tip.above, tip.made, tip.fetched) = (None, false, false);
                 for name in holds {
                     if let Some(held) = self.resolve(there, &place, name)? {
                         tip.holds.extend(held.known().cloned());
@@ -424,9 +465,24 @@ impl<'a> History<'a> {
                     None => upstream,
                 };
                 let mut tip = onto.unwrap_or_default();
-                (tip.above, tip.made) = (None, false);
+                if place == self.place {
+                    self.mix(vec![tip.clone()])?;
+                }
+                (tip.above, tip.made, tip.fetched) = (None, false, false);
                 tip.fresh.push(number);
                 self.put(&place, tip);
+            }
+            Act::Brings(names) => {
+                let mut tips = Vec::new();
+                for name in names {
+                    tips.push(self.resolve(there, &place, name)?.unwrap_or_default());
+                }
+                if tips.is_empty() {
+                    tips.push(Tip::default());
+                }
+                if place == self.place {
+                    self.mix(tips)?;
+                }
             }
             Act::Resets { to, keeps } => {
                 let Some(to) = self.resolve(there, &place, to)? else {
@@ -627,12 +683,10 @@ impl<'a> History<'a> {
         let mut seen = listing.lines();
         Ok(match (seen.next(), seen.next()) {
             (Some(seen), None) if !detaches => {
-                let tip = Tip {
-                    commit: self.repository.commit(seen)?,
-                    above: (!self.is_refetched(seen)).then_some(0),
-                    ..Tip::default()
-                };
-                self.refs.insert(name.clone(), Some(tip));
+                let commit = self.repository.commit(seen)?;
+                let tip = commit.map(|commit| Tip::seen(commit, self.is_refetched(seen)));
+                self.refs
+                    .insert(name.clone(), Some(tip.unwrap_or_default()));
                 Some(Head::On(name))
             }
             // It is a path, or git stops.
@@ -765,10 +819,7 @@ impl<'a> History<'a> {
             let seen = there.git(&seen).unwrap_or_default();
             self.is_refetched(seen.trim_end())
         };
-        Ok(Some(Tip {
-            above: (!moves).then_some(0),
-            ..Tip::at(commit)
-        }))
+        Ok(Some(Tip::seen(commit, moves)))
     }
 
     /// The commit that stands in some relation to another, as `~2` says.
@@ -910,12 +961,13 @@ impl<'a> History<'a> {
         // What may hold them, when an earlier part does not take it away.
         let mut doubtful = Vec::new();
         let changed = self.refs.keys().filter(|name| !gone.contains(name));
-        let excluded = gone.iter().chain(changed);
-        let branches: Vec<String> = excluded
-            .filter_map(|name| name.strip_prefix("refs/heads/"))
-            .map(|name| format!("--exclude={name}"))
-            .chain(["--branches".to_owned()])
-            .collect();
+        let excluded: Vec<_> = gone.iter().chain(changed).collect();
+        let others = |start: &str, all: &str| {
+            let names = excluded.iter().filter_map(|name| name.strip_prefix(start));
+            let names = names.map(|name| format!("--exclude={name}"));
+            names.chain([all.to_owned()]).collect::<Vec<_>>()
+        };
+        let branches = others("refs/heads/", "--branches");
         if self.unnamed {
             &mut doubtful
         } else {
@@ -927,7 +979,7 @@ impl<'a> History<'a> {
         } else {
             &mut keep
         }
-        .push("--tags".to_owned());
+        .extend(others("refs/tags/", "--tags"));
         if self.pruned {
             // A remote keeps the branch it calls its own.
             keep.push("--glob=refs/remotes/*/HEAD".to_owned());

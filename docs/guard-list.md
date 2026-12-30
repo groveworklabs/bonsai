@@ -63,7 +63,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **An earlier part of the command.** The guard follows what git calls before a form do to branches, tags and `HEAD`, and judges the form by the commits that these then stand for, so `git branch backup && git reset --hard main` loses nothing, and neither does `git branch -M main` after a `git init` that makes the repository. It asks where it cannot follow:
   - a part that is not joined to the form by `&&` alone may have failed or not have run, so the guard asks when a commit is lost in any case that is possible: `git merge topic; git branch -D topic`. With more than 64 such cases it asks without trying them;
   - a merge or a pull may have moved the branch by any number of commits, so a name such as `HEAD~1` is unknown after it;
-  - a part that puts the files of another commit in the folder, as `git checkout topic` and `git pull` do, may change what `git clean` takes, because that commit may not ignore a file that is ignored now, may track one in a folder that is untracked now, or may not have a submodule. The guard compares the two commits. When it does not know the other one, it asks when there is an ignored file, or an untracked folder and no `-d`;
+  - a part that puts the files of another commit in the folder, as `git checkout topic` does, or mixes them in, as `git merge topic` and `git cherry-pick topic` do, may change what `git clean` takes, because that commit may not ignore a file that is ignored now, may track one in a folder that is untracked now, or may not have a submodule. The guard compares the commits. After a mix it cannot tell which side of a difference stays, so it asks about either. After a pull or a fetch, it takes the remote's branch as this clone last saw it. When it does not know the other commit, as after `git pull` on a branch that follows none, it asks when there is a file that only the repository's `.gitignore` files ignore, or an untracked folder and no `-d`;
   - after `git reset HEAD~1`, what that commit held is a change in the folder, so a form that destroys changes may destroy it;
   - after a fetch, nobody has looked at what is on the remote, so `git fetch && git push --force-with-lease` is asked about, unless the fetch names other branches or the lease names its commit;
   - after `git reset topic`, an untracked file that `topic` has is a change in the folder too;
@@ -93,10 +93,12 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - It does not see a form that the command takes apart and only running it would put together, such as encoded text, a function that prints the command another part runs, or a script that the command writes first. Nor does it see that a function runs in the folder that the substitution around it moved to.
 - It does not see that a program other than `env`, `sudo`, `find`, `su` and `ssh` runs git in another folder or on another machine, as a container's does.
 - It reads the text of the PowerShell tool as a POSIX shell's, so what PowerShell writes in its own way is not seen.
-- It reads the repository before the command runs, so it does not see a file that an earlier part of the same command writes, a `.gitignore` included.
+- It reads the repository before the command runs, so it does not see a file that an earlier part of the same command writes, a `.gitignore` included, also when that part takes the file from a commit, as `git checkout topic -- .` does.
+- The ignore rules of another commit count only for `git clean`. When a switch ends that a file is ignored, and the same command then stages the file and discards what is staged, the guard does not see that the file goes.
+- Before a `git clean` after a pull or a fetch, the guard goes by what was last fetched, so ignore rules and files that arrive in the same command are not seen.
 - **These lose work and are not on the list:**
   - `rm`, and any other program than git;
-  - `git reset --soft` and `git reset` to another commit, which leave commits behind but keep what they changed in the folder;
+  - `git reset --soft` and `git reset` to another commit, which leave commits behind but keep what they changed in the folder, and `git reset --keep`, which does not keep that either;
   - a switch away from a detached `HEAD` that has commits, also with `git checkout -B` or `git switch -C`;
   - `git pull --rebase`, `git update-ref`, `git branch -r -D`, `git submodule deinit -f`, `git worktree prune` and `git repack -ad`;
   - `git merge --abort`, and the same option of `git rebase`, `git cherry-pick`, `git revert` and `git am`, which drop the conflicts you have solved so far;
@@ -145,7 +147,8 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | ignored in the way | the same, and a branch `logs` that has a file `x.log` |
 | gone again | the same, and a new file `notes.txt`; `logs` has both files in its last commit but one, and not in its last |
 | other rules | a new file `x.log`; the branch `bare` has no `.gitignore`, and that of the branch `more` ignores `*.tmp` too |
-| shared folder | a new file `pkg/notes.txt`; the branch `app` has a file `pkg/index.txt` |
+| clone with other rules | the same, but `bare` is only a branch of a remote; `more` follows `origin/bare`, and `main` follows `origin/main`, which names the same commit |
+| shared folder | a new file `pkg/notes.txt`; the branch `app` has a file `pkg/index.txt`; a remote has both branches, and `main` follows `origin/main` |
 | stash | a change to `a.txt`, stashed |
 | unstaged, in sub | a change to `a.txt`, and the command runs in `sub` |
 | untracked, in sub | a new file `new.txt`, and the command runs in `sub` |
@@ -166,7 +169,8 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | skipped file | a change to `a.txt`, which git was told to skip in the folder |
 | magic name | a change to a tracked file named `:b.txt` |
 | nested repository | another repository in `subrepo`, whose only branch is `trunk`, with a change to its file `main` |
-| excluded by a setting | a new file `kept.txt`, which the file that `core.excludesFile` names ignores |
+| excluded by a setting | a new file `kept.txt`, which the file that `core.excludesFile` names ignores; the branch `bare` has no `.gitignore`, and that of the branch `back` takes this rule back |
+| excluded in the repository | the same, but `.git/info/exclude` ignores it |
 | own filter | `.git/config` defines a filter |
 | branches | on `main`; `topic`, `twin`, `tagged` and `shared` have one commit each that `main` does not have; `twin-too` stands where `twin` does, the tag `v1` where `tagged` does, and `merged` where `main` does; at the last fetch, a remote had `main` and `shared` |
 | detached | no branch, on a commit that nothing else has |
@@ -177,6 +181,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | behind and merged | the same, and `main` is merged into `topic` |
 | overtaken | the same as "pushed", but the remote's `topic` has one more commit, which has not been fetched |
 | worktrees | worktrees under `wt`, which the repository ignores: `clean`; `changed`, with a change to `a.txt`; `new`, with a new file; `ignored`, with `node_modules/` and `x.log`; `both`, with a change to `a.txt` and an `x.log`; `rebasing`, stopped in a rebase; `detached`, on a commit that nothing else has; `gone`, the same, but its folder is deleted; `looking`, on the commit of `main` with no branch. There is a stash too |
+| worktrees, in wt/ignored | the same, and the command runs in `wt/ignored` |
 
 ## The list
 
@@ -1895,6 +1900,16 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git reset --soft HEAD~1 && git commit -m again && git switch main` | pushed and ahead | main | nothing |
 | `git branch backup && git reset --soft HEAD~1 && git reset --hard` | pushed and ahead | main | nothing |
 | `git reset --soft HEAD~1 && git reset --hard` | pushed | main | nothing |
+| `git branch main; git reset HEAD~1; git checkout .` | pushed and ahead | main | ask |
+| `git branch main⏎git reset HEAD~1⏎git checkout .` | pushed and ahead | main | ask |
+| `git branch main; git reset --soft HEAD~1; git reset --hard` | pushed and ahead | main | ask |
+| `git branch main; git reset HEAD~1; git clean -fd` | pushed and ahead | main | ask |
+| `git branch main; git reset HEAD~1; git checkout .` | pushed | main | nothing |
+| `git switch topic && git tag v1; git reset HEAD~1; git checkout .` | branches | main | ask |
+| `git switch topic && git tag v1 && git reset HEAD~1 && git checkout .` | branches | main | nothing |
+| `git switch tagged && git tag -f v1 main && git reset --hard v1` | branches | main | ask |
+| `git switch tagged && git tag -f v1 twin && git reset --hard main` | branches | main | ask |
+| `git tag -f v1 twin && git branch -D twin twin-too` | branches | main | nothing |
 | `git reset HEAD~1 && git clean -fd` | detached | main | ask |
 | `git reset HEAD~0 && git clean -fd` | detached | main | nothing |
 | `git checkout -d topic && git reset --hard main` | branches | main | nothing |
@@ -1913,7 +1928,12 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git switch bare && git clean -fd -e x.log` | other rules | main | nothing |
 | `git -C sub checkout bare && git clean -fd` | other rules | main | ask |
 | `git reset --hard bare && git clean -fd` | other rules | main | ask |
-| `git reset bare && git clean -fd` | other rules | main | nothing |
+| `git reset --soft other && git clean -fd` | other rules | main | nothing |
+| `git reset --soft other && git reset --hard && git clean -fd` | other rules | main | nothing |
+| `git branch bare; git checkout bare && git clean -fd` | other rules | main | ask |
+| `git branch topic; git checkout topic && git clean -fd` | other rules | main | nothing |
+| `git branch topic bare && git checkout topic && git clean -fd` | other rules | main | ask |
+| `git branch -m more topic; git checkout topic && git clean -fd` | other rules | main | nothing |
 | `git checkout -b topic && git clean -fd` | other rules | main | nothing |
 | `git checkout -b topic bare && git clean -fd` | other rules | main | ask |
 | `git checkout bare && git checkout main && git clean -fd` | other rules | main | nothing |
@@ -1921,9 +1941,23 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git checkout bare; git checkout main; git clean -fd` | other rules | main | ask |
 | `git checkout main \|\| git checkout bare; git clean -fd` | other rules | main | ask |
 | `git merge bare && git clean -fd` | other rules | main | ask |
+| `git merge other && git clean -fd` | other rules | main | nothing |
+| `git merge more && git clean -fd` | other rules | main | nothing |
+| `git merge --squash bare && git clean -fd` | other rules | main | ask |
+| `git merge --squash other && git clean -fd` | other rules | main | nothing |
+| `git merge "$BRANCH" && git clean -fd` | other rules | main | ask |
+| `git clean -fd` | worktrees, in wt/ignored | main | nothing |
+| `git merge "$BRANCH" && git clean -fd` | worktrees, in wt/ignored | main | ask |
+| `git -C ../clean merge "$BRANCH" && git clean -fd` | worktrees, in wt/ignored | main | nothing |
+| `git -C ../clean rebase && git clean -fd` | worktrees, in wt/ignored | main | nothing |
 | `git rebase bare && git clean -fd` | other rules | main | ask |
+| `git rebase other && git clean -fd` | other rules | main | nothing |
 | `git cherry-pick bare && git clean -fd` | other rules | main | ask |
-| `git revert --no-edit bare && git clean -fd` | other rules | main | ask |
+| `git cherry-pick other && git clean -fd` | other rules | main | nothing |
+| `git cherry-pick -n bare && git clean -fd` | other rules | main | ask |
+| `git cherry-pick main..bare && git clean -fd` | other rules | main | ask |
+| `git revert --no-edit bare && git clean -fd` | other rules | main | nothing |
+| `git am topic.patch && git clean -fd` | other rules | main | ask |
 | `git bisect start bare main && git clean -fd` | other rules | main | ask |
 | `git commit --allow-empty -m more && git clean -fd` | other rules | main | nothing |
 | `git commit --allow-empty -m more && git checkout -b topic && git clean -fd` | other rules | main | nothing |
@@ -1938,10 +1972,48 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git checkout main && git pull && git clean -fd` | ignored | main | ask |
 | `git fetch && git reset --hard origin/main && git clean -fd` | ignored | main | ask |
 | `git fetch && git clean -fd` | ignored | main | nothing |
+| `git pull && git clean -fd` | clone with other rules | main | nothing |
+| `git checkout main && git pull && git clean -fd` | clone with other rules | main | nothing |
+| `git checkout more && git pull && git clean -fd` | clone with other rules | main | ask |
+| `git pull origin main && git clean -fd` | clone with other rules | main | nothing |
+| `git pull origin bare && git clean -fd` | clone with other rules | main | ask |
+| `git pull -s ort -X ours origin main && git clean -fd` | clone with other rules | main | nothing |
+| `git pull origin main bare && git clean -fd` | clone with other rules | main | ask |
+| `git pull origin gone && git clean -fd` | clone with other rules | main | ask |
+| `git pull "$REMOTE" main && git clean -fd` | clone with other rules | main | ask |
+| `git pull --rebase && git clean -fd` | clone with other rules | main | nothing |
+| `git pull --rebase origin bare && git clean -fd` | clone with other rules | main | ask |
+| `git switch bare && git pull && git clean -fd` | clone with other rules | main | ask |
+| `git branch -u origin/bare && git pull && git clean -fd` | clone with other rules | main | ask |
+| `git pull && git checkout more && git checkout main && git clean -fd` | clone with other rules | main | ask |
+| `git fetch && git reset --hard origin/main && git clean -fd` | clone with other rules | main | nothing |
+| `git fetch && git reset --hard origin/bare && git clean -fd` | clone with other rules | main | ask |
+| `git fetch && git reset --hard @{u} && git clean -fd` | clone with other rules | main | nothing |
+| `git fetch && git reset --hard FETCH_HEAD && git clean -fd` | clone with other rules | main | ask |
+| `git fetch && git merge origin/main && git clean -fd` | clone with other rules | main | nothing |
+| `git fetch && git merge origin/bare && git clean -fd` | clone with other rules | main | ask |
+| `git fetch && git rebase origin/main && git clean -fd` | clone with other rules | main | nothing |
+| `git fetch && git rebase origin/bare && git clean -fd` | clone with other rules | main | ask |
+| `git fetch && git checkout origin/main && git clean -fd` | clone with other rules | main | nothing |
+| `git fetch && git checkout bare && git clean -fd` | clone with other rules | main | ask |
+| `git fetch && git switch bare && git reset --hard HEAD~0` | clone with other rules | main | ask |
+| `git fetch origin bare:more && git checkout more && git clean -fd` | clone with other rules | main | ask |
+| `git fetch && git checkout -b topic origin/main && git merge origin/bare && git checkout main && git checkout topic && git clean -fd` | clone with other rules | main | ask |
+| `git switch -c topic origin/main && git rm .gitignore && git commit -m x && git fetch && git rebase origin/more && git checkout main && git checkout topic && git clean -fd` | clone with other rules | main | ask |
+| `git fetch && git checkout -b topic origin/main && git rm .gitignore && git commit -m x && git checkout main && git checkout topic && git clean -fd` | clone with other rules | main | ask |
+| `git pull && git clean -fdX` | clone with notes | main | nothing |
 | `git pull && git clean -fd` | clean | main | nothing |
 | `git pull && git clean -fd` | excluded by a setting | main | nothing |
+| `git checkout bare && git clean -fd` | excluded by a setting | main | nothing |
+| `git checkout back && git clean -fd` | excluded by a setting | main | ask |
+| `git checkout bare && git clean -fd` | excluded in the repository | main | nothing |
+| `git checkout back && git clean -fd` | excluded in the repository | main | ask |
+| `git merge back && git clean -fd` | excluded in the repository | main | ask |
+| `git merge bare back && git clean -fd` | excluded in the repository | main | ask |
+| `git reset back && git checkout . && git clean -fd` | excluded in the repository | main | ask |
 | `git commit --allow-empty -m 1⏎git commit --allow-empty -m 2⏎git commit --allow-empty -m 3⏎git commit --allow-empty -m 4⏎git commit --allow-empty -m 5⏎git commit --allow-empty -m 6⏎git commit --allow-empty -m 7⏎git clean -fd` | ignored | main | nothing |
 | `git commit --allow-empty -m 1⏎git commit --allow-empty -m 2⏎git commit --allow-empty -m 3⏎git commit --allow-empty -m 4⏎git commit --allow-empty -m 5⏎git commit --allow-empty -m 6⏎git commit --allow-empty -m 7⏎git checkout .` | clean | main | nothing |
+| `git commit --allow-empty -m 1⏎git commit --allow-empty -m 2⏎git commit --allow-empty -m 3⏎git commit --allow-empty -m 4⏎git commit --allow-empty -m 5⏎git commit --allow-empty -m 6⏎git commit --allow-empty -m 7⏎git restore .` | clean | main | nothing |
 | `git pull && git clean -fdX` | unrelated untracked | main | ask |
 | `git checkout other && git clean -fdX` | unrelated untracked | main | nothing |
 | `git pull && git clean -f` | untracked folder | main | ask |
@@ -1949,10 +2021,17 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git checkout app && git clean -f` | shared folder | main | ask |
 | `git checkout app && git clean -fx` | shared folder | main | ask |
 | `git checkout other && git clean -f` | shared folder | main | nothing |
+| `git checkout app && git clean -f sub` | shared folder | main | nothing |
+| `git merge app && git clean -f` | shared folder | main | ask |
+| `git pull && git clean -f` | shared folder | main | nothing |
+| `git pull origin app && git clean -f` | shared folder | main | ask |
+| `git fetch && git reset --hard origin/app && git clean -f` | shared folder | main | ask |
+| `git merge other && git clean -f` | shared folder | main | nothing |
 | `git branch keep && git reset --hard main~1 && git clean -ffd` | submodule | main | ask |
 | `git branch keep && git reset --hard main~1 && git clean -fd` | submodule | main | nothing |
 | `git reset --hard other && git clean -ffd` | submodule | main | nothing |
 | `git reset --hard "$COMMIT" && git clean -ffd` | submodule | main | ask |
+| `git fetch && git reset --hard origin/file && git clean -ffd` | submodule in a clone | main | ask |
 | `git reset --hard "$COMMIT"` | ignored | main | ask |
 | `git reset --hard "$COMMIT"` | ignored | subagent | deny |
 | `git reset --merge "$COMMIT"` | ignored | main | ask |
@@ -1961,6 +2040,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git checkout "$BRANCH"` | ignored | main | nothing |
 | `git checkout "$COMMIT" -- .` | ignored | main | ask |
 | `git checkout "$COMMIT" -- sub` | ignored | main | nothing |
+| `git -C "$DIR" switch other && git checkout HEAD~0 -- .` | unrelated untracked | main | ask |
 | `git restore -s "$COMMIT" .` | ignored | main | ask |
 | `git reset --hard main...other` | ignored | main | ask |
 | `git add a.txt && git reset --hard "$COMMIT"` | ignored | main | ask |
@@ -1969,6 +2049,8 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git reset "$COMMIT" && git checkout .` | ignored | main | ask |
 | `git reset --soft "$COMMIT" && git restore .` | ignored | main | ask |
 | `git checkout -f file` | tagged submodule | main | ask |
+| `git branch logs main; git checkout logs x.log` | ignored in the way | main | ask |
+| `git branch logs main; git checkout -f logs` | ignored in the way | main | ask |
 | `git reset logs && git checkout .` | ignored in the way | main | ask |
 | `git reset logs && git restore .` | ignored in the way | main | ask |
 | `git reset logs && git checkout a.txt` | ignored in the way | main | nothing |
