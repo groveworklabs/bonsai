@@ -1,6 +1,6 @@
 # Platform findings
 
-[ADR-0001](adr/0001-markdown-skills-rust-engine-plugin.md) rests on ten behaviours of Claude Code, the browsers and the operating system. This document says which of them hold, how each was run and what was not tried. The pull request or comment named with each holds the full evidence.
+[ADR-0001](adr/0001-markdown-skills-rust-engine-plugin.md) rests on ten behaviours of Claude Code, the browsers and the operating system, and the guard's switch added an eleventh. This document says which of them hold, how each was run and what was not tried. The pull request or comment named with each holds the full evidence.
 
 - **Held:** it worked wherever it was run.
 - **Held with a condition:** it works only when something is set up, and the entry says what.
@@ -19,8 +19,9 @@ A verdict does not cover what stands under "Not tried".
 | 8 | The helper server listens and a command reaches it, with shell sandboxing on | Held with a condition on macOS, **not run on Linux** | macOS needs `sandbox.network.allowLocalBinding` | `sandbox.excludedCommands`, the documented way on Linux | [#81] |
 | 9 | A long poll is held for minutes and its event reaches the agent | Held | Live mode waits with a background command, not with the Monitor tool | An interactive session; longer than six minutes | [#82] |
 | 10 | Which browser saves a picture, of what area, size and density | Held: both do | The window only, with fewer pixels than the screen; the Browser pane also changes colours | Any pixel density but 2; a second window size | [#82] |
+| 11 | An option of the plugin reaches its hooks | Held with a condition | The variable is missing until the user sets the option, whatever default the manifest names | Linux; the desktop app and VS Code | [#103] |
 
-Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and on macOS; the machine runs 27.3 (build 26C62), read on 2026-12-29 after the runs. No Claude Code session was run on Linux. "Headless" means `claude -p`. A "scripted model" is a local stand-in for the model API: it records what Claude Code sends and returns prepared replies, while Claude Code, its hooks and its permission handling are real.
+Every run was made on 2026-12-28 or 2026-12-29, and those of the eleventh on 2026-12-30, by the machine's own clock, and on macOS; the machine runs 27.3 (build 26C62), read on 2026-12-29 after the runs. No Claude Code session was run on Linux. "Headless" means `claude -p`. A "scripted model" is a local stand-in for the model API: it records what Claude Code sends and returns prepared replies, while Claude Code, its hooks and its permission handling are real.
 
 ## 1. The front door
 
@@ -138,6 +139,19 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
   - The documentation promises a saved picture for Chrome only, where Claude's extension has to be installed and signed in first.
 - **Not tried:** another window size, another pixel density, Linux, and a Chromium browser other than Chrome.
 
+## 11. An option of the plugin
+
+**Held with a condition.** Claude Code 2.1.139, 2.1.336 and 2.1.358, with a scripted model and a throwaway configuration. Evidence: [#103].
+
+- **How it was run:** the manifest declares the option `guard`, and the launcher's hooks read it from the variable `CLAUDE_PLUGIN_OPTION_GUARD`. With `false` in the user's settings, session start said that the guard is off, and `git reset --hard` over a change ran without a question. With `true`, or with nothing set, the guard asked.
+- **The condition:** until the user sets the option there is no variable, even with a default in the manifest. A hook has to take a missing variable for the default.
+- **What to know:**
+  - A change made in `/config` counts from the next command of the same session. That was seen on 2.1.358 only.
+  - A hook that names the option in its `args`, as `${user_config.guard}`, does not run while the option is not set.
+  - A project's own settings can set the same variable through `env`. It counts only where the user has not set the option. `disableAllHooks` in a project stops every hook, whatever the user has set.
+  - Before 2.1.207, by Claude Code's changelog, a project's `pluginConfigs` can set the option too, and there it wins over the user's value. That was seen on 2.1.139, and on 2.1.358 it had no effect.
+- **Not tried:** Linux, the desktop app and the VS Code extension.
+
 [#3]: https://github.com/groveworklabs/bonsai/issues/3#issuecomment-8212588750
 [#49]: https://github.com/groveworklabs/bonsai/issues/49
 [#50]: https://github.com/groveworklabs/bonsai/issues/50
@@ -153,3 +167,4 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
 [#88]: https://github.com/groveworklabs/bonsai/pull/88
 [#93]: https://github.com/groveworklabs/bonsai/pull/93
 [#95]: https://github.com/groveworklabs/bonsai/pull/95
+[#103]: https://github.com/groveworklabs/bonsai/pull/103
