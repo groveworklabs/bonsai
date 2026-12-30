@@ -1,6 +1,6 @@
 # Platform findings
 
-[ADR-0001](adr/0001-markdown-skills-rust-engine-plugin.md) rests on ten behaviours of Claude Code, the browsers and the operating system. This document says which of them hold, how each was run and what was not tried. The pull request named with each holds the full evidence.
+[ADR-0001](adr/0001-markdown-skills-rust-engine-plugin.md) rests on ten behaviours of Claude Code, the browsers and the operating system. This document says which of them hold, how each was run and what was not tried. The pull request or comment named with each holds the full evidence.
 
 - **Held:** it worked wherever it was run.
 - **Held with a condition:** it works only when something is set up, and the entry says what.
@@ -9,7 +9,7 @@ A verdict does not cover what stands under "Not tried".
 
 | # | Behaviour | Verdict | Condition, or what to know first | Not tried | Evidence |
 | :-- | :--- | :--- | :--- | :--- | :--- |
-| 1 | `/bonsai <skill>` loads the skill, and `/bonsai` lists the catalog | Held | A marketplace can be added from a branch, so an install can be checked before it reaches `main` | How reliably a model follows the text: most cases were seen once | [#73], [#95], [#3] |
+| 1 | `/bonsai <skill>` loads the skill, and `/bonsai` lists the catalog | Held | A marketplace can be added from a branch, so an install can be checked before it reaches `main` | A named skill in an ordinary installed session; how reliably a model follows the text | [#73], [#95], [#3] |
 | 2 | A hook runs the launcher by its plugin path, and it is still executable after an install | Held | The hooks need Claude Code 2.1.139 or later | Linux | [#74] |
 | 3 | The guard's `ask` and `deny` are honoured in each permission mode and in a subagent | Held, except where not tried | With nobody to answer, `ask` is a refusal | `deny` for a subagent in `auto` mode; `ask` on screen in `bypassPermissions` | [#77] |
 | 4 | A session-start hook with no matcher runs again after compaction | Held | By the documentation, the built-in `web-fetch` subagent never gets the standing rules | Automatic compaction | [#74] |
@@ -24,9 +24,9 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
 
 ## 1. The front door
 
-**Held.** Claude Code 2.1.336 and 2.1.358; the version of the owner's session was not recorded. Evidence: [#73], [#95] and [a comment on #3][#3].
+**Held.** Claude Code 2.1.336 and 2.1.358; the version and the model of the owner's session were not recorded. Evidence: [#73], [#95] and [a comment on #3][#3].
 
-- **How it was run:** the plugin was installed from a branch on GitHub, and with a scripted model `/bonsai` and `/bonsai conventions …` resolved to the installed skills with their arguments. Then the plugin was loaded from a folder with real models, Claude Fable 5.2 and Sonnet 5.5, in headless sessions: `/bonsai` listed the skills, a named skill was loaded with its argument, and an unknown name gave the list. In the eval of [#80], `/bonsai` listed the skills in three runs of three with Haiku, also from a folder. After Bonsai first reached `main`, the README's commands installed the plugin from `main` with 2.1.358, and Haiku, given the folder that install had made, listed the skills. Once the engine was on `main` too, the owner installed Bonsai with the same commands and started an ordinary interactive session, which found the plugin by its install: `/bonsai` listed both skills, and the agent installed the engine when asked.
+- **How it was run:** the plugin was installed from a branch on GitHub, and with a scripted model `/bonsai` and `/bonsai conventions …` resolved to the installed skills with their arguments. Then the plugin was loaded from a folder with real models, Claude Fable 5.2 and Sonnet 5.5, in headless sessions: `/bonsai` listed the skills, a named skill was loaded with its argument, and an unknown name gave the list. In the eval of [#80], `/bonsai` listed the skills in three runs of three with Haiku, also from a folder. After Bonsai first reached `main`, the README's commands installed the plugin from `main` with 2.1.358, and Haiku, given the folder that install had made, listed the skills. Once `main` held the engine's checksums, the owner installed Bonsai with the same commands and started an ordinary interactive session, which found the plugin by its install: `/bonsai` listed both skills, and the agent installed the engine when asked.
 - **What to know:** a marketplace can be added from a branch, as `groveworklabs/bonsai@<branch>`, so an install can be checked before it reaches `main`.
 - **Not tried:** a named skill or an unknown name in an ordinary installed session. Most cases were seen once, which does not show how reliably a model follows the text.
 
@@ -34,9 +34,9 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
 
 **Held.** Claude Code 2.1.336. Evidence: [#74].
 
-- **How it was run:** the plugin was installed from a branch on GitHub, and a headless session's debug log shows the session-start hook running the installed launcher by its path and finishing with success. The reviewer repeated the install and found the launcher executable and unchanged.
+- **How it was run:** the plugin was installed from a branch on GitHub, and a headless session's debug log shows the session-start hook running the installed launcher by its path and finishing with success. The reviewer repeated the install and found the launcher executable and unchanged. In the owner's interactive session of section 1, the guard's hook ran it too.
 - **What to know:** the hooks use the form with `args`, so no shell stands between Claude Code and the launcher's executable bit. That form needs Claude Code 2.1.139 or later, which the manifest states.
-- **Not tried:** Linux, and an interactive session.
+- **Not tried:** Linux.
 
 ## 3. The guard's answers
 

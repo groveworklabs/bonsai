@@ -12,12 +12,12 @@ During pre-`v1.0.0` development, security fixes for `Bonsai` reach `main` throug
 
 Instead, please report them privately using **GitHub Private Vulnerability Reporting** (under the repository's **Security** tab -> **Report a vulnerability**) or by contacting the maintainer directly.
 
-For the guard, its published list decides. A command that the list covers and that still destroys work unasked is a vulnerability, so report it privately. A destructive command that the list does not cover is a known limit, so open an issue that names it.
-
 Please include:
 - A clear description of the vulnerability and affected component(s).
 - Steps to reproduce or a minimal proof-of-concept.
 - Potential security impact (e.g., data exposure, privilege escalation, secret disclosure).
+
+For a command that gets past the guard, [its published list](engine/guard-list.md) decides. When a form on the list, however it is written, destroys work unasked or runs from a subagent, that is a vulnerability, so report it privately. A destructive command that is not on the list, or a gap that the list states under "What it does not promise", is a known limit: open an issue if the list does not name it yet. If you cannot tell which one you have, report it privately.
 
 You can expect an initial acknowledgment within **48 hours** and a remediation timeline once reproduced.
 
