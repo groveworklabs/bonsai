@@ -28,6 +28,8 @@ Run the tests that cover the change, before you edit anything, and count the lin
 - If one of them fails, stop and say so: nothing could then show that a cut is safe.
 - If no test reaches the code, say so, and cut only what plainly cannot change what the code does.
 
+Then look for functions and blocks that nothing uses yet, in uncommitted work that you did not write in this session. They may only be unfinished, and git could not give them back. Name each one before the first edit, leave it in, and ask about it after the other cuts, as for a whole file. The rest of the change is there to be cut, whoever wrote it.
+
 ## Cut
 
 Go through the change line by line and look for:
@@ -40,13 +42,12 @@ Go through the change line by line and look for:
 
 What has to stay, however much code it takes, is in the standing rules. A line that is only shorter and harder to read is not a cut. Where you cannot tell whether somebody asked for a thing, leave it in and name it at the end.
 
-Five limits:
+Four limits:
 
 - Change no test, not even one that covers something nobody asked for. What it covers stays as well.
 - Cut with edits that leave the rest of the file as it was. Do not write a file anew.
 - When a cut breaks a test, write the code back in by hand. Never take a cut back with git: the change may not be committed, and git would then take all of it.
 - To remove a whole file is to delete it, also when your cuts left it without a use. A cut that leaves it without a use is only an edit, so make that one unasked, like the others. Then do what point 1 of "When to stop and ask" in the conventions says for that file.
-- Uncommitted code that you did not write in this session is the user's work, and git could not give it back. A function or a block of it that nothing uses may only be unfinished. Make the other cuts first, then show it and ask, as for a file.
 
 ## After the last cut
 
