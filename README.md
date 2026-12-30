@@ -29,6 +29,8 @@ If the agent says on one of these machines that this copy of the plugin has no e
 "pluginConfigs": { "bonsai@bonsai": { "options": { "guard": false } } }
 ```
 
+A project's own Claude Code settings can also turn the guard off, as they can turn off any hook. With `"guard": true` in your own settings, as above, your choice wins over the project's `env`, but not over `disableAllHooks`.
+
 ## Why Bonsai?
 
 A developer who wants a coding agent to follow good practice at every stage installs several plugins today, and they were written separately.
