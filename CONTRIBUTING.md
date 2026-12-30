@@ -159,7 +159,7 @@ Before requesting review or merging a PR, verify:
 4. A task PR targets its epic's branch. A fresh subagent has reviewed the diff, and its findings are triaged.
 
 5. **Bonsai invariants** (when the change touches a skill, a hook, the launcher or the engine):
-   - A skill that deletes, discards, removes or rewrites lists what would be lost and waits for an answer first, and no skill pre-approves a destructive command (`AGENTS.md` invariant 1).
+   - A skill that deletes, discards, removes or rewrites lists what would be lost and waits for an answer first, except for what the `conventions` skill exempts. No skill pre-approves a destructive command (`AGENTS.md` invariant 1).
    - A change to the guard changes its published list and its tests together, and the guard asks when it cannot tell (invariant 2).
    - Every edit live mode makes to a user's source is in the session record, with the original kept inside the wrap (invariant 3).
    - Every hook has a timeout and exits with success when the engine is missing, slow or broken (invariant 4).
@@ -167,7 +167,7 @@ Before requesting review or merging a PR, verify:
    - Every `SKILL.md`, description, standing rule and hook output is within its size budget, and no budget was raised (invariant 6).
    - No network client crate enters the engine, the launcher requests one address only, and no page Bonsai writes refers to anything remote (invariant 7).
    - The helper server refuses a request with no token, from another host or from another origin, and passes a page's text to the agent as data (invariant 8).
-   - No skill restates a convention or a standing rule, and every skill declares its layer, its calls and its documents (invariant 9).
+   - No skill restates a convention or a standing rule, and every skill declares its layer, its stage, its calls and its documents (invariant 9).
 
 ---
 

@@ -3,6 +3,7 @@ name: bonsai
 description: Lists Bonsai's skills, or loads the one that is named. Use when the user types /bonsai, names a Bonsai skill to start, or asks which Bonsai skills there are.
 metadata:
   layer: front-door
+  stage: none
   calls: any
   reads: none
   writes: none
@@ -21,4 +22,4 @@ This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists 
 | Layer | Skill | What it does |
 | :--- | :--- | :--- |
 | front-door | `bonsai` | Lists the skills, or loads the one you name. |
-| conventions | `conventions` | States how a Bonsai skill's header declares its layer, its calls and its documents. |
+| conventions | `conventions` | States how a Bonsai skill asks, stops, proves its work and writes documents. |
