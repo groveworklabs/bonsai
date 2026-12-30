@@ -17,7 +17,7 @@ This skill builds a plan on a branch of its own, one tested and committed step a
 
 ## 1. Find the plan
 
-It is the one you were given, or else the one whose status is `approved` or `building`. If there are several, ask which. Take its latest copy, as `documents.md` says.
+It is the one you were given, or else the one whose status is `approved` or `building`. If there are several, ask which. Take its latest copy, as `documents.md` says, and read all of that one.
 
 - **A `draft` is not built,** also when the user asks you to build it: they may not know that it is one. Ask for their approval in section 3.
 - **A plan in another format,** such as the user's own list, you first write anew in Bonsai's, as a `draft` whose `from` names the original. Leave the original as it is. Put the whole new plan into your reply, not only a summary of it, and ask for approval in section 3.
@@ -25,7 +25,7 @@ It is the one you were given, or else the one whose status is `approved` or `bui
 
 ## 2. Check all of it against the code
 
-If the plan is `building`, first go to its branch as `documents.md` says, because the code is there. Otherwise make no branch and change no line yet.
+If that copy is `building`, first switch to its branch as `documents.md` says. That needs no question: the code is there, and the plan has settled where to build. Otherwise make no branch and change no line yet.
 
 Go through every step that has no tick. Open each file that it names and all that its proof runs, and note everything that does not fit:
 
@@ -44,7 +44,7 @@ Ask all that is open in one message:
 2. **Where to build,** if the user has not said it and the plan names no branch: in this checkout, or in a worktree. Recommend the worktree if the checkout holds changes that are not committed, and otherwise the checkout. Name the new branch, and the branch and commit it starts from.
 3. **Who builds,** if neither the user nor the plan has said it: you, or a subagent for each step, one after the other. Recommend yourself for up to five steps, and subagents for more, because each starts with nothing else in mind.
 
-Words in the request, such as "in this checkout" or "with subagents", have settled that point: do not have them confirmed. With nothing open, ask nothing and go on.
+What the request says, such as "in this checkout" or "with subagents", or what the plan says or shows in an example, is settled: do not have it confirmed. With nothing open, ask nothing and go on.
 
 Otherwise end here, with the questions. Build no step before the answer, not even one that fits, because the answer can change it as well. After the answer, change the plan by it.
 
@@ -80,7 +80,7 @@ When a skill that you loaded ends with a question of its own, pass it on and wai
 
 ## 7. At the end
 
-Merge nothing, push nothing, and tell the user:
+Merge nothing, push nothing, leave the checkout on the branch, and tell the user:
 
 - the branch, and that it is neither merged nor pushed;
 - each step with its commit, and what its proof printed;
