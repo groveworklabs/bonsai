@@ -25,11 +25,11 @@ fail() {
   failures=$((failures + 1))
 }
 
-# verify <case> <pass | fail> <number of downloads>: runs the script on the pin file read from stdin.
+# verify <case> <pass | fail> <number of downloads> [<branch>]: runs the script on the pin file read from stdin.
 verify() {
   cat >"$tmp/plugin/engine-pin"
   : >"$tmp/requests"
-  if sh "$tmp/scripts/verify-pin.sh" >"$tmp/out" 2>&1; then result=pass; else result='fail'; fi
+  if sh "$tmp/scripts/verify-pin.sh" ${4+"$4"} >"$tmp/out" 2>&1; then result=pass; else result='fail'; fi
   [ "$result" = "$2" ] || fail "$1: expected $2: $(cat "$tmp/out")"
   [ "$(grep -c . "$tmp/requests")" -eq "$3" ] || fail "$1: asked for $(cat "$tmp/requests")"
 }
@@ -48,7 +48,7 @@ cat >"$tmp/expected" <<'EOF'
 -q -fsSL --proto =https --max-redirs 3 --max-time 60 --retry 3 -o FILE https://github.com/groveworklabs/bonsai/releases/download/engine-v0.2.0/bonsai-linux-x86_64
 -q -fsSL --proto =https --max-redirs 3 --max-time 60 --retry 3 -o FILE https://github.com/groveworklabs/bonsai/releases/download/engine-v0.2.0/bonsai-linux-aarch64
 EOF
-verify "every binary matches" pass 4 <<EOF
+verify "every binary matches" pass 4 main <<EOF
 0.2.0
 0.1.0 bonsai-linux-x86_64 $sum
 0.2.0 bonsai-macos-aarch64 $sum
@@ -56,6 +56,16 @@ verify "every binary matches" pass 4 <<EOF
 0.2.0 bonsai-linux-aarch64 $sum
 EOF
 sed 's/-o .*\/binary /-o FILE /' "$tmp/requests" | diff - "$tmp/expected" || fail "curl was asked for something else"
+
+# A release branch before its engine is published: the only lines are an earlier version's.
+cat >"$tmp/unpublished" <<EOF
+0.2.0
+0.1.0 bonsai-macos-aarch64 $sum
+EOF
+verify "an unpublished version, on the way to main" fail 0 main <"$tmp/unpublished"
+grep -q 'no checksum for 0.2.0' "$tmp/out" || fail "an unpublished version, on the way to main: the output does not say so"
+verify "an unpublished version, into an epic's branch" pass 1 epic/v0.2.0 <"$tmp/unpublished"
+verify "an unpublished version, and no branch" pass 1 <"$tmp/unpublished"
 
 verify "an earlier version that does not match" fail 1 <<EOF
 0.2.0
