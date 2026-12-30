@@ -1,74 +1,108 @@
 # Commands the guard knows
 
-Bonsai's guard reads every shell command before Claude Code runs it. When the command would destroy work that git cannot bring back, Claude Code asks you first, and the question names what would be lost. A subagent is refused, because only you can agree to that. Any other command runs as it would without the guard.
+Bonsai's guard reads every shell command before Claude Code runs it. When the command would destroy work, Claude Code asks you first, and the question names what would be lost. A subagent is refused, because only you can agree to that. Any other command runs as it would without the guard.
 
-This page says which commands the guard knows, what each of them destroys, when the guard asks because it cannot tell, and what it does not see. The table at the end holds commands with the answer each must get. The engine's tests run every row, so a change to the guard changes this page too.
+This page says which commands the guard knows, when it asks because it cannot tell, and what it does not see. The table at the end holds commands with the answer each must get. The engine's tests run every row, so a change to the guard changes this page too.
 
-The guard knows these forms:
+## The forms
 
-- `git reset --hard` destroys staged and unstaged changes to tracked files, and what is only in the index. When it moves to another commit, it also overwrites an untracked file that stands where that commit has one.
-- `git reset --merge` destroys the changes that are staged and that the folder has just as they were staged, and a staged file that the folder no longer has. It keeps a change that is not staged. When it moves to another commit, it stops at an untracked file in the way, but overwrites one that the repository ignores.
-- `git clean` with force destroys untracked files, and ignored ones when it is told to take them. `-i` counts as force, because another command may answer its questions, and so does any setting that may drop the need for it.
-- `git checkout -- <paths>` destroys unstaged changes in those paths. When it takes the paths from a commit, it destroys staged changes too, and overwrites untracked files as above. `git checkout <paths>` is the same command: the guard asks git whether the first word names a commit, and with none it is a path.
-- `git restore <paths>` destroys unstaged changes in those paths, and staged ones too when it is given both `--staged` and `--worktree`. When it takes the paths from a commit, it also overwrites untracked files as above. With `--staged` alone it only takes changes out of the index, and is not on the list.
-- `git checkout -f`, with a branch or without one, destroys all staged and unstaged changes, and overwrites untracked files as above.
-- `git switch -f <branch>` does the same. So does `git switch --discard-changes <branch>`, but it stops at an untracked file in the way unless the repository ignores that file.
-- `git switch <branch>` and `git checkout <branch>` keep your changes, so a plain switch such as these is on the list for one case only: the branch has something else where a submodule stands, and git then removes the submodule's files. The guard asks where it can see that, and otherwise lets the switch run. A single word after `git checkout` may also be a file, so where the guard cannot tell which it is, it asks.
+| Form | It asks when the command | From a subagent |
+| :--- | :--- | :--- |
+| `git reset --hard`, `git reset --merge` | destroys changes, or loses commits of the current branch | refused |
+| `git reset --keep` | loses commits of the current branch | refused where it would ask |
+| `git checkout -- <paths>`, `git restore <paths>` | destroys changes in those paths | refused |
+| `git checkout -f`, `git switch -f`, `git switch --discard-changes` | destroys changes | refused |
+| `git switch <branch>`, `git checkout <branch>` | removes the files of a submodule | refused where it would ask |
+| `git clean` with force | destroys untracked files | refused |
+| `git rm -f <paths>` | destroys changes in those paths | refused where it would ask |
+| `git stash drop`, `git stash clear` | destroys a stash | refused |
+| `git worktree remove` | destroys files, commits or a rebase in that worktree | refused |
+| `git branch -D` | loses commits of those branches | refused |
+| `git branch -f`, `-M` and `-C`, `git switch -C`, `git checkout -B`, `git worktree add -B` | loses commits of a branch that has the name already | refused where it would ask |
+| `git commit --amend`, `git rebase` | replaces commits that a remote already has | refused where it would ask |
+| `git push --force`, `--mirror`, `--prune` and `--delete`, `git push <remote> +<branch>` and `:<branch>` | is run, whatever the remote holds | refused |
+| `git push --force-with-lease` | takes commits from the remote that no other branch there has | refused where it would ask |
+| `git filter-branch`, `git filter-repo`, `git reflog expire`, `delete` and `drop`, `git gc --prune=now`, `git prune` | is run, whatever the repository holds | refused |
+
+A long option counts when it is shortened, and so does every other way to write the same thing, such as `git branch --delete --force` or `git push origin main -f`. With `--dry-run`, or `-n` where that means the same, nothing on this list is asked about.
+
+**Changes** are what you have not committed:
+
+- Staged and unstaged changes to tracked files. `git checkout -- <paths>` and `git restore <paths>` lose the staged ones only when they take the paths from a commit, or with both `--staged` and `--worktree`. `git restore --staged` alone only takes changes out of the index, and is not on the list.
+- An untracked file that stands where the other commit has one, when the form takes files from a commit. `git reset --merge` and `git switch --discard-changes` stop at such a file, unless the repository ignores it.
+- `git reset --merge` loses only what is staged and the same in the folder, and a staged file that the folder no longer has.
+- `git clean` takes ignored files when it is told to. `-i` counts as force, because another command may answer its questions, and so does any setting that may drop the need for it.
+- `git checkout <paths>` is the same command as `git checkout -- <paths>`. The guard asks git whether the first word names a commit, and with none it is a path. A single word may also be a branch, so where the guard cannot tell which it is, it asks.
+
+**A commit is lost** when no other branch, branch of a remote or tag has it. Git still keeps it for some weeks, but only the reflog leads back to it. The guard goes by the last fetch, and it never fetches by itself: a commit that has reached a remote since, or left it, is judged as this clone last saw it. After a squash merge, the commits of the branch itself are on no other branch, so `git branch -D` asks.
+
+**A worktree** goes with its folder. Without `--force`, git stops at changed and untracked files, so the guard says nothing about them, but git deletes ignored files without a word. The question names those at the top level, so that you see when it is only `node_modules/`. It also asks about commits on a detached `HEAD`, and about a rebase, merge, cherry-pick, revert or bisect in progress.
+
+**A forced push** without a lease is always asked about, because only the remote knows what is there by now. The question says which commits would go as this clone last saw it, or that it knows of none.
+
+**A rebase** is asked about when it replaces a commit that a remote has, and with `--onto` also when the branch leaves commits behind that nothing else has. It is not when it moves nothing, as on a branch that stands on its upstream already. `--continue`, `--skip`, `--abort` and `--quit` go on with a rebase that was agreed to, and are not on the list.
 
 ## The answers
 
-- **ask:** Claude Code asks the user, and the question says what would be destroyed, or why the guard cannot tell.
-- **deny:** a subagent runs the command, so it is refused, whatever the repository holds. Only a plain switch is refused just where the guard would ask. An in-process teammate counts as a subagent.
+- **ask:** Claude Code asks the user, and the question says what would be destroyed, or why the guard cannot tell. When there is more than fits, it says how much it leaves out.
+- **deny:** a subagent runs the command. A form that exists to destroy is refused whatever the repository holds, and one that is part of daily work only where the guard would ask, as the table above says. An in-process teammate counts as a subagent.
 - **nothing:** the command runs as it would without the guard.
 
 ## What it asks about without following
 
 The guard models little of the shell. Where it is not sure what the shell would run, it asks, even when nothing would be lost:
 
-- **An unknown word.** The program, the subcommand or an option is in a substitution, a pattern, braces, an array, an escape such as `$'\x67'`, or a variable that the command does not set, sets twice, or splits with `IFS`. A program it cannot name counts only when the command also mentions a form.
+- **An unknown word.** The program, the subcommand, an option, or a branch, commit or path that a form takes is in a substitution, a pattern, braces, an array, an escape such as `$'\x67'`, or a variable that the command does not set, sets twice, or splits with `IFS`. A program it cannot name counts only when the command also mentions a form.
 - **An unsure place.** The command mentions a form, and also holds quotes inside `${…}`, a quote with no end, a `case` inside a substitution, a `<<` that may be a shift, or a `#` in parentheses or right after one, which zsh may read as part of a pattern.
 - **A shell that is fed.** The command mentions a form, and a shell in it reads its commands from a pipe, a here-document or a file under `/dev`.
+- **An earlier part of the command.** The guard follows what git calls before a form do to branches, tags and `HEAD`, so `git branch backup && git reset --hard main` loses nothing. It asks where it cannot follow:
+  - a part that is not joined to the form by `&&` alone may have failed or not have run, so the guard asks when a commit is lost either way: `git merge topic; git branch -D topic`;
+  - a merge or a pull may have moved the branch by any number of commits, so a name such as `HEAD~1` is unknown after it;
+  - after `git reset HEAD~1`, what that commit held is a change in the folder, so a form that destroys changes may destroy it;
+  - after a fetch, nobody has looked at what is on the remote, so `git fetch && git push --force-with-lease` is asked about, unless the fetch names other branches;
+  - after a fetch, the new commit may have a file where an untracked one stands. `HEAD` and a local branch stay known, unless the fetch names a branch to move. It does not count ignored files here.
 - **Another folder.** The command changes the folder first, also behind `command`, `builtin`, `noglob` or `nocorrect` and with an option of `env`, `sudo` or `find`, or names another repository. The guard follows only what it can be sure of, and reads the repository there:
   - a `cd` that is the first command, has no option and is joined to the next command by `&&`, to a folder that is written out and is `..` or starts with `/`, `./` or `../`. Nothing but comments may stand before it. `cd sub` is not followed, because the shell may look for `sub` somewhere else;
   - `git -C` with a folder that is written out.
 
   A `cd` in parentheses or in a substitution counts only there. A plain switch in a folder that is not followed runs without a question, unless it is a single word after `git checkout`.
-- **Other settings and options.** The command gives git an option before the subcommand, unless it is one the guard knows to change nothing here: `-p`, `--paginate`, `-P`, `--no-pager`, `--no-optional-locks`, `--no-lazy-fetch` or `--no-advice`. A variable such as `GIT_CONFIG_COUNT`, `GIT_ICASE_PATHSPECS` or `HOME` counts too, and so does an earlier `git config` in the same command, unless it plainly only reads. A setting under `advice`, `color`, `pager` or `user`, or `core.pager`, changes nothing here, whether `-c` or `git config` sets it. With any other `-c` or `--config-env`, a single word after `git checkout` is taken for a branch only when git knows the name. None of this by itself makes the guard ask about a plain switch.
+- **Another program.** `sudo`, `env`, `timeout`, `xargs` or any other program runs the form.
+- **Other settings and options.** The command gives git an option before the subcommand, sets a variable that git reads, such as `GIT_CONFIG_COUNT` or `HOME`, or runs `git config` first. What changes only how git shows things, who it names or how it signs does not count: `--no-pager` and the like, and the settings under `advice`, `color`, `gpg`, `pager` and `user`, `commit.gpgSign`, `core.editor`, `core.pager` and `sequence.editor`. None of this by itself makes the guard ask about a plain switch, but a single word after `git checkout` is then taken for a branch only when git knows the name.
 - **Files git was told to skip.** The command gives `git checkout` or `git restore` the option `--ignore-skip-worktree-bits`, and git does not list a change to such a file.
 - **An exclusion it cannot read.** A pattern given to `git clean` with `-e` is in a variable, a substitution or a pattern of the shell.
 - **A repository that defines a filter.** Its own configuration has a `filter.*` setting. Comparing files would run that program, so the guard asks without reading the files. A filter in the user's own configuration, such as that of git-lfs, still runs.
-- **A submodule.** The guard never looks inside one, because git would run what the submodule's own configuration names. Where a submodule is checked out, it asks when the command may reach into it: with `--recurse-submodules` or `submodule.recurse`, with a word it cannot read that may be that option, with a commit that has something else in the submodule's place, with a commit it does not know or that an earlier part of the command may have moved, and after an earlier part that may have staged something else there. A plain switch makes it ask only for something else in the submodule's place. Any other listed command leaves the files in a submodule alone, so a change to them is no reason to ask.
+- **A submodule.** The guard never looks inside one, because git would run what the submodule's own configuration names. Where one is checked out, it asks when the command may reach into it, put something else in its place, or remove a worktree that has one. Any other listed command leaves the files in a submodule alone, so a change to them is no reason to ask.
+- **A push with a lease that it cannot place.** A setting such as `push.default=matching` or `remote.<name>.push`, a `*`, or `--all` may send any branch.
 - **A name that is not in UTF-8.** Git lists one where the guard reads names, and the guard would look for another file.
 - **A long listing.** Git lists more than 1 MiB of names, so the guard would not see them all.
 - **A branch of more than one remote.** The command switches with force to a branch that is not here yet and that several remotes have. A setting may say which one git takes.
-- **A commit that is fetched first.** The command fetches, and then takes files from a name the fetch can move, such as `origin/main`. The guard asks when there is any untracked file, because the new commit may have one in its place. `HEAD` and a local branch stay known, unless the fetch names a branch to move. It does not count ignored files here.
 - **A long command.** It is over 64 KiB, nests too deep or takes too long to follow.
 
 ## What it does not promise
 
-- **The guard fails open.** When the engine is missing, is of another version than the plugin expects, crashes, takes longer than two seconds or cannot write its answer, the command runs unasked.
+- **The guard fails open.** When the engine is missing, is of another version than the plugin expects, crashes, takes longer than two seconds or cannot write its answer, the command runs unasked. The same holds when you have turned the guard off in the plugin's options: every command on this page then runs unasked, from a subagent too.
 - It reads the command, not what the command starts: a script, an alias or a `Makefile` that holds a listed form is not seen.
-- Text that another program runs is seen only for `eval`, `trap`, `source`, `sh`, `bash`, `dash`, `zsh`, `ksh`, `fish`, `su`, `ssh`, `watch` and the commands of git that run a shell. It is not seen for `ash`, `csh`, `tcsh` or `mksh`, for `env -S`, `flock -c`, `tmux` or `parallel`, for a language such as Python, Perl or AWK, or in a variable or setting that names a program, such as `PROMPT_COMMAND` or `core.editor`.
+- Text that another program runs is seen only for `eval`, `trap`, `source`, `sh`, `bash`, `dash`, `zsh`, `ksh`, `fish`, `su`, `ssh`, `watch` and the commands of git that run a shell. It is not seen for another shell such as `tcsh`, for `env -S`, `flock -c`, `tmux` or `parallel`, for a language such as Python, Perl or AWK, or in a variable or setting that names a program, such as `PROMPT_COMMAND` or `core.editor`.
 - It does not see a form that the command takes apart and only running it would put together, such as encoded text, a function that prints the command another part runs, or a script that the command writes first. Nor does it see that a function runs in the folder that the substitution around it moved to.
 - It does not see that a program other than `env`, `sudo`, `find`, `su` and `ssh` runs git in another folder or on another machine, as a container's does.
 - It reads the text of the PowerShell tool as a POSIX shell's, so what PowerShell writes in its own way is not seen.
-- It reads the repository before the command runs, so it does not see a file that an earlier part of the same command writes.
-- It does not see which commits an earlier part of the same command makes, so an untracked file that stands in the way of one is not named.
-- It reads where a name points before the command runs. A branch that an earlier part of the same command makes, or moves without a fetch, as `git branch -f` does, is judged by where it pointed before, and so is `origin/main` after a `git push` to it.
-- It does not know every command that destroys work. Dropping a stash, deleting a branch or a worktree, rewriting history and a forced push are among those it does not list yet.
-- `git restore --staged` and `git reset <paths>` take a change out of the index. When the folder does not have that change any more, it is lost, and the guard does not ask.
-- A switch without force overwrites a file that the repository ignores when the branch has one in its place, and the guard does not ask about that.
-- A single word after `git switch` that only the shell knows is taken for a branch, and one after `git restore --staged` for a path. In text that a shell is fed, and after a program that the guard cannot name, `git switch` counts only with force.
-- Before a plain switch it looks for something else in a submodule's place, on the commit that the name stands for before the command runs. It does not see that:
-  - in a folder that it does not follow;
-  - when it cannot read the name, because only the shell knows it, git does not know it yet or several remotes have it;
-  - when an earlier part of the same command moves what the name stands for, a fetch included;
-  - when a setting changes what a commit holds, as `core.useReplaceRefs` does;
-  - when the file's name differs from the submodule's only by case, on a file system that ignores case;
-  - when the branch has a folder there, and the repository ignores a file in the submodule that the branch also has.
+- It reads the repository before the command runs, so it does not see a file that an earlier part of the same command writes. Nor does it name an untracked file that stands in the way of a commit an earlier part makes. What a form does to files is judged by where a name points before the command runs, so a branch that an earlier part makes, or moves without a fetch, as `git branch -f` does, is judged by where it pointed before.
+- **These lose work and are not on the list:**
+  - `rm`, and any other program than git;
+  - `git reset --soft` and `git reset` to another commit, which leave commits behind but keep what they changed in the folder;
+  - a plain switch away from a detached `HEAD` that has commits;
+  - `git pull --rebase`, `git update-ref`, `git branch -r -D`, `git submodule deinit -f`, `git worktree prune` and `git repack -ad`;
+  - `git tag -d` and `git tag -f`, when only that tag has a commit;
+  - a push that a setting makes forced or mirrored, such as a `+` in `remote.<name>.push`;
+  - `git restore --staged` and `git reset <paths>`, when the folder does not have the staged change any more;
+  - a switch without force to a branch that has a file where the repository ignores one.
+- A commit that you drop yourself in the list of `git rebase -i` is not counted.
+- Some words that only the shell knows are taken for a name and not for an option or a subcommand: a single word after `git switch`, one after `git restore --staged`, and any after `git push`, `git branch`, `git commit`, `git stash`, `git worktree`, `git reflog`, `git gc` and `git rm`, unless the rest of the command is a listed form already.
+- In text that a shell is fed, and after a program that the guard cannot name, `git switch` counts only with force, and `git rm -f` does not count. In such text, `git rebase` does not either.
+- Names of branches that differ only by case are different names to the guard, also where the file system takes them for one.
+- Before a plain switch it looks for something else in a submodule's place, on the commit that the name stands for before the command runs. It does not see that in a folder that it does not follow; for a name that only the shell knows, that git does not know yet or that several remotes have; when an earlier part of the same command moves the name, a fetch included; when a setting changes what a commit holds, as `core.useReplaceRefs` does; when the file's name differs from the submodule's only by case, on a file system that ignores case; or when the branch has a folder there, and the repository ignores a file in the submodule that the branch also has.
 - It does not see that a pattern after `git reset`, `git clean`, `git restore` or `git switch` expands to an option, because a file is named like one.
-- It does not see a change to a file git was told to assume unchanged, or a change to one git was told to skip when a command takes that file from another commit.
-- It does not count commits that a reset leaves without a branch.
+- It does not see a change to a file git was told to assume unchanged, or one to a file git was told to skip when a command takes that file from another commit or removes its worktree.
 
 ## The states
 
@@ -116,6 +150,15 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | nested repository | another repository in `subrepo`, whose only branch is `trunk`, with a change to its file `main` |
 | excluded by a setting | a new file `kept.txt`, which the file that `core.excludesFile` names ignores |
 | own filter | `.git/config` defines a filter |
+| branches | on `main`; `topic`, `twin`, `tagged` and `shared` have one commit each that `main` does not have; `twin-too` stands where `twin` does, the tag `v1` where `tagged` does, and `merged` where `main` does; at the last fetch, a remote had `main` and `shared` |
+| detached | no branch, on a commit that nothing else has |
+| pushed | on `topic`, one commit ahead of `main`, and a remote has both |
+| pushed and ahead | the same, and one more commit on `topic` that the remote does not have |
+| rewritten | the same as "pushed", but the commit on `topic` has been amended since |
+| behind | the same as "pushed", but `main` has one more commit here and at the remote |
+| behind and merged | the same, and `main` is merged into `topic` |
+| overtaken | the same as "pushed", but the remote's `topic` has one more commit, which has not been fetched |
+| worktrees | worktrees under `wt`, which the repository ignores: `clean`; `changed`, with a change to `a.txt`; `new`, with a new file; `ignored`, with `node_modules/` and `x.log`; `both`, with a change to `a.txt` and an `x.log`; `rebasing`, stopped in a rebase; `detached`, on a commit that nothing else has; `gone`, the same, but its folder is deleted; `looking`, on the commit of `main` with no branch |
 
 ## The list
 
