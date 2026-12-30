@@ -56,6 +56,7 @@ flowchart LR
 - [#18](https://github.com/groveworklabs/bonsai/issues/18) — Write the `test-first`, `prove` and `diagnose` skills
 - [#19](https://github.com/groveworklabs/bonsai/issues/19) — Write the `prune`, `prototype` and `worktree` skills
 - [#20](https://github.com/groveworklabs/bonsai/issues/20) — Write the `commit` skill
+- [#87](https://github.com/groveworklabs/bonsai/issues/87) — Refuse a pin with no checksums on the way to `main`
 
 ### Exit Criteria
 - In a test project, `/bonsai grow` carries a three-step plan to committed code on its own branch, and a new session resumes from the progress recorded in the plan.

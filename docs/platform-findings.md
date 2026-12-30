@@ -9,7 +9,7 @@ A verdict does not cover what stands under "Not tried".
 
 | # | Behaviour | Verdict | Condition, or what to know first | Not tried | Evidence |
 | :-- | :--- | :--- | :--- | :--- | :--- |
-| 1 | `/bonsai <skill>` loads the skill, and `/bonsai` lists the catalog | Held, in two halves | The install ran with a scripted model, and the real models ran with the plugin loaded from a folder | An install and a real model in one run | [#73] |
+| 1 | `/bonsai <skill>` loads the skill, and `/bonsai` lists the catalog | Held, in two halves | The install ran with a scripted model, and the real models ran with the plugin loaded from a folder | A real model in a session that finds the plugin by its install | [#73], [#95] |
 | 2 | A hook runs the launcher by its plugin path, and it is still executable after an install | Held | The hooks need Claude Code 2.1.139 or later | Linux | [#74] |
 | 3 | The guard's `ask` and `deny` are honoured in each permission mode and in a subagent | Held, except where not tried | With nobody to answer, `ask` is a refusal | `deny` for a subagent in `auto` mode; `ask` on screen in `bypassPermissions` | [#77] |
 | 4 | A session-start hook with no matcher runs again after compaction | Held | By the documentation, the built-in `web-fetch` subagent never gets the standing rules | Automatic compaction | [#74] |
@@ -24,11 +24,11 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
 
 ## 1. The front door
 
-**Held, in two halves.** Claude Code 2.1.336. Evidence: [#73].
+**Held, in two halves.** Claude Code 2.1.336 and 2.1.358. Evidence: [#73] and [#95].
 
-- **How it was run:** the plugin was installed from a branch on GitHub, and with a scripted model `/bonsai` and `/bonsai conventions …` resolved to the installed skills with their arguments. Then the plugin was loaded from a folder with real models, Claude Fable 5.2 and Sonnet 5.5, in headless sessions: `/bonsai` listed the skills, a named skill was loaded with its argument, and an unknown name gave the list. In the eval of [#80], `/bonsai` listed the skills in three runs of three with Haiku, also from a folder.
+- **How it was run:** the plugin was installed from a branch on GitHub, and with a scripted model `/bonsai` and `/bonsai conventions …` resolved to the installed skills with their arguments. Then the plugin was loaded from a folder with real models, Claude Fable 5.2 and Sonnet 5.5, in headless sessions: `/bonsai` listed the skills, a named skill was loaded with its argument, and an unknown name gave the list. In the eval of [#80], `/bonsai` listed the skills in three runs of three with Haiku, also from a folder. After Bonsai first reached `main`, the README's commands installed the plugin from `main` with 2.1.358, and Haiku, given the folder that install had made, listed the skills.
 - **What to know:** a marketplace can be added from a branch, as `groveworklabs/bonsai@<branch>`, so an install can be checked before it reaches `main`.
-- **Not tried:** both halves in one run, and an interactive session. Most cases were seen once, which does not show how reliably a model follows the text.
+- **Not tried:** a real model in a session that finds the plugin by its install and not by a folder it is given, and an interactive session. Most cases were seen once, which does not show how reliably a model follows the text.
 
 ## 2. The launcher in a hook
 
@@ -63,7 +63,7 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
 
 **Held.** The published engine 0.1.0, Claude Code 2.1.358. Evidence: [#93], and [#76] for what was known before.
 
-- **How it was run:** the plugin was installed with a pin that holds the published checksums. The launcher's `install` downloaded the engine from GitHub into an empty cache, and the binary ran at once. In headless sessions with Haiku its guard then asked before `git reset --hard` with an uncommitted change, and refused a subagent, and the change was kept. Asked to install Bonsai's engine, the model ran the command that the session-start text names.
+- **How it was run:** the plugin was installed with a pin that holds the published checksums. The launcher's `install` downloaded the engine from GitHub into an empty cache, and the binary ran at once. In headless sessions with Haiku, given the installed plugin's folder, its guard then asked before `git reset --hard` with an uncommitted change, and refused a subagent, and the change was kept. Asked to install Bonsai's engine, the model, given the same folder, ran the command that the session-start text names.
 - **What to know:**
   - The prompt depends on the quarantine attribute, which `curl` does not set. The binary has only the ad-hoc signature that the linker gives it, and the system's own check, `spctl`, rejects it, as it would any binary that is not notarised.
   - Nobody watched the screen. That there was no prompt follows from the binary finishing within a fraction of a second, which it could not have done behind one.
@@ -151,3 +151,4 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
 [#82]: https://github.com/groveworklabs/bonsai/pull/82
 [#88]: https://github.com/groveworklabs/bonsai/pull/88
 [#93]: https://github.com/groveworklabs/bonsai/pull/93
+[#95]: https://github.com/groveworklabs/bonsai/pull/95
