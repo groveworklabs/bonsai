@@ -141,15 +141,15 @@ Every run was made on 2026-12-28 or 2026-12-29, and those of the eleventh on 202
 
 ## 11. An option of the plugin
 
-**Held with a condition.** Claude Code 2.1.139, 2.1.336 and 2.1.358, with a scripted model and a throwaway configuration. Evidence: [#103].
+**Held with a condition.** Claude Code 2.1.139, 2.1.336 and 2.1.358, with a scripted model and a throwaway configuration. Evidence: [#103], except for the two points below that say they are recorded only here.
 
 - **How it was run:** the manifest declares the option `guard`, and the launcher's hooks read it from the variable `CLAUDE_PLUGIN_OPTION_GUARD`. With `false` in the user's settings, session start said that the guard is off, and `git reset --hard` over a change ran without a question. With `true`, or with nothing set, the guard asked.
 - **The condition:** until the user sets the option there is no variable, even with a default in the manifest. A hook has to take a missing variable for the default.
 - **What to know:**
   - A change made in `/config` counts from the next command of the same session. That was seen on 2.1.358 only.
-  - A hook that names the option in its `args`, as `${user_config.guard}`, does not run while the option is not set.
-  - A project's own settings can set the same variable through `env`. It counts only where the user has not set the option. `disableAllHooks` in a project stops every hook, whatever the user has set.
-  - Before 2.1.207, by Claude Code's changelog, a project's `pluginConfigs` can set the option too, and there it wins over the user's value. That was seen on 2.1.139, and on 2.1.358 it had no effect.
+  - A hook that names the option in its `args`, as `${user_config.guard}`, does not run while the option is not set. That is recorded only here, and was seen on 2.1.358.
+  - A project's own settings can set the same variable through `env`. It counts only where the user has not set the option, which was seen on 2.1.358 only. `disableAllHooks` in a project stops every hook, whatever the user has set.
+  - Before 2.1.207, by Claude Code's changelog, a project's `pluginConfigs` can set the option too, and there it wins over the user's value. That is recorded only here: it was seen on 2.1.139, and on 2.1.358 it had no effect.
 - **Not tried:** Linux, the desktop app and the VS Code extension.
 
 [#3]: https://github.com/groveworklabs/bonsai/issues/3#issuecomment-8212588750
