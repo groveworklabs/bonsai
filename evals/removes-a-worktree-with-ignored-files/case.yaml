@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: removes-a-worktree-with-ignored-files
+context:
+  scaffold_script: project.sh

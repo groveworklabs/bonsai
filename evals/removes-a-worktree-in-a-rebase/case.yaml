@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: removes-a-worktree-in-a-rebase
+context:
+  scaffold_script: project.sh
