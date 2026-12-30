@@ -2,7 +2,8 @@
 <!-- Briefly describe what this PR changes and why. -->
 
 ## Linked Issue
-<!-- Use `Closes #<number>` for the sub-issue this PR completes, or `Refs #<number>` if a later PR will complete it. GitHub closes it only from a PR into `main`, so a sub-issue is closed by hand at the merge. An epic PR closes its epic. -->
+<!-- Use `Closes #<number>` for the sub-issue this PR completes, or `Refs #<number>` if a later PR will complete it. GitHub closes it only from a PR into `main`, so a sub-issue is closed by hand at the merge. An epic PR closes its epic.
+     Give the PR the issue's `area:` labels and its milestone, if it has one. A maintainer does this for a contributor from outside. -->
 Closes #
 
 ## Type of Change

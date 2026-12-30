@@ -26,6 +26,8 @@ Where GitHub offers rulesets to this repository, three active GitHub Repository 
 - **Required status checks and code scanning results:** The same as `main`. A pull request need not be brought up to date with the epic's branch before it merges, so a merge does not re-run CI on every other open pull request; the next task pull request and the epic pull request test the combined state.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
 
+**`Engine (macOS)` is skipped for documents.** GitHub has too few Apple silicon machines, so a job can wait a long time for one, and the job is skipped when every file that a pull request into an epic's branch changes is on the list in `scripts/documents-only.sh`. GitHub counts a skipped job as passed, so anything else makes it run: one other file, a comparison that fails, a pull request into `main` and a push to `main`. A document that the engine's tests or the launcher read, such as `engine/guard-list.md`, stays off the list. The skills are on it, because `tests/skills.sh` reads them in the same way on Linux. After the base of a pull request is changed, close it and open it again: GitHub does not run CI again for that by itself. The checks on Linux always run, because they start at once and take about two minutes.
+
 To keep GitHub Actions time down, nothing runs on a push to an epic's branch, and the epic pull request is opened only when the epic's sub-issues are done.
 
 That includes CodeQL, so a task pull request has no analysis of its base to be compared with. Its `CodeQL` check needs none: it reports the alerts inside the lines the pull request changes. The epic pull request is analysed too, and its lines are the whole epic's. Analysing each push would add about three minutes of runner time to every merge, only to show earlier what the epic pull request shows.
@@ -94,7 +96,7 @@ PR titles and squash commit messages must follow [Conventional Commits](https://
 Allowed types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `perf`, `security`, `build`, `revert`.
 Use `!` before `:` (e.g., `feat(api)!: ...`) for breaking changes.
 
-> **Enforced automatically:** The `PR Conventions` GitHub Actions workflow validates the branch name, the PR title and where the pull request points on every pull request.
+> **Enforced automatically:** The `PR Conventions` GitHub Actions workflow validates the branch name, the PR title, where the pull request points, its `area:` labels and its milestone on every pull request.
 
 **Examples:**
 
@@ -115,6 +117,7 @@ All pre-GA work is tracked under the single **`v1.0.0`** GitHub Milestone:
 - **`[v0.N.0]` Parent Issues (`epic`):** Track each vertical release phase and its exit criteria.
 - **Sub-Issues:** Linked natively under their parent phase issue.
 - **Linking PRs:** The task pull request that completes a sub-issue uses `Closes #<number>` in its description; when a sub-issue needs a second pull request, the earlier one uses `Refs #<number>`. GitHub acts on `Closes` only in a pull request that targets the default branch, so a sub-issue is closed by hand when its task pull request merges, which updates its parent's progress. The epic pull request targets `main`, and its `Closes #<number>` closes the epic.
+- **Labels and milestone:** Every pull request carries the `area:` labels of its issue, or those that fit when it has none, and its issue's milestone, if the issue has one. The `epic` label is for the parent issue only. The `PR Conventions` check refuses a pull request with no `area:` label, or without the milestone of the issue that a line of its description closes or refers to. A contributor from outside cannot set them, so a maintainer does.
 
 Each sub-issue is sized for one or two focused task pull requests and owns one task branch. No branch carries work for two issues, and each task pull request addresses exactly one sub-issue.
 
@@ -148,7 +151,7 @@ Two kinds of pull request are the exception. They target `main` directly, and th
 
 Before requesting review or merging a PR, verify:
 
-1. Branch name and PR title pass the `PR Conventions` check.
+1. Branch name, PR title, `area:` labels and milestone pass the `PR Conventions` check.
 2. A task PR links its one sub-issue with `Closes #N`, or `Refs #N` if a later PR will complete it; an epic PR links its epic.
 3. Tests cover both happy paths and failure/edge cases, and `make lint`, `make test` and `make build` pass.
 4. A task PR targets its epic's branch. A fresh subagent has reviewed the diff, and its findings are triaged.
@@ -191,24 +194,16 @@ A change that breaks any of these waits for the next major version and is marked
 
 The owner pushes the tag and publishes. A published binary is never replaced: a mistake is fixed by releasing the next version.
 
-**The order.** The engine is published first. The commit that moves the pin lands on the epic's branch next, and the epic's merge brings it to `main` last. The first engine is the one exception: it is tagged on `main`, after its epic has merged, so its checksums need a second merge.
+**The order.** The engine is published first. The commit that moves the pin lands on the epic's branch next, and the epic's merge brings it to `main` last. The first engine, `0.1.0`, was the one exception: it was tagged on `main` after its epic had merged, so its checksums came with a second epic pull request. Whoever installed the plugin between the two has to install it again, as the README says.
 
 **Two settings hold a published engine in place:** the ruleset `Protect engine tags`, and immutable releases.
 
-**The first engine, `0.1.0`.** The pin already names `0.1.0`, with no checksum, so no engine can be installed from `main` until the last step. Until then an install from `main` gives the skills and the standing rules, and no guard.
-
-1. Add the checks and the code scanning rule that section 1 lists to `Protect main`, then open the epic pull request. It is an exception to section 4: it opens with #7 and #12 unfinished, because both need a published engine, and so it uses `Refs #3`. The owner merges it only when its three `Build` jobs are green as well: they are not required checks, and a tag cannot be moved to a commit that builds. Then tag its merge commit and push the tag: `git tag engine-v0.1.0 <commit>`, then `git push origin engine-v0.1.0`.
-2. The `Release engine` workflow checks the tag against the workspace's version, builds and runs the three binaries, and puts them in a draft release. The run's summary and the draft's notes hold the commit they were built from and their checksum lines.
-3. Check the draft as described below, and publish it.
-4. Cut `epic/v0.1.0` from `main` again; GitHub deleted it at the merge. A task pull request into it adds the three checksum lines, copied from the run's summary, to `plugin/engine-pin`, runs the downloaded engine on macOS, records platform behaviour 5 in the findings document, and changes the README: its status line no longer says that the engine is not published, and the step that installs the engine replaces the warning that there is no guard. What an earlier install has to do stays there. #7 and #12 can then be closed.
-5. A second epic pull request, with `Closes #3`, brings this to `main`. Whoever installed from `main` before it has to update the marketplace, uninstall the plugin and install it again: its version has not changed, so an update of the plugin brings nothing. The `v0.2.0` epic starts after it.
-
-**A later version.** The checksums exist only after a build, and the pin, the checksums and the plugin's version reach an epic's branch in one commit. So the build is made from the release's own task branch, and the squash merge makes its commits one.
+**The steps.** The checksums exist only after a build, and the pin, the checksums and the plugin's version reach an epic's branch in one commit. So the build is made from the release's own task branch, and the squash merge makes its commits one.
 
 1. After the epic's last task that touches the engine has merged, cut `release/<issue-number>-engine-v<version>` from the epic's branch. Until it has merged, merge nothing else into the epic's branch that touches `engine/`, `Cargo.*` or `rust-toolchain.toml`: such a change would reach `main` without being in the binary.
 2. On that branch, raise the version in `Cargo.toml`, `Cargo.lock`, `plugin/.claude-plugin/plugin.json` and the first line of `plugin/engine-pin`, and open the pull request.
-3. Once its review is triaged, the fixes are in and CI is green, the owner tags the branch's last commit `engine-v<version>` and pushes the tag. **This is the commit that is tagged and built.**
-4. The workflow builds the draft; the owner checks it as described below, and publishes it.
+3. Once its review is triaged, the fixes are in and CI is green, the three `Build` jobs included, which are not required checks, the owner tags the branch's last commit `engine-v<version>` and pushes the tag. A tag cannot be moved to a commit that builds. **This is the commit that is tagged and built.**
+4. The `Release engine` workflow checks the tag against the workspace's version, builds and runs the three binaries, and puts them in a draft release. The owner checks the draft as described below, and publishes it.
 5. One more commit on the same branch adds the three checksum lines, copied from the run's summary, and changes nothing else. The `Plugin` check then downloads each binary and verifies it.
 6. Before merging, compare the tag with what the merge will give:
 

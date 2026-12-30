@@ -2,14 +2,15 @@ name: PR Conventions
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled, milestoned, demilestoned]
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+# No concurrency group: a pull request opened with labels starts several runs within a second, in no fixed order.
+# When the newest of them is the one cancelled, GitHub blocks the merge although another run has passed.
 
 jobs:
   pr-conventions:
@@ -64,4 +65,31 @@ jobs:
               print(f"::error::An epic's branch targets main, not '{base}'")
               sys.exit(1)
           print(f"Branch name valid: {branch}")
+          PY
+
+      # Read from GitHub, not from the event, because labels are often set just after the pull request is opened.
+      - name: Validate the area label and the milestone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+
+          def view(kind, number, fields):
+              command = ["gh", kind, "view", number, "--json", fields]
+              return json.loads(subprocess.run(command, check=True, stdout=subprocess.PIPE).stdout)
+
+          pr = view("pr", os.environ["NUMBER"], "body,labels,milestone")
+          if not any(label["name"].startswith("area:") for label in pr["labels"]):
+              print("::error::The pull request has no area: label. A maintainer sets the ones its issue has, or those that fit.")
+              sys.exit(1)
+          line = lambda word: re.search(rf"^{word} #([0-9]+)", pr["body"], re.I | re.M)
+          linked = line("Closes") or line("Refs")
+          wanted = view("issue", linked[1], "milestone")["milestone"] if linked else None
+          if wanted and wanted != pr["milestone"]:
+              print(f"::error::The pull request is not in the milestone of #{linked[1]}, '{wanted['title']}'. A maintainer sets it.")
+              sys.exit(1)
+          print("Area label and milestone valid")
           PY
