@@ -57,4 +57,4 @@ When the user has said yes:
 3. If git refuses, something is there that you did not show. Look again and ask again.
 4. Say what is gone, and what is still there, such as the branch.
 
-Bonsai's guard may ask as well when the command runs. That question does not replace yours. If the guard or the user refuses the command, leave the worktree as it is, and do not look for another way.
+Bonsai's guard may ask as well when the command runs. That question does not replace yours. If the guard or the user refuses the command, leave the worktree as it is. Do not try again with `--force`, and do not look for another way.
