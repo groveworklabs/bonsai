@@ -1278,3 +1278,4 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git cherry-pick other \|\| git reset --merge` | unstaged | main | nothing |
 | `git merge other \|\| git reset --hard` | unstaged | main | ask |
 | `git reset --merge` | staged and deleted | main | ask |
+| `cdk deploy && cd ./sub && ls⏎git clean -fd` | untracked | main | ask |
