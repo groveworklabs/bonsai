@@ -35,7 +35,7 @@ A claim is anything you are about to say that could be false. Look for them in:
 
 ## 2. Choose a command for each
 
-**A test proves only the claim that the tests pass.** For a fix, a case or anything else that the program is said to do, the command starts the program itself, the way its user does, with the very input that the claim names. A test often calls only the function that changed, and the program around it can still fail.
+**A test proves only the claim that the tests pass.** For a fix, a case or anything else that the program is said to do, the command starts the program itself, the way its user does, with the very input that the claim names. Calling the function that changed shows less, whether a test does it or you do: the program around it can still fail.
 
 | Claim | What shows it | What does not |
 | :--- | :--- | :--- |
@@ -52,7 +52,7 @@ A claim is anything you are about to say that could be false. Look for them in:
 
 ## 4. Show it
 
-Give the user the table with the last column filled in: the line that decides each claim.
+Give the user the table with the last column filled in.
 
 ## When something fails
 

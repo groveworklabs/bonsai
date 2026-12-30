@@ -17,9 +17,9 @@ This skill ends with a cause that has been shown. The fix comes after it, and is
 
 ## 1. See it fail
 
-- Run what fails, and keep the output. Then find the smallest command that still fails in the same way: one test, one input, one call.
+- Look at the code that fails and at what changed: `git log` and `git diff` for the files involved, and the versions, settings and data they use. What lies outside the project, such as the user's shell history or start-up files, you ask for and do not open.
+- Then run what fails, and keep the output. Find the smallest command that still fails in the same way: one test, one input, one call.
 - Read the whole error from its first line. The first error is often the cause of the ones below it.
-- Look at what changed: `git log` and `git diff` for the files involved, and the versions, settings and data they use. What lies outside the project, such as the user's shell history or start-up files, you ask for and do not open.
 
 If it does not fail for you, say so. Tell the user what differs between their run and yours, and ask for what is missing. Name no cause for a failure you have not seen: the same error from an input you made up is an idea, and no more.
 

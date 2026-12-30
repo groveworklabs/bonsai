@@ -262,7 +262,7 @@ Every case adds to what `make eval` costs and to the time it takes. The table gi
 
 The command passes three things on to the runner:
 
-- **`--scaffold`** runs the script that makes a case's project, which the case's `case.yaml` names. It runs as you and outside the sandbox. So read the scripts of a branch that is not yours before you run its evals. A scaffold script makes throwaway files in the folder it starts in and nothing else, uses a made-up name and address for git, and never copies anything of yours. Do not start one by hand, except in an empty folder and with `HOME` set to another.
+- **`--scaffold`** runs the script that makes a case's project, which the case's `case.yaml` names. It runs as you and outside the sandbox. So read the scripts of a branch that is not yours before you run its evals. A scaffold script makes throwaway files in the folder it starts in and nothing else, uses a made-up name and address for git, and never copies anything of yours. It sources `evals/sandbox-git.sh`, which stops it when it is started by hand in a folder that is not empty.
 - **`--allow-tools Bash Write Edit`** lets the agent run commands and change files. Its commands run in Claude Code's sandbox: they write only to the folder of that run, cannot read your home folder and have no network. On Linux the sandbox needs `bubblewrap` and `socat`. Without them the runner refuses every run of every case. macOS needs nothing more.
 - **`-j 4`** runs four sessions at a time. They share the rate limit of your account.
 
