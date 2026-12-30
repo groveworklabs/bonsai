@@ -21,6 +21,16 @@ Then start a new Claude Code session. `/bonsai` lists the skills, and `/bonsai <
 
 If the agent says on one of these machines that this copy of the plugin has no engine to install, the copy is older than the first engine. Run `claude plugin marketplace update bonsai`, uninstall the plugin and install it again, because an update of the plugin does not bring the engine. Then start a new session and ask again.
 
+**To turn the guard off,** run `/config`, find `Guard` and switch it off; the same row switches it on again. It counts from the next command on, and the next session tells the agent. While it is off, nothing asks before a git command destroys work, and a subagent is no longer refused. After you switch it on, start a new session: it says so if the engine is missing. The guard is on until you turn it off, so the note about an option that is not set yet, which the install prints, needs nothing from you.
+
+`/config` lists `Guard` from Claude Code 2.1.269 on. With an older version, or where there is no `/config`, add this to what `~/.claude/settings.json` holds, or `true` to turn it on, and start a new session. Leave the form under `/plugin` alone there: on the oldest versions it saves an empty field as off.
+
+```json
+"pluginConfigs": { "bonsai@bonsai": { "options": { "guard": false } } }
+```
+
+A project's own Claude Code settings can also turn the guard off, as they can turn off any hook. With `"guard": true` in your own settings, as above, your choice wins over the project's `env`, but not over `disableAllHooks`.
+
 ## Why Bonsai?
 
 A developer who wants a coding agent to follow good practice at every stage installs several plugins today, and they were written separately.

@@ -15,7 +15,7 @@ only=''
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bonsai test.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
-unset BONSAI_ENGINE
+unset BONSAI_ENGINE CLAUDE_PLUGIN_OPTION_GUARD
 # Never the user's own cache.
 XDG_CACHE_HOME="$tmp/cache"
 export XDG_CACHE_HOME
@@ -67,6 +67,9 @@ rules_and_variable="$rules_and_line
 BONSAI_ENGINE names the engine to run, so the user must correct it or unset it."
 rules_and_beside="$rules_and_line
 The engine to run is '$plugin/bonsai', so the user must rebuild it or remove it."
+rules_and_setting="$rules
+
+Bonsai's guard is turned off by its setting: Bonsai does not ask before a git command destroys work. Before you run one that could, look at what would be lost, and ask first as the rules above say. Do not change the setting unless the user asks you to."
 
 [ -x "$root/plugin/launcher" ] || fail "the launcher is not executable"
 # The launcher escapes only what a line of Markdown needs, and JSON allows no raw control character.
@@ -312,6 +315,32 @@ printf '\177ELF\000\001\002 truncated' | engine "$BONSAI_ENGINE"
 guard "corrupt engine" ''
 rm "$BONSAI_ENGINE"
 guard "missing engine" ''
+
+# Everywhere else in this test the option is unset, as it is until the user sets it, and the guard is on.
+# The engine leaves a mark whenever it runs, also when it is only asked for its version.
+engine "$BONSAI_ENGINE" <<EOF
+#!/bin/sh
+: >"$tmp/mark"
+[ "\$*" != health ] || { echo "bonsai 7.8.9 fixture"; exit; }
+cat
+EOF
+export CLAUDE_PLUGIN_OPTION_GUARD
+for CLAUDE_PLUGIN_OPTION_GUARD in '' true False 0 'false '; do
+  guard "guard option '$CLAUDE_PLUGIN_OPTION_GUARD'" "$guard_input$newline"
+  check "guard option '$CLAUDE_PLUGIN_OPTION_GUARD'" "$rules"
+done
+rm -f "$tmp/mark"
+CLAUDE_PLUGIN_OPTION_GUARD=false
+guard "guard turned off" '' 4
+check "guard turned off" "$rules_and_setting"
+[ ! -e "$tmp/mark" ] || fail "guard turned off: the engine was run"
+rm "$BONSAI_ENGINE"
+BONSAI_ENGINE=''
+guard "guard turned off, missing engine" ''
+check "guard turned off, missing engine" "$rules_and_setting"
+CLAUDE_PLUGIN_OPTION_GUARD=true
+check "guard turned on, missing engine" "$rules_and_nothing"
+unset CLAUDE_PLUGIN_OPTION_GUARD
 
 # Characters that JSON escapes.
 cat >"$plugin/standing-rules.md" <<'EOF'
@@ -597,9 +626,14 @@ hook() {
 hook SessionStart session-start
 hook SubagentStart subagent-start
 hook PreToolUse guard 'Bash|PowerShell'
+# The option's name gives the variable its name. The default is what `/config` shows until the user sets the option.
+case $(tr -d ' \n' <"$root/plugin/.claude-plugin/plugin.json") in
+  *'"userConfig":{"guard":{"type":"boolean",'*',"default":true}}'*) ;;
+  *) fail "the manifest does not declare the guard option, on by default" ;;
+esac
 # Any other variable could change the address, or what runs.
 # shellcheck disable=SC2016 # `tr` takes the characters themselves.
 [ "$(grep -oE '\$\{?[A-Z_]+' "$root/plugin/launcher" | tr -d '${' | sort -u | tr '\n' ' ')" = \
-  'BONSAI_ENGINE HOME XDG_CACHE_HOME ' ] || fail "the launcher reads another environment variable"
+  'BONSAI_ENGINE CLAUDE_PLUGIN_OPTION_GUARD HOME XDG_CACHE_HOME ' ] || fail "the launcher reads another environment variable"
 
 [ "$failures" -eq 0 ]
