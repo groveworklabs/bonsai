@@ -1,6 +1,6 @@
 ---
 name: prove
-description: Proves that work is done. Use before you call a feature, a fix or a plan's step finished, and whenever you write or confirm that something is passing or ready, as in a pull request.
+description: Proves that work is done. Load it at the end of a feature, a fix or a plan's step, before you say so, and when you write or confirm that something is finished, passing or ready, as in a pull request.
 metadata:
   layer: technique
   stage: verify
@@ -17,18 +17,25 @@ This skill is the way to get the proof. It changes no code and makes no commit.
 
 ## 1. List the claims
 
-Write down each thing you are about to say that could be false, one on a line. Look for them in:
+Look at the work: the request, the plan, the commits and the diff. Then, before you run any check, write this table in your reply, with the last column still empty:
 
-- your own words: "fixed", "all tests pass", "nothing else changed", "works with an empty file";
+| Claim | Command | What it printed |
+| :--- | :--- | :--- |
+| The export no longer stops at an order without an address | `./export orders/no-address.csv` | |
+| All tests pass | `npm test` | |
+
+A claim is anything you are about to say that could be false. Look for them in:
+
+- your own words: "fixed", "all tests pass", "nothing else changed";
 - what the user asked you to write or confirm, which is a claim until you have checked it;
-- what a plan, a commit message or an earlier message says;
+- what a plan, an earlier message or a commit message says: a row for each fix and each case that it names;
 - the request itself: each thing it asked for is a claim that it is there.
 
 "It works" is several claims. Split it into what it does.
 
 ## 2. Choose a command for each
 
-For each thing that the program is said to do, start the program itself, the way its user does, with the very input that the claim names. Do so also when a test of it passes: a test often calls only the function that changed, and the program around it can still fail.
+**A test proves only the claim that the tests pass.** For a fix, a case or anything else that the program is said to do, the command starts the program itself, the way its user does, with the very input that the claim names. A test often calls only the function that changed, and the program around it can still fail.
 
 | Claim | What shows it | What does not |
 | :--- | :--- | :--- |
@@ -45,11 +52,7 @@ For each thing that the program is said to do, start the program itself, the way
 
 ## 4. Show it
 
-Give each claim a row:
-
-| Claim | Command | What it printed |
-| :--- | :--- | :--- |
-| All tests pass | `npm test` | `Tests: 41 passed, 41 total` |
+Give the user the table with the last column filled in: the line that decides each claim.
 
 ## When something fails
 
