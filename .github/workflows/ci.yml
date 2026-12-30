@@ -13,25 +13,42 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# Every job is a required check, so a job's name is stable and no trigger has a path filter.
+# Every job but Changes is a required check, so a job's name is stable and no trigger has a path filter.
+# GitHub counts a skipped job as passed, so a job may be skipped only where nothing it tests can have changed.
 jobs:
-  engine:
-    name: Engine (${{ matrix.os }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: Linux
-            runner: ubuntu-latest
-            nextest_target: x86_64-unknown-linux-gnu
-            nextest_sha256: 4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31
-          - os: macOS
-            runner: macos-latest
-            nextest_target: universal-apple-darwin
-            nextest_sha256: 0418664e66de28e13d9e2cf8c3e0db947b2f59c6d5133c593538aef4e23f4ca8
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      documents_only: ${{ steps.files.outputs.documents_only }}
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # What is checked out is the merge into the base branch, so its first parent is the base and the difference is the whole pull request.
+      - name: See whether a pull request into an epic's branch changes only documents
+        id: files
+        if: startsWith(github.base_ref, 'epic/')
+        run: |
+          set -euo pipefail
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          echo "$files"
+          if scripts/documents-only.sh <<<"$files"; then
+            echo "documents_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  engine-linux:
+    name: Engine (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NEXTEST_TARGET: x86_64-unknown-linux-gnu
+      NEXTEST_SHA256: 4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31
+    steps: &engine-steps
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,8 +60,6 @@ jobs:
       - name: Install cargo-nextest (verified SHA-256)
         env:
           NEXTEST_VERSION: "0.9.154"
-          NEXTEST_TARGET: ${{ matrix.nextest_target }}
-          NEXTEST_SHA256: ${{ matrix.nextest_sha256 }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/bin"
@@ -62,6 +77,19 @@ jobs:
 
       - name: Release build
         run: make build
+
+  # Apple silicon machines are scarce, and a job can wait a long time for one.
+  engine-macos:
+    name: Engine (macOS)
+    needs: changes
+    # Without `!cancelled()`, GitHub would skip this job, and count it as passed, when Changes fails.
+    if: ${{ !cancelled() && needs.changes.outputs.documents_only != 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 10
+    env:
+      NEXTEST_TARGET: universal-apple-darwin
+      NEXTEST_SHA256: 0418664e66de28e13d9e2cf8c3e0db947b2f59c6d5133c593538aef4e23f4ca8
+    steps: *engine-steps
 
   plugin:
     name: Plugin
