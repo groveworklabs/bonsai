@@ -1,6 +1,7 @@
 #!/bin/sh
-# Prints the standing rules for a hook, says when the engine cannot be run, and hands a hook's input to the engine's
-# guard. A hook never fails a session, so all three hooks exit with success whatever happened.
+# Prints the standing rules for a hook, says when the engine cannot be run or an earlier one is at work, and hands a
+# hook's input to the engine's guard. A hook never fails a session, so all three hooks exit with success whatever
+# happened.
 # `install` downloads the engine. Nothing else here may touch the network.
 
 dir=$(dirname "$0")

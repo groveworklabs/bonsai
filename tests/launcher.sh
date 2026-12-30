@@ -602,13 +602,16 @@ guard "altered earlier engine" ''
 rm -r "$XDG_CACHE_HOME/bonsai/7.8.8"
 check "earliest engine" "$(printf '%s\n' "$rules_and_earlier" | sed 's/7\.8\.8/7.7.0/')
 If the user agrees, install it with: '$plugin/launcher' install"
-engine "$plugin/bonsai" <<'EOF'
-#!/bin/sh
-echo "bonsai 7.8.8 macos-aarch64"
-EOF
-check "earlier engine, and an old one beside the launcher" "$rules_and_beside"
-guard "earlier engine, and an old one beside the launcher" ''
+# An engine that the user chose has to be of the pin's version, also when it is the one that would run from the cache.
+cp "$XDG_CACHE_HOME/bonsai/7.7.0/bonsai" "$plugin/bonsai"
+check "earlier engine, and the same beside the launcher" "$rules_and_beside"
+guard "earlier engine, and the same beside the launcher" ''
 rm "$plugin/bonsai"
+BONSAI_ENGINE="$XDG_CACHE_HOME/bonsai/7.7.0/bonsai"
+export BONSAI_ENGINE
+check "earlier engine, and BONSAI_ENGINE names it" "$rules_and_variable"
+guard "earlier engine, and BONSAI_ENGINE names it" ''
+unset BONSAI_ENGINE
 mkdir "$XDG_CACHE_HOME/bonsai/7.8.9"
 echo altered >"$XDG_CACHE_HOME/bonsai/7.8.9/bonsai"
 check "earlier engine, and an altered new one" "$rules_and_install"
