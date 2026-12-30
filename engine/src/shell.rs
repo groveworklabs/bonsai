@@ -400,22 +400,32 @@ impl<'a> Reader<'a> {
 
     /// Follows a `cd` that ends at this `&`, when it is the first command, takes one path that is written out and is
     /// joined to the next by `&&`. Without the `cd`, nothing after it on its list runs. A path that starts in any other
-    /// way than these may be looked up in `CDPATH`.
+    /// way than these may be looked up in `CDPATH`. Nothing but comments may stand before it, because a `{` or an `if`
+    /// there may open a group that runs in a shell of its own.
     fn start(&mut self, words: &mut Vec<Word>) {
         let joined = self.peek() == Some('&');
         let written = &self.chars[..self.at - 1];
+        let first = || {
+            let written: String = written.iter().collect();
+            let mut lines = written.lines().rev().map(str::trim_start);
+            // A redirection that fails keeps the `cd` from running.
+            lines
+                .next()
+                .is_some_and(|line| line.starts_with("cd") && !line.contains(['<', '>']))
+                && lines.all(|line| line.is_empty() || line.starts_with('#'))
+        };
         let shell = &mut *self.shell;
         if let [cd, path] = words.as_slice()
             && cd.text == "cd"
             && let Some(path) = literal(path)
-            && ["/", "./", "../"].iter().any(|start| path.starts_with(start))
+            && (path == ".."
+                || ["/", "./", "../"]
+                    .iter()
+                    .any(|start| path.starts_with(start)))
             && joined
             && shell.start.is_none()
             && shell.commands.is_empty()
-            && shell.variables.is_empty()
-            // A redirection that fails keeps the `cd` from running.
-            && !written.contains(&'<')
-            && !written.contains(&'>')
+            && first()
         {
             shell.start = Some(path.to_owned());
             words.clear();

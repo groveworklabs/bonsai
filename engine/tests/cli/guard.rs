@@ -97,6 +97,11 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
             write("a.txt", "committed\n");
         }
         "deleted" => fs::remove_file(folder.join("a.txt")).unwrap(),
+        "staged and deleted" => {
+            write("a.txt", "work\n");
+            git(folder, "add a.txt");
+            fs::remove_file(folder.join("a.txt")).unwrap();
+        }
         "staged and changed again" => {
             write("a.txt", "staged\n");
             git(folder, "add a.txt");
@@ -146,6 +151,10 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
         "submodule in a clone" => {
             submodule(folder, state);
             leave_to_remote(folder, "file");
+        }
+        "tagged submodule" => {
+            submodule(folder, state);
+            git(folder, "tag file main");
         }
         "untracked folder" => {
             fs::create_dir(folder.join("fresh")).unwrap();
@@ -446,7 +455,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1114);
+    assert_eq!(rows.len(), 1155);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states

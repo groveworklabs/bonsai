@@ -100,6 +100,8 @@ enum Source {
     Fetched,
     /// A name that git does not know here.
     Missing,
+    /// A branch that more than one remote has. A setting may say which one git takes.
+    Several,
 }
 
 impl Repository<'_> {
@@ -109,8 +111,16 @@ impl Repository<'_> {
         let (within, mut work, in_its_way) = match &listed.form.destroys {
             Destroys::Changes(overwrite) => {
                 let overwrite = self.decide(overwrite, listed.before.fetched)?;
-                let (work, in_its_way) = self.overwritten(listed, &overwrite)?;
                 if overwrite.loses == Loses::Nothing {
+                    return if self.removes_submodule(&overwrite)? {
+                        Err(IN_SUBMODULE)
+                    } else {
+                        Ok((Work::default(), Work::default()))
+                    };
+                }
+                let (work, in_its_way) = self.overwritten(listed, &overwrite)?;
+                // Git keeps a change that is not staged, and no earlier part has staged one.
+                if overwrite.loses == Loses::Staged && !listed.before.staged {
                     return Ok((work, in_its_way));
                 }
                 (overwrite.paths, work, in_its_way)
@@ -160,7 +170,19 @@ impl Repository<'_> {
         Ok((work, in_its_way))
     }
 
-    /// The same for files that git overwrites.
+    /// Whether a switch that keeps every change has something else in a submodule's place, as far as the names tell
+    /// before the command runs. Otherwise git stops before it touches a change in one.
+    fn removes_submodule(&self, switch: &Overwrite) -> Result<bool, Failure> {
+        if self.submodules(&[])?.is_empty() {
+            return Ok(false);
+        }
+        match self.source(switch, Fetched::Nothing)? {
+            Source::Commit(commit) => self.replaces_submodule(&commit, &[]),
+            _ => Ok(false),
+        }
+    }
+
+    /// The same as `at_risk` for files that git overwrites.
     fn overwritten(&self, listed: &Listed, overwrite: &Overwrite) -> Result<(Work, Work), Failure> {
         let mut work = Work::default();
         let mut in_its_way = Work::default();
@@ -170,15 +192,7 @@ impl Repository<'_> {
             careful,
             ..
         } = overwrite;
-        // Git stops before it touches a change in a submodule too, unless something else stands in the submodule's place.
-        let keeps = *loses == Loses::Nothing;
-        if keeps {
-            if self.submodules(&[])?.is_empty() {
-                return Ok((work, in_its_way));
-            }
-        } else {
-            self.names_no_filter()?;
-        }
+        self.names_no_filter()?;
         let before = &listed.before;
         let source = self.source(overwrite, before.fetched)?;
         let relative = |name: &str| {
@@ -188,18 +202,20 @@ impl Repository<'_> {
         // What was staged may have put something else in a submodule's place.
         let reaches = matches!(source, Source::Hidden | Source::Fetched)
             || relocated
-            || (!keeps && (listed.recurses || before.staged || self.recurses()?));
+            || listed.recurses
+            || before.staged
+            || self.recurses()?;
         if reaches && !self.submodules(paths)?.is_empty() {
             return Err(IN_SUBMODULE);
         }
         match &source {
-            Source::Missing if !keeps => {
+            Source::Missing => {
                 return Err("the commit or branch it names is not in this repository");
             }
+            Source::Several => return Err("more than one remote has a branch of that name"),
             Source::Commit(commit) if self.replaces_submodule(commit, paths)? => {
                 return Err(IN_SUBMODULE);
             }
-            _ if keeps => return Ok((work, in_its_way)),
             _ => {}
         }
         work.changed = self.changed(paths, *loses)?;
@@ -218,7 +234,7 @@ impl Repository<'_> {
             Source::Head if *loses == Loses::Unstaged => {
                 work.untracked = self.in_the_way("HEAD", paths, *careful)?;
             }
-            Source::Index | Source::Head | Source::Missing => {}
+            _ => {}
         }
         if before.staged {
             in_its_way = Work::default();
@@ -269,7 +285,7 @@ impl Repository<'_> {
         match (branches.next(), branches.next()) {
             (None, _) => Ok(Source::Missing),
             (Some(branch), None) => Ok(Source::Commit(branch)),
-            _ => Err("more than one remote has a branch of that name"),
+            _ => Ok(Source::Several),
         }
     }
 
@@ -405,22 +421,28 @@ impl Repository<'_> {
         Ok(entries.any(|entry| entry.split(' ').nth(1) == Some("blob")))
     }
 
-    /// Whether a form only switches to a branch and destroys nothing. That is for the repository to say in which it
-    /// runs, so with a folder that the command does not name, the guard cannot tell.
+    /// Whether a form only switches to a branch, and nothing shows that it destroys anything.
     pub(super) fn switches(&self, listed: &Listed) -> bool {
         let Destroys::Changes(overwrite) = &listed.form.destroys else {
             return false;
         };
-        if overwrite.loses != Loses::Nothing || listed.within.is_none() {
+        if overwrite.loses != Loses::Nothing {
             return false;
+        }
+        // Without the repository it runs in, one word after `git checkout` may be a file.
+        if listed.within.is_none() {
+            return overwrite.switches;
+        }
+        if overwrite.switches {
+            return self.removes_submodule(overwrite) != Ok(true);
         }
         // Behind another program, a name that git does not know here may be a file.
         let known = |name: &str| listed.unclear.is_none() || self.is_tree(name) == Ok(true);
         self.decide(overwrite, listed.before.fetched)
             .is_ok_and(|decided| {
                 decided.loses == Loses::Nothing
-                    && (!overwrite.undecided || decided.from.as_deref().is_some_and(known))
-                    && self.overwritten(listed, &decided).is_ok()
+                    && decided.from.as_deref().is_some_and(known)
+                    && self.removes_submodule(&decided) == Ok(false)
             })
     }
 
