@@ -586,7 +586,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git fetch && git reset --hard other` | unrelated untracked | main | nothing |
 | `git pull; git clean -fd sub` | untracked | main | nothing |
 | `git commit -m b && git checkout -- b.txt` | unstaged | main | nothing |
-| `git commit -m x && git reset --hard other` | unrelated untracked | main | nothing |
+| `git commit -m x && git reset --hard other` | unrelated untracked | main | ask |
 | `git tag x && git push && git reset --hard` | untracked | main | nothing |
 | `$MAKE clean` | clean | main | nothing |
 | `${CARGO:-cargo} clean` | clean | main | nothing |
@@ -1279,3 +1279,387 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git merge other \|\| git reset --hard` | unstaged | main | ask |
 | `git reset --merge` | staged and deleted | main | ask |
 | `cdk deploy && cd ./sub && ls⏎git clean -fd` | untracked | main | ask |
+| `git branch -D topic` | branches | main | ask |
+| `git branch -D topic` | branches | subagent | deny |
+| `git branch -D merged` | branches | main | nothing |
+| `git branch -D merged` | branches | subagent | deny |
+| `git branch -D twin` | branches | main | nothing |
+| `git branch -D twin twin-too` | branches | main | ask |
+| `git branch -D twin && git branch -D twin-too` | branches | main | ask |
+| `git branch -D tagged` | branches | main | nothing |
+| `git branch -D shared` | branches | main | nothing |
+| `git branch -D nope` | branches | main | nothing |
+| `git branch -D "$BRANCH"` | branches | main | ask |
+| `git branch -D -- topic` | branches | main | ask |
+| `git branch -d topic` | branches | main | nothing |
+| `git branch -d topic` | branches | subagent | nothing |
+| `git branch -d -f topic` | branches | main | ask |
+| `git branch -d -f topic` | branches | subagent | deny |
+| `git branch -df topic` | branches | main | ask |
+| `git branch --delete --force topic` | branches | main | ask |
+| `git branch -r -D origin/shared` | branches | main | nothing |
+| `git branch -r -D origin/shared` | branches | subagent | nothing |
+| `git tag -d v1` | branches | main | nothing |
+| `git tag -d v1 && git branch -D tagged` | branches | main | ask |
+| `git fetch --prune && git branch -D shared` | branches | main | ask |
+| `git checkout main && git pull && git branch -D topic` | branches | main | ask |
+| `git checkout main && git pull && git branch -D merged` | branches | main | nothing |
+| `git merge topic && git branch -D topic` | branches | main | nothing |
+| `git merge topic; git branch -D topic` | branches | main | ask |
+| `git merge --squash topic && git commit -m squashed && git branch -D topic` | branches | main | ask |
+| `git push -u origin topic && git branch -D topic` | branches | main | nothing |
+| `git push -u origin topic; git branch -D topic` | branches | main | ask |
+| `git tag keep topic && git branch -D topic` | branches | main | nothing |
+| `git checkout topic && git checkout main && git branch -D -` | branches | main | nothing |
+| `git checkout topic && git checkout main && git branch -D @{-1}` | branches | main | ask |
+| `git branch --merged \| xargs git branch -D` | branches | main | ask |
+| `git branch --merged \| xargs git branch -D` | branches | subagent | deny |
+| `git branch -f topic main` | branches | main | ask |
+| `git branch -f topic main` | branches | subagent | deny |
+| `git branch --force topic` | branches | main | ask |
+| `git branch -f merged topic` | branches | main | nothing |
+| `git branch -f merged topic` | branches | subagent | nothing |
+| `git branch -f new` | branches | main | nothing |
+| `git branch topic main` | branches | main | nothing |
+| `git branch -M topic` | branches | main | ask |
+| `git branch -M topic` | branches | subagent | deny |
+| `git branch -M merged topic` | branches | main | ask |
+| `git branch -M trunk` | branches | main | nothing |
+| `git branch -M trunk` | branches | subagent | nothing |
+| `git branch -m topic` | branches | main | nothing |
+| `git branch -m topic renamed && git branch -D renamed` | branches | main | ask |
+| `git branch -C topic` | branches | main | ask |
+| `git branch -C topic` | branches | subagent | deny |
+| `git branch -C new` | branches | main | nothing |
+| `git branch -C new` | branches | subagent | nothing |
+| `git switch -C topic` | branches | main | ask |
+| `git switch -C topic` | branches | subagent | deny |
+| `git switch --force-create topic` | branches | main | ask |
+| `git switch -C merged` | branches | main | nothing |
+| `git switch -C merged` | branches | subagent | nothing |
+| `git switch -C topic topic` | branches | main | nothing |
+| `git switch -c topic` | branches | main | nothing |
+| `git checkout -B topic origin/main` | branches | main | ask |
+| `git checkout -B topic origin/main` | branches | subagent | deny |
+| `git checkout -Btopic` | branches | main | ask |
+| `git checkout -B new origin/main` | branches | main | nothing |
+| `git checkout -B new origin/main` | branches | subagent | nothing |
+| `git worktree add -B topic ../elsewhere main` | branches | main | ask |
+| `git worktree add -B topic ../elsewhere main` | branches | subagent | deny |
+| `git worktree add -B new ../elsewhere main` | branches | main | nothing |
+| `git worktree add -B new ../elsewhere main` | branches | subagent | nothing |
+| `git worktree add -b topic ../elsewhere main` | branches | main | nothing |
+| `git checkout topic && git reset --hard origin/main` | branches | main | ask |
+| `git checkout topic; git reset --hard origin/main` | branches | main | ask |
+| `git checkout merged && git reset --hard origin/main` | branches | main | nothing |
+| `git branch backup topic && git checkout topic && git reset --hard origin/main` | branches | main | nothing |
+| `git checkout topic && git commit --amend --no-edit` | branches | main | nothing |
+| `git checkout shared && git commit --amend --no-edit` | branches | main | ask |
+| `sudo git branch -D merged` | branches | main | ask |
+| `bash -c 'git branch -D merged'` | branches | main | ask |
+| `echo "git branch -D topic"` | branches | main | nothing |
+| `git commit -m "git branch -D topic"` | branches | main | nothing |
+| `git branch -h` | branches | main | nothing |
+| `git branch -D nope` | clean | main | nothing |
+| `git branch -f new` | clean | main | nothing |
+| `git branch -M new` | clean | main | nothing |
+| `git switch -C new` | clean | main | nothing |
+| `git checkout -B new` | clean | main | nothing |
+| `git reset --keep` | clean | main | nothing |
+| `git reset --keep` | clean | subagent | nothing |
+| `git reset --keep other` | clean | main | nothing |
+| `git stash drop` | clean | main | nothing |
+| `git stash drop` | clean | subagent | deny |
+| `git stash clear` | clean | main | nothing |
+| `git stash clear` | clean | subagent | deny |
+| `git worktree remove gone` | clean | main | nothing |
+| `git worktree remove gone` | clean | subagent | deny |
+| `git commit --amend` | clean | main | nothing |
+| `git commit --amend` | clean | subagent | nothing |
+| `git rebase other` | clean | main | nothing |
+| `git rebase other` | clean | subagent | nothing |
+| `git push --force-with-lease` | clean | main | nothing |
+| `git push --force-with-lease` | clean | subagent | nothing |
+| `git push --force` | clean | main | ask |
+| `git push --force` | clean | subagent | deny |
+| `git push --delete origin main` | clean | main | ask |
+| `git push --delete origin main` | clean | subagent | deny |
+| `git filter-branch --tree-filter 'rm -f secret' HEAD` | clean | main | ask |
+| `git filter-branch --tree-filter 'rm -f secret' HEAD` | clean | subagent | deny |
+| `git filter-repo --path secret --invert-paths` | clean | main | ask |
+| `git filter-repo --path secret --invert-paths` | clean | subagent | deny |
+| `git filter-repo --analyze` | clean | main | nothing |
+| `git filter-repo --analyze` | clean | subagent | nothing |
+| `git reflog expire --expire=now --all` | clean | main | ask |
+| `git reflog expire --expire=now --all` | clean | subagent | deny |
+| `git reflog expire --dry-run --all` | clean | main | nothing |
+| `git reflog expire --dry-run --all` | clean | subagent | nothing |
+| `git reflog delete HEAD@{0}` | clean | main | ask |
+| `git reflog delete HEAD@{0}` | clean | subagent | deny |
+| `git reflog drop --all` | clean | main | ask |
+| `git reflog drop --all` | clean | subagent | deny |
+| `git reflog` | clean | main | nothing |
+| `git reflog` | clean | subagent | nothing |
+| `git gc --prune=now` | clean | main | ask |
+| `git gc --prune=now` | clean | subagent | deny |
+| `git gc --prune=all` | clean | main | ask |
+| `git gc --prune=2.weeks.ago` | clean | main | nothing |
+| `git gc --no-prune` | clean | main | nothing |
+| `git gc` | clean | main | nothing |
+| `git gc` | clean | subagent | nothing |
+| `git -c gc.pruneExpire=now gc` | clean | main | ask |
+| `git config gc.pruneExpire now && git gc` | clean | main | ask |
+| `git prune` | clean | main | ask |
+| `git prune` | clean | subagent | deny |
+| `git prune -n` | clean | main | nothing |
+| `git prune -n` | clean | subagent | nothing |
+| `git worktree prune` | clean | main | nothing |
+| `git remote prune origin` | clean | main | nothing |
+| `git rm -f a.txt` | clean | main | nothing |
+| `git rm -f a.txt` | clean | subagent | nothing |
+| `git branch -D topic` | outside | main | ask |
+| `git branch -D topic` | outside | subagent | deny |
+| `git branch -f topic` | outside | main | ask |
+| `git branch -f topic` | outside | subagent | deny |
+| `git branch -M topic` | outside | main | ask |
+| `git branch -M topic` | outside | subagent | deny |
+| `git branch -C topic` | outside | main | ask |
+| `git branch -C topic` | outside | subagent | deny |
+| `git switch -C topic` | outside | main | ask |
+| `git switch -C topic` | outside | subagent | deny |
+| `git checkout -B topic` | outside | main | ask |
+| `git checkout -B topic` | outside | subagent | deny |
+| `git worktree add -B topic ../elsewhere` | outside | main | ask |
+| `git worktree add -B topic ../elsewhere` | outside | subagent | deny |
+| `git reset --keep HEAD~1` | outside | main | ask |
+| `git reset --keep HEAD~1` | outside | subagent | deny |
+| `git stash drop` | outside | main | ask |
+| `git stash drop` | outside | subagent | deny |
+| `git stash clear` | outside | main | ask |
+| `git stash clear` | outside | subagent | deny |
+| `git worktree remove elsewhere` | outside | main | ask |
+| `git worktree remove elsewhere` | outside | subagent | deny |
+| `git push --force` | outside | main | ask |
+| `git push --force` | outside | subagent | deny |
+| `git push --delete origin topic` | outside | main | ask |
+| `git push --force-with-lease` | outside | main | ask |
+| `git push --force-with-lease` | outside | subagent | deny |
+| `git commit --amend` | outside | main | ask |
+| `git commit --amend` | outside | subagent | deny |
+| `git rebase main` | outside | main | ask |
+| `git rebase main` | outside | subagent | deny |
+| `git filter-branch HEAD` | outside | main | ask |
+| `git filter-repo --path a.txt` | outside | main | ask |
+| `git reflog expire --all` | outside | main | ask |
+| `git reflog delete HEAD@{0}` | outside | main | ask |
+| `git gc --prune=now` | outside | main | ask |
+| `git prune` | outside | main | ask |
+| `git rm -f a.txt` | outside | main | ask |
+| `git rm -f a.txt` | outside | subagent | deny |
+| `git branch -D topic` | broken | main | ask |
+| `git stash drop` | broken | main | ask |
+| `git commit --amend` | broken | main | ask |
+| `git push --force-with-lease` | broken | main | ask |
+| `git reset --hard main` | detached | main | ask |
+| `git reset --hard main` | detached | subagent | deny |
+| `git reset --hard` | detached | main | nothing |
+| `git switch main` | detached | main | nothing |
+| `git branch keep && git reset --hard main` | detached | main | nothing |
+| `git branch keep; git reset --hard main` | detached | main | ask |
+| `git tag keep && git reset --hard main` | detached | main | nothing |
+| `git commit --amend --no-edit` | detached | main | nothing |
+| `git push origin +HEAD` | detached | main | ask |
+| `git reset --hard HEAD~1` | pushed | main | nothing |
+| `git reset --keep HEAD~1` | pushed | main | nothing |
+| `git reset --keep HEAD~1` | pushed | subagent | nothing |
+| `git reset --hard origin/main` | pushed | main | nothing |
+| `git fetch origin && git reset --hard origin/main` | pushed | main | nothing |
+| `git commit -m more && git reset --hard origin/topic` | pushed | main | ask |
+| `git commit -m more && git reset --hard HEAD~1` | pushed | main | ask |
+| `git commit --amend --no-edit` | pushed | main | ask |
+| `git commit --amend --no-edit` | pushed | subagent | deny |
+| `git commit --amend --dry-run` | pushed | main | nothing |
+| `git commit --amend -m "git push"` | pushed | main | ask |
+| `git commit -m "say --amend"` | pushed | main | nothing |
+| `git commit -m more && git commit --amend --no-edit` | pushed | main | nothing |
+| `git commit -m more; git commit --amend --no-edit` | pushed | main | ask |
+| `git add -A && git commit --amend --no-edit && git push --force-with-lease` | pushed | main | ask |
+| `git add -A && git commit --amend --no-edit && git push --force-with-lease` | pushed | subagent | deny |
+| `git push && git commit --amend --no-edit` | pushed | main | ask |
+| `git rebase main` | pushed | main | nothing |
+| `git rebase main` | pushed | subagent | nothing |
+| `git rebase` | pushed | main | nothing |
+| `git rebase` | pushed | subagent | nothing |
+| `git rebase origin/main` | pushed | main | nothing |
+| `git rebase --onto other main` | pushed | main | ask |
+| `git rebase -i main` | pushed | main | ask |
+| `git rebase -i main` | pushed | subagent | deny |
+| `git rebase --root` | pushed | main | ask |
+| `git rebase --signoff main` | pushed | main | ask |
+| `git rebase "$BASE"` | pushed | main | ask |
+| `git fetch origin && git rebase origin/main` | pushed | main | ask |
+| `git rebase --continue` | pushed | main | nothing |
+| `git rebase --continue` | pushed | subagent | nothing |
+| `git rebase --abort` | pushed | main | nothing |
+| `git rebase --abort` | pushed | subagent | nothing |
+| `git rebase --skip` | pushed | main | nothing |
+| `git rebase --quit` | pushed | main | nothing |
+| `git push` | pushed | main | nothing |
+| `git push` | pushed | subagent | nothing |
+| `git push --force` | pushed | main | ask |
+| `git push --force` | pushed | subagent | deny |
+| `git push -f origin topic` | pushed | main | ask |
+| `git push -f origin topic` | pushed | subagent | deny |
+| `git push origin +topic` | pushed | main | ask |
+| `git push origin +topic` | pushed | subagent | deny |
+| `git push origin +HEAD:main` | pushed | main | ask |
+| `git push --mirror` | pushed | main | ask |
+| `git push --mirror` | pushed | subagent | deny |
+| `git push --prune origin` | pushed | main | ask |
+| `git push --prune origin` | pushed | subagent | deny |
+| `git push origin --delete topic` | pushed | main | ask |
+| `git push origin --delete topic` | pushed | subagent | deny |
+| `git push -d origin topic` | pushed | main | ask |
+| `git push origin :topic` | pushed | main | ask |
+| `git push origin :topic` | pushed | subagent | deny |
+| `git push origin :` | pushed | main | nothing |
+| `git push origin --delete v1` | pushed | main | ask |
+| `git push --force "$REMOTE" "$BRANCH"` | pushed | main | ask |
+| `git push --force --dry-run` | pushed | main | nothing |
+| `git push --force --dry-run` | pushed | subagent | nothing |
+| `git push -n -f` | pushed | main | nothing |
+| `git push -nf` | pushed | main | nothing |
+| `git push origin --delete topic -n` | pushed | main | nothing |
+| `git push --force-with-lease` | pushed | main | nothing |
+| `git push --force-with-lease` | pushed | subagent | nothing |
+| `git push --force-with-lease origin topic` | pushed | main | nothing |
+| `git push --force-with-lease origin topic` | pushed | subagent | nothing |
+| `git push --force-with-lease origin main` | pushed | main | nothing |
+| `git push --force-with-lease origin main:topic` | pushed | main | ask |
+| `git push --force-with-lease origin "$BRANCH"` | pushed | main | ask |
+| `git push --force-with-lease --all` | pushed | main | ask |
+| `git fetch && git push --force-with-lease` | pushed | main | ask |
+| `git fetch origin main && git push --force-with-lease` | pushed | main | nothing |
+| `git reset --soft main && git commit -m squashed && git push --force-with-lease` | pushed | main | ask |
+| `git reset --hard HEAD~1` | pushed and ahead | main | ask |
+| `git reset --hard HEAD~1` | pushed and ahead | subagent | deny |
+| `git reset --hard origin/topic` | pushed and ahead | main | ask |
+| `git fetch origin && git reset --hard origin/topic` | pushed and ahead | main | ask |
+| `git reset --merge HEAD~1` | pushed and ahead | main | ask |
+| `git reset --merge HEAD~1` | pushed and ahead | subagent | deny |
+| `git reset --keep HEAD~1` | pushed and ahead | main | ask |
+| `git reset --keep HEAD~1` | pushed and ahead | subagent | deny |
+| `git reset --keep` | pushed and ahead | main | nothing |
+| `git reset --soft HEAD~1` | pushed and ahead | main | nothing |
+| `git reset --soft HEAD~1` | pushed and ahead | subagent | nothing |
+| `git reset HEAD~1` | pushed and ahead | main | nothing |
+| `git push && git reset --hard HEAD~1` | pushed and ahead | main | nothing |
+| `git commit --amend --no-edit` | pushed and ahead | main | nothing |
+| `git commit --amend --no-edit` | pushed and ahead | subagent | nothing |
+| `git push && git commit --amend --no-edit` | pushed and ahead | main | ask |
+| `git add -A && git commit --amend --no-edit && git push --force-with-lease` | pushed and ahead | main | nothing |
+| `git add -A && git commit --amend --no-edit && git push --force-with-lease` | pushed and ahead | subagent | nothing |
+| `git rebase main` | pushed and ahead | main | nothing |
+| `git rebase -i HEAD~1` | pushed and ahead | main | nothing |
+| `git rebase -i HEAD~1` | pushed and ahead | subagent | nothing |
+| `git rebase -i HEAD~2` | pushed and ahead | main | ask |
+| `git rebase -i HEAD~2` | pushed and ahead | subagent | deny |
+| `git commit --fixup HEAD && git rebase -i --autosquash HEAD~2` | pushed and ahead | main | nothing |
+| `git commit --fixup HEAD && git rebase -i --autosquash HEAD~3` | pushed and ahead | main | ask |
+| `git push --force-with-lease` | pushed and ahead | main | nothing |
+| `git reset --soft HEAD~1 && git commit -m again && git push --force-with-lease` | pushed and ahead | main | nothing |
+| `git reset --soft HEAD~2 && git commit -m again && git push --force-with-lease` | pushed and ahead | main | ask |
+| `git push --force-with-lease` | rewritten | main | ask |
+| `git push --force-with-lease` | rewritten | subagent | deny |
+| `git push --force-with-lease origin topic` | rewritten | main | ask |
+| `git push --force-with-lease=topic origin HEAD` | rewritten | main | ask |
+| `git push --force-with-lease origin "$(git branch --show-current)"` | rewritten | main | ask |
+| `git push --force-with-lease --dry-run` | rewritten | main | nothing |
+| `git push --force-with-lease origin main` | rewritten | main | nothing |
+| `git push --force` | rewritten | main | ask |
+| `git commit --amend --no-edit` | rewritten | main | nothing |
+| `git push -u origin HEAD:again && git push --force-with-lease origin topic` | rewritten | main | ask |
+| `git rebase main` | behind | main | ask |
+| `git rebase main` | behind | subagent | deny |
+| `git rebase origin/main` | behind | main | ask |
+| `git rebase` | behind | main | nothing |
+| `git fetch origin && git rebase origin/main && git push --force-with-lease` | behind | main | ask |
+| `git merge main` | behind | main | nothing |
+| `git rebase main` | behind and merged | main | ask |
+| `git reset --hard HEAD~1` | behind and merged | main | ask |
+| `git push --force-with-lease` | overtaken | main | nothing |
+| `git push --force` | overtaken | main | ask |
+| `git fetch && git push --force-with-lease` | overtaken | main | ask |
+| `git stash drop` | stash | main | ask |
+| `git stash drop` | stash | subagent | deny |
+| `git stash drop stash@{0}` | stash | main | ask |
+| `git stash drop 0` | stash | main | ask |
+| `git stash drop --quiet stash@{0}` | stash | main | ask |
+| `git stash drop stash@{3}` | stash | main | nothing |
+| `git stash drop "$STASH"` | stash | main | ask |
+| `git stash clear` | stash | main | ask |
+| `git stash clear` | stash | subagent | deny |
+| `git stash list` | stash | main | nothing |
+| `git stash list` | stash | subagent | nothing |
+| `git stash pop` | stash | main | nothing |
+| `git stash pop` | stash | subagent | nothing |
+| `git stash push -m drop` | stash | main | nothing |
+| `git stash apply && git stash drop` | stash | main | ask |
+| `git stash && git stash drop` | unstaged | main | ask |
+| `git stash push -m wip && git stash drop` | unstaged | main | ask |
+| `git reset --hard other` | unstaged | main | ask |
+| `git add -A && git commit -m wip && git reset --hard other` | unstaged | main | ask |
+| `git add -A && git commit -m wip && git branch backup && git reset --hard other` | unstaged | main | ask |
+| `git add -A && git commit -m wip && git reset --hard HEAD~1` | unstaged | main | ask |
+| `git rm -f a.txt` | unstaged | main | ask |
+| `git rm -f a.txt` | unstaged | subagent | deny |
+| `git rm -f b.txt` | unstaged | main | nothing |
+| `git rm -f b.txt` | unstaged | subagent | nothing |
+| `git rm --cached -f a.txt` | unstaged | main | nothing |
+| `git rm --cached -f a.txt` | unstaged | subagent | nothing |
+| `git rm -f --dry-run a.txt` | unstaged | main | nothing |
+| `git rm -rf .` | unstaged | main | ask |
+| `git rm -rf sub` | unstaged | main | nothing |
+| `git rm a.txt` | unstaged | main | nothing |
+| `git rm -f "$FILE"` | unstaged | main | ask |
+| `git rm -f a.txt` | staged | main | ask |
+| `git rm -f a.txt` | staged | subagent | deny |
+| `git rm --cached -f a.txt` | staged | main | nothing |
+| `git rm -f lib` | submodule | main | ask |
+| `git worktree remove wt/clean` | worktrees | main | nothing |
+| `git worktree remove wt/clean` | worktrees | subagent | deny |
+| `git worktree remove clean` | worktrees | main | nothing |
+| `git worktree remove --force wt/clean` | worktrees | main | nothing |
+| `git worktree remove --force wt/clean` | worktrees | subagent | deny |
+| `git worktree remove wt/changed` | worktrees | main | nothing |
+| `git worktree remove wt/changed` | worktrees | subagent | deny |
+| `git worktree remove --force wt/changed` | worktrees | main | ask |
+| `git worktree remove --force wt/changed` | worktrees | subagent | deny |
+| `git worktree remove -f wt/new` | worktrees | main | ask |
+| `git worktree remove wt/new` | worktrees | main | nothing |
+| `git worktree remove wt/ignored` | worktrees | main | ask |
+| `git worktree remove wt/both` | worktrees | main | nothing |
+| `git worktree remove -f wt/both` | worktrees | main | ask |
+| `git -C wt/both stash && git worktree remove wt/both` | worktrees | main | ask |
+| `git worktree remove wt/detached` | worktrees | main | ask |
+| `git worktree remove wt/gone` | worktrees | main | ask |
+| `git worktree remove wt/looking` | worktrees | main | nothing |
+| `git worktree remove wt/rebasing` | worktrees | main | ask |
+| `git worktree remove .` | worktrees | main | nothing |
+| `git worktree remove "$WORKTREE"` | worktrees | main | ask |
+| `git worktree remove wt/clean && git branch -D clean` | worktrees | main | nothing |
+| `git worktree remove wt/rebasing && git branch -D rebasing` | worktrees | main | ask |
+| `git -C wt/looking commit --allow-empty -m more && git worktree remove wt/looking` | worktrees | main | ask |
+| `git worktree move wt/ignored elsewhere && git worktree remove elsewhere` | worktrees | main | ask |
+| `git worktree list` | worktrees | main | nothing |
+| `git worktree list` | worktrees | subagent | nothing |
+| `git commit -n --amend --no-edit` | pushed | main | ask |
+| `git commit -n -m more && git commit --amend --no-edit` | pushed | main | nothing |
+| `git push --recurse-submodules check --force-with-lease origin topic` | rewritten | main | ask |
+| `git merge --no-ff --no-commit topic && git branch -D topic` | branches | main | ask |
+| `git rebase --onto main main topic` | branches | main | nothing |
+| `git rebase --onto main main topic` | branches | subagent | nothing |
+| `git rebase --onto main topic~0 topic` | branches | main | ask |
+| `git rebase --onto main topic~0 topic` | branches | subagent | deny |
+| `git checkout topic && git commit --allow-empty -m more && git rebase --onto main HEAD~1` | branches | main | ask |
+| `git rebase --onto main HEAD~1` | pushed and ahead | main | nothing |

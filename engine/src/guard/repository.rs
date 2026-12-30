@@ -1,6 +1,7 @@
 //! Reads what a listed form would destroy in the repository it runs in.
 
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, Read};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use super::forms::{Destroys, Loses, Overwrite, hides_word, pathspecs};
-use super::{Fetched, Listed};
+use super::{Fetched, Listed, Loss};
 use crate::shell::UNKNOWN;
 
 /// Enough to name what would be lost; the rest is only counted.
@@ -17,6 +18,7 @@ const LARGEST_LISTING: u64 = 1 << 20;
 /// The index is read whole and hardly any of it is kept.
 const LARGEST_INDEX: u64 = 64 << 20;
 const NAMES_SHOWN: usize = 5;
+/// Counted as the answer writes them, where a character that does not show takes several.
 const LONGEST_NAME: usize = 100;
 
 const IN_SUBMODULE: &str = "it may reach into a submodule, which the guard does not read";
@@ -37,56 +39,95 @@ const STATUS: [&str; 6] = [
 pub(super) struct Work {
     changed: BTreeSet<String>,
     untracked: BTreeSet<String>,
+    ignored: BTreeSet<String>,
 }
 
 impl Work {
     pub(super) fn is_empty(&self) -> bool {
-        self.changed.is_empty() && self.untracked.is_empty()
+        self.changed.is_empty() && self.untracked.is_empty() && self.ignored.is_empty()
     }
 
     pub(super) fn describe(&self) -> String {
-        let mut kinds = Vec::new();
-        for (kind, names) in [
+        let kinds = [
             ("uncommitted changes to", &self.changed),
             ("files git does not track:", &self.untracked),
-        ] {
-            if names.is_empty() {
-                continue;
-            }
-            let shown: Vec<String> = names
-                .iter()
-                .take(NAMES_SHOWN)
-                .map(|name| quoted(name))
-                .collect();
-            let more = match names.len() - shown.len() {
-                0 => String::new(),
-                more => format!(" and {more} more"),
-            };
-            kinds.push(format!("{kind} {}{more}", shown.join(", ")));
-        }
+            ("files git ignores:", &self.ignored),
+        ];
+        let kinds: Vec<_> = kinds
+            .into_iter()
+            .filter(|(_, names)| !names.is_empty())
+            .map(|(kind, names)| format!("{kind} {}", named(names)))
+            .collect();
         kinds.join(", and ")
     }
 }
 
-/// A file's name in quotes, so that it reads as data. Every character that does not show is escaped.
-fn quoted(name: &str) -> String {
-    let mut short: String = name.chars().take(LONGEST_NAME).collect();
+/// The first few names, and how many there are beside them.
+pub(super) fn named<'a>(names: impl IntoIterator<Item = &'a String>) -> String {
+    let mut names = names.into_iter();
+    let shown: Vec<String> = names
+        .by_ref()
+        .take(NAMES_SHOWN)
+        .map(|name| quoted(name))
+        .collect();
+    let more = match names.count() {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    format!("{}{more}", shown.join(", "))
+}
+
+/// A name in quotes, so that it reads as data. Every character that does not show is escaped.
+pub(super) fn quoted(name: &str) -> String {
+    let mut length = 0;
+    let shown = name.chars().take_while(|next| {
+        length += next
+            .escape_debug()
+            .map(|next| if next == '\\' { 2 } else { 1 })
+            .sum::<usize>();
+        length <= LONGEST_NAME
+    });
+    let mut short: String = shown.collect();
     if short.len() < name.len() {
         short.push('…');
     }
     format!("{short:?}")
 }
 
+/// What the guard has asked git until now.
+pub(super) struct Git {
+    deadline: Instant,
+    /// The answers, by the folders and the words of each call. Nothing changes while the guard reads.
+    answers: RefCell<HashMap<Vec<String>, Result<String, Failure>>>,
+}
+
+impl Git {
+    pub(super) fn new(deadline: Instant) -> Self {
+        Self {
+            deadline,
+            answers: RefCell::default(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct Repository<'a> {
+    pub(super) git: &'a Git,
     pub(super) folder: Option<&'a str>,
     /// The folders git goes to from there, resolved by git as it does for the command.
     pub(super) within: &'a [String],
-    pub(super) deadline: Instant,
+}
+
+/// A folder with a branch of its own.
+pub(super) struct Worktree {
+    pub(super) path: String,
+    /// The commit it stands at when it is on no branch.
+    pub(super) detached: Option<String>,
 }
 
 /// Why git gave no answer. The guard then asks, and gives the reason.
-type Failure = &'static str;
-const FAILED: Failure = "git cannot read this repository";
+pub(super) type Failure = &'static str;
+pub(super) const FAILED: Failure = "git cannot read this repository";
 const SLOW: Failure = "git did not answer in time";
 
 /// Where the files come from that git puts in the folder.
@@ -163,6 +204,7 @@ impl Repository<'_> {
                 };
                 (paths.clone(), work, Work::default())
             }
+            _ => return Ok((Work::default(), Work::default())),
         };
         if listed.before.changed {
             work.changed.extend(self.changed(&within, Loses::All)?);
@@ -570,13 +612,218 @@ impl Repository<'_> {
         Ok(listing.split_terminator('\0').map(str::to_owned).collect())
     }
 
+    /// Git's own folder for the work tree it is in.
+    pub(super) fn place(&self) -> Result<String, Failure> {
+        self.git(&["rev-parse", "--absolute-git-dir"])
+    }
+
+    /// Git's own folder for the whole repository, which its worktrees share.
+    pub(super) fn common(&self) -> Result<PathBuf, Failure> {
+        let common = self.git(&["rev-parse", "--git-common-dir"])?;
+        let common = self.path().join(common.trim_end_matches('\n'));
+        common.canonicalize().map_err(|_| FAILED)
+    }
+
+    /// The folder git runs in, as the system finds it.
+    fn path(&self) -> PathBuf {
+        let folders = self.folder.into_iter();
+        folders
+            .chain(self.within.iter().map(String::as_str))
+            .collect()
+    }
+
+    /// The commit that a name stands for, or nothing when there is none.
+    pub(super) fn commit(&self, name: &str) -> Result<Option<String>, Failure> {
+        let name = format!("{name}^{{commit}}");
+        let read = [
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &name,
+        ];
+        match self.git(&read) {
+            Ok(commit) => Ok(Some(commit.trim_end().to_owned())),
+            Err(FAILED) => Ok(None),
+            Err(why) => Err(why),
+        }
+    }
+
+    /// The commits that these reach and the ones to keep do not, each by its short name and its subject.
+    pub(super) fn commits(&self, from: &[&str], keep: &[String]) -> Result<Vec<String>, Failure> {
+        let mut arguments = vec!["rev-list", "--oneline", "--encoding=UTF-8"];
+        arguments.extend(from);
+        arguments.push("--not");
+        arguments.extend(keep.iter().map(String::as_str));
+        Ok(self.git(&arguments)?.lines().map(str::to_owned).collect())
+    }
+
+    /// Every setting with its value, the one that counts last.
+    pub(super) fn settings(&self) -> Result<Vec<(String, String)>, Failure> {
+        let settings = self.git(&["config", "--list", "-z"])?;
+        let settings = settings.split_terminator('\0');
+        // One without a value is true.
+        Ok(settings
+            .map(|setting| setting.split_once('\n').unwrap_or((setting, "true")))
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect())
+    }
+
+    /// What each stash is called, the last one first.
+    pub(super) fn stashes(&self) -> Result<Vec<String>, Failure> {
+        // To check a signature, git would run a program.
+        let listing = [
+            "-c",
+            "log.showSignature=false",
+            "stash",
+            "list",
+            "--format=%gs",
+        ];
+        Ok(self.git(&listing)?.lines().map(str::to_owned).collect())
+    }
+
+    /// The files in a stash.
+    pub(super) fn stashed(&self, number: usize) -> Result<BTreeSet<String>, Failure> {
+        let stash = format!("stash@{{{number}}}");
+        let listing = [
+            "stash",
+            "show",
+            "--include-untracked",
+            "--name-only",
+            "-z",
+            &stash,
+        ];
+        let listing = self.git(&listing)?;
+        Ok(listing.split_terminator('\0').map(str::to_owned).collect())
+    }
+
+    /// Whether anything is changed or new.
+    pub(super) fn has_changes(&self) -> Result<bool, Failure> {
+        self.names_no_filter()?;
+        let status = ["status", "--porcelain", "--ignore-submodules=dirty"];
+        Ok(!self.git(&status)?.is_empty())
+    }
+
+    /// The worktrees of the repository, the main one first.
+    pub(super) fn worktrees(&self) -> Result<Vec<Worktree>, Failure> {
+        let listing = self.git(&["worktree", "list", "--porcelain"])?;
+        let worktrees = listing.split("\n\n").filter_map(|lines| {
+            let line = |start: &str| lines.lines().find_map(|line| line.strip_prefix(start));
+            let commit = line("HEAD ").filter(|_| line("detached").is_some());
+            Some(Worktree {
+                path: line("worktree ")?.to_owned(),
+                detached: commit.map(str::to_owned),
+            })
+        });
+        Ok(worktrees.collect())
+    }
+
+    /// The worktree that git removes by this name: the end of its path when that is enough, or a path. It never removes
+    /// the main one.
+    pub(super) fn worktree<'a>(
+        &self,
+        worktrees: &'a [Worktree],
+        name: &str,
+    ) -> Option<&'a Worktree> {
+        let name = name.trim_end_matches('/');
+        let ends = |worktree: &&Worktree| {
+            let path = worktree.path.to_lowercase();
+            let rest = path.strip_suffix(&name.to_lowercase());
+            rest.is_some_and(|rest| rest.is_empty() || rest.ends_with('/'))
+        };
+        let mut ending = worktrees.iter().filter(ends);
+        let found = match (ending.next(), ending.next()) {
+            (Some(worktree), None) => worktree,
+            _ => {
+                // The folder itself may be gone.
+                let real = |path: &Path| {
+                    let above =
+                        || Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?));
+                    path.canonicalize().ok().or_else(above)
+                };
+                let path = real(&self.path().join(name))?;
+                worktrees
+                    .iter()
+                    .find(|worktree| real(Path::new(&worktree.path)).as_ref() == Some(&path))?
+            }
+        };
+        (found.path != worktrees.first()?.path).then_some(found)
+    }
+
+    /// The files that git deletes with this worktree. Without force it stops at any that it lists, but not at one it
+    /// ignores.
+    pub(super) fn held(&self, forced: bool, changed: bool) -> Result<Option<Loss>, Failure> {
+        self.names_no_filter()?;
+        if !self.submodules(&[])?.is_empty() {
+            return if forced { Err(IN_SUBMODULE) } else { Ok(None) };
+        }
+        let status = [
+            "status",
+            "--porcelain",
+            "--no-renames",
+            "--ignore-submodules=dirty",
+        ];
+        // A setting may keep untracked files from this list, and git then deletes them.
+        let stops = !forced && !self.git(&status)?.is_empty();
+        if stops && !changed {
+            return Ok(None);
+        }
+        let all = [
+            &status[..],
+            &["-z", "--untracked-files=normal", "--ignored"],
+        ]
+        .concat();
+        let mut work = Work::default();
+        for entry in self.git(&all)?.split_terminator('\0') {
+            let Some((kind, name)) = entry.split_at_checked(3) else {
+                continue;
+            };
+            let names = match kind {
+                "!! " => &mut work.ignored,
+                _ if stops => continue,
+                "?? " => &mut work.untracked,
+                _ => &mut work.changed,
+            };
+            names.insert(name.to_owned());
+        }
+        Ok((!work.is_empty()).then(|| Loss {
+            what: format!("destroy {}", work.describe()),
+            unsure: stops.then_some("an earlier part of the command may change what git stops at"),
+        }))
+    }
+
+    /// What is under way in the work tree with this folder of git's own.
+    pub(super) fn operation(place: &str) -> Option<&'static str> {
+        let place = Path::new(place.trim_end_matches('\n'));
+        let operations = [
+            ("rebase-merge", "rebase"),
+            ("rebase-apply", "rebase"),
+            ("MERGE_HEAD", "merge"),
+            ("CHERRY_PICK_HEAD", "cherry-pick"),
+            ("REVERT_HEAD", "revert"),
+            ("BISECT_LOG", "bisect"),
+        ];
+        let mut operations = operations.into_iter();
+        operations.find_map(|(file, name)| place.join(file).exists().then_some(name))
+    }
+
     /// What a git command prints. A listing longer than the guard reads is a failure, because what is cut off may matter.
-    fn git(&self, arguments: &[&str]) -> Result<String, Failure> {
-        self.read(arguments, |stdout| {
+    pub(super) fn git(&self, arguments: &[&str]) -> Result<String, Failure> {
+        let folders = self.folder.into_iter();
+        let folders = folders.chain(self.within.iter().map(String::as_str));
+        // An empty word stands between the two.
+        let call = folders.chain([""]).chain(arguments.iter().copied());
+        let call: Vec<String> = call.map(str::to_owned).collect();
+        if let Some(answer) = self.git.answers.borrow().get(&call) {
+            return answer.clone();
+        }
+        let answer = self.read(arguments, |stdout| {
             let mut listing = Vec::new();
             stdout.take(LARGEST_LISTING).read_to_end(&mut listing)?;
             Ok(((listing.len() as u64) < LARGEST_LISTING).then_some(listing))
-        })
+        });
+        self.git.answers.borrow_mut().insert(call, answer.clone());
+        answer
     }
 
     /// Runs git, and gives what `listing` keeps of its output, which is nothing when there is more than it reads.
@@ -585,7 +832,7 @@ impl Repository<'_> {
         arguments: &[&str],
         listing: fn(ChildStdout) -> std::io::Result<Option<Vec<u8>>>,
     ) -> Result<String, Failure> {
-        let left = self.deadline.saturating_duration_since(Instant::now());
+        let left = self.git.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(SLOW);
         }
@@ -643,7 +890,7 @@ fn names_shared_commit(name: &str) -> bool {
 }
 
 /// Gives a failure that says only that git failed the words that fit where it did.
-fn instead(why: Failure, words: Failure) -> Failure {
+pub(super) fn instead(why: Failure, words: Failure) -> Failure {
     if why == FAILED { words } else { why }
 }
 

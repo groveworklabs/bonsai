@@ -1,6 +1,6 @@
-//! The listed forms: what a call of git says, and which form it is.
+//! The listed forms: what a call of git says, and which form it is. Those that lose anything but files are in `commits`.
 
-use super::Fetched;
+use super::{Fetched, commits};
 use crate::shell::{self, UNKNOWN, Word};
 
 pub(super) const CLEAN: &str = "git clean";
@@ -49,8 +49,19 @@ const OTHERS: [&str; 15] = [
     "--noglob-pathspecs",
 ];
 
-/// A setting whose name starts like this changes what git prints or who it says made a commit, and nothing else.
-const COSMETIC: [&str; 5] = ["advice.", "color.", "core.pager", "pager.", "user."];
+/// A setting whose name starts like this changes what git prints, who it says made a commit, how one is signed or which
+/// editor opens, and nothing else.
+const COSMETIC: [&str; 9] = [
+    "advice.",
+    "color.",
+    "commit.gpgsign",
+    "core.editor",
+    "core.pager",
+    "gpg.",
+    "pager.",
+    "sequence.editor",
+    "user.",
+];
 
 pub(super) enum Destroys {
     /// Changes to tracked files, and untracked files that stand where git puts one.
@@ -61,6 +72,48 @@ pub(super) enum Destroys {
         options: Vec<String>,
         paths: Vec<String>,
     },
+    /// The commits that only these branches hold, or only `HEAD` and its branch when there are none.
+    Commits {
+        branches: Vec<String>,
+        /// Where they then stand, unless they are gone.
+        to: Option<String>,
+    },
+    /// The last commit, which another one replaces.
+    Amended,
+    /// The commits that a rebase replaces.
+    Rebased(Rebase),
+    /// What the remote has.
+    Pushed(Push),
+    /// One stash, or all of them.
+    Stashes(Option<String>),
+    /// The folder of a worktree.
+    Worktree { path: String, forced: bool },
+    /// What these words say, whatever the repository holds.
+    Always(&'static str),
+}
+
+pub(super) struct Rebase {
+    /// Without one, git takes the branch that the rebased one follows.
+    pub(super) upstream: Option<String>,
+    /// Where it puts the commits, when that is not the upstream.
+    pub(super) onto: Option<String>,
+    /// The branch it switches to first.
+    pub(super) branch: Option<String>,
+    /// It takes every commit of the branch.
+    pub(super) root: bool,
+    /// It leaves a branch alone that stands on its upstream already.
+    pub(super) stays: bool,
+}
+
+/// A push that makes the remote drop what it has.
+pub(super) struct Push {
+    /// The words after the options: the remote and what goes where.
+    pub(super) words: Vec<String>,
+    pub(super) deletes: bool,
+    /// Every branch goes, whether it is named or not.
+    pub(super) all: bool,
+    /// The remote refuses it when a branch is not where this clone last saw it.
+    pub(super) leased: bool,
 }
 
 /// Files that git puts in the place of those in the folder.
@@ -95,16 +148,36 @@ pub(super) enum Loses {
 pub(super) struct Form {
     pub(super) name: &'static str,
     pub(super) destroys: Destroys,
-    /// Only text the guard cannot see says whether it is the form, or which files it takes.
+    /// Only text the guard cannot see says whether it is the form, or what it takes.
     pub(super) maybe: bool,
+    /// It destroys something only in some states, so a subagent may run it in the others.
+    pub(super) ordinary: bool,
 }
 
 /// The subcommand in the name of a program such as `git-reset`, which git keeps in a folder of its own.
 pub(super) fn dashed(word: &Word) -> Option<&'static str> {
     let program = word.program();
-    ["reset", "clean", "checkout", "restore", "switch"]
-        .into_iter()
-        .find(|name| program.strip_prefix("git-") == Some(name))
+    [
+        "reset",
+        "clean",
+        "checkout",
+        "restore",
+        "switch",
+        "branch",
+        "commit",
+        "filter-branch",
+        "filter-repo",
+        "gc",
+        "prune",
+        "push",
+        "rebase",
+        "reflog",
+        "rm",
+        "stash",
+        "worktree",
+    ]
+    .into_iter()
+    .find(|name| program.strip_prefix("git-") == Some(name))
 }
 
 /// What a call of git says.
@@ -178,43 +251,65 @@ impl<'a> Call<'a> {
             at += usize::from(takes_value && joined.is_none());
         }
         let subcommand = subcommand?;
+        let argument = |word: &'a Word| {
+            if subcommand == "push" && word.names_current_branch() {
+                "HEAD"
+            } else {
+                word.argument()
+            }
+        };
         Some(Self {
             subcommand,
             unknown: unknown || aliased || strange,
-            arguments: words.get(at..)?.iter().map(Word::argument).collect(),
+            arguments: words.get(at..)?.iter().map(argument).collect(),
             elsewhere,
             within,
             settings,
         })
     }
 
-    /// The listed form this call is. It is `fed` when it gets more arguments than the text holds.
-    pub(super) fn form(&self, fed: bool, unforced: bool) -> Option<Form> {
+    /// The listed forms this call is: one for what it does to files, and one for anything else. It is `fed` when it gets
+    /// more arguments than the text holds.
+    pub(super) fn forms(&self, fed: bool, unforced: bool) -> Vec<Form> {
         let mut arguments = self.arguments.clone();
+        // It prints how to use the subcommand.
+        if matches!(arguments.first(), Some(&"-h" | &"--help")) {
+            return Vec::new();
+        }
         if fed {
             arguments.push("\0");
         }
-        match self.subcommand {
+        let changed = self.settings || unforced;
+        let of_files = match self.subcommand {
             "reset" => reset(&arguments),
-            "clean" => clean(&arguments, self.settings || unforced),
+            "clean" => clean(&arguments, changed),
             "checkout" => checkout(&arguments),
             "restore" => restore(&arguments),
             "switch" => switch(&arguments),
+            "rm" => remove(&arguments),
             _ => None,
-        }
+        };
+        let other = commits::form(self.subcommand, &arguments, changed);
+        of_files.into_iter().chain(other).collect()
     }
 
-    /// The form this call is when only the shell knows the program. It is git when what follows can hardly be anything
+    /// The forms this call is when only the shell knows the program. It is git when what follows can hardly be anything
     /// else.
-    pub(super) fn hidden_form(&self) -> Option<Form> {
-        self.form(false, false).filter(|form| match &form.destroys {
+    pub(super) fn hidden_forms(&self) -> Vec<Form> {
+        let mut forms = self.forms(false, false);
+        forms.retain(|form| match &form.destroys {
             Destroys::Untracked { forced, .. } => *forced,
             Destroys::Changes(overwrite) => match self.subcommand {
                 "checkout" if !overwrite.undecided => true,
                 "checkout" | "restore" => overwrite.paths.iter().any(|path| path.starts_with('.')),
+                // Containers are removed like this too.
+                "rm" => false,
                 _ => overwrite.loses != Loses::Nothing,
             },
-        })
+            // Other programs have a `prune` as well.
+            _ => self.subcommand != "prune",
+        });
+        forms
     }
 
     /// Which names it may move because it fetches commits.
@@ -372,6 +467,7 @@ fn reset(arguments: &[&str]) -> Option<Form> {
             undecided: false,
         }),
         maybe: mode.is_none(),
+        ordinary: false,
     })
 }
 
@@ -446,6 +542,7 @@ fn clean(arguments: &[&str], unforced: bool) -> Option<Form> {
             paths: pathspecs(&paths),
         },
         maybe: arguments.iter().any(|word| hides(word)),
+        ordinary: false,
     })
 }
 
@@ -465,14 +562,14 @@ pub(super) fn hides_exclusion(words: &[Word]) -> bool {
 
 /// What stands before any `--` in a call: the options, each a letter or a long name with the value it takes, and the
 /// other words.
-struct Given<'a> {
-    options: Vec<(&'a str, Option<&'a str>)>,
-    words: Vec<&'a str>,
+pub(super) struct Given<'a> {
+    pub(super) options: Vec<(&'a str, Option<&'a str>)>,
+    pub(super) words: Vec<&'a str>,
 }
 
 impl<'a> Given<'a> {
     /// Reads the words. The next word is the value of these letters and long names when nothing is joined to them.
-    fn new(words: &[&'a str], letters: &str, names: &[&str]) -> Self {
+    pub(super) fn new(words: &[&'a str], letters: &str, names: &[&str]) -> Self {
         let mut given = Self {
             options: Vec::new(),
             words: Vec::new(),
@@ -509,14 +606,33 @@ impl<'a> Given<'a> {
     }
 
     /// Whether an option is given, by its letter or by its long name.
-    fn has(&self, letter: &str, long: &str) -> bool {
-        let mut names = self.options.iter().map(|(name, _)| *name);
-        names.any(|name| name == letter || is(name, long))
+    pub(super) fn has(&self, letter: &str, long: &str) -> bool {
+        self.find(letter, long).is_some()
+    }
+
+    /// The value of an option, the last one when it is given twice.
+    pub(super) fn value(&self, letter: &str, long: &str) -> Option<&'a str> {
+        self.find(letter, long)?
+    }
+
+    fn find(&self, letter: &str, long: &str) -> Option<Option<&'a str>> {
+        let mut options = self.options.iter().rev();
+        // Written in full, `--force` is no other option.
+        let named =
+            |name: &str| name == letter || (is(name, long) && (name != "--force" || name == long));
+        options
+            .find(|(name, _)| named(name))
+            .map(|(_, value)| *value)
+    }
+
+    /// Whether git only says what it would do.
+    pub(super) fn dry(&self) -> bool {
+        self.has("n", "--dry-run") && !self.has("", "--no-dry-run")
     }
 }
 
 /// The words before a `--` and those after it.
-fn split<'a>(arguments: &[&'a str]) -> (Vec<&'a str>, Option<Vec<&'a str>>) {
+pub(super) fn split<'a>(arguments: &[&'a str]) -> (Vec<&'a str>, Option<Vec<&'a str>>) {
     let mut parts = arguments.splitn(2, |word| *word == "--").map(<[_]>::to_vec);
     (parts.next().unwrap_or_default(), parts.next())
 }
@@ -555,6 +671,7 @@ fn checkout(arguments: &[&str]) -> Option<Form> {
             CHECKOUT
         },
         maybe: paths.iter().any(|path| hides_word(path)),
+        ordinary: false,
         destroys: Destroys::Changes(Overwrite {
             from: from.map(str::to_owned),
             paths: paths.into_iter().map(str::to_owned).collect(),
@@ -613,11 +730,12 @@ fn switch_to(command: &str, to: Option<&str>, forced: bool, careful: bool) -> Op
             undecided: false,
         }),
         maybe: false,
+        ordinary: false,
     })
 }
 
 /// The name of a branch as every command of git reads it.
-fn branch(word: &str) -> &str {
+pub(super) fn branch(word: &str) -> &str {
     if word == "-" { "@{-1}" } else { word }
 }
 
@@ -651,6 +769,7 @@ fn restore(arguments: &[&str]) -> Option<Form> {
     Some(Form {
         name: RESTORE,
         maybe: paths.iter().any(|path| hides_word(path)),
+        ordinary: false,
         destroys: Destroys::Changes(Overwrite {
             from: from.map(str::to_owned),
             paths: paths.into_iter().map(str::to_owned).collect(),
@@ -659,6 +778,29 @@ fn restore(arguments: &[&str]) -> Option<Form> {
             } else {
                 Loses::Unstaged
             },
+            careful: false,
+            switches: false,
+            undecided: false,
+        }),
+    })
+}
+
+fn remove(arguments: &[&str]) -> Option<Form> {
+    let (before, after) = split(arguments);
+    let given = Given::new(&before, "", &["--pathspec-from-file"]);
+    let mut paths = [given.words.as_slice(), &after.unwrap_or_default()].concat();
+    if given.has("", "--pathspec-from-file") {
+        paths.push(":/");
+    }
+    let takes = given.has("f", "--force") && !given.has("", "--cached") && !given.dry();
+    (takes && !paths.is_empty()).then(|| Form {
+        name: "git rm -f",
+        maybe: paths.iter().any(|path| hides_word(path)),
+        ordinary: true,
+        destroys: Destroys::Changes(Overwrite {
+            from: None,
+            paths: paths.into_iter().map(str::to_owned).collect(),
+            loses: Loses::All,
             careful: false,
             switches: false,
             undecided: false,
