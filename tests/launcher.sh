@@ -548,6 +548,79 @@ printf '7.8.9\n7.8.9 bonsai-macos-aarch64 %s' "$good_sum" >"$plugin/engine-pin"
 check "no newline at the end of the pin" "$rules"
 cp "$tmp/pin" "$plugin/engine-pin"
 
+# An update of the plugin brings no engine, so the newest earlier one that the pin still names stays at work.
+mv "$XDG_CACHE_HOME/bonsai/7.8.9" "$tmp/current"
+for version in 7.7.0 7.8.8 7.8.10; do
+  mkdir "$XDG_CACHE_HOME/bonsai/$version"
+  engine "$XDG_CACHE_HOME/bonsai/$version/bonsai" <<EOF
+#!/bin/sh
+[ "\$1" = health ] || echo ran >>"$tmp/mark"
+echo "bonsai $version fixture"
+EOF
+done
+sum_of() {
+  shasum -a 256 <"$XDG_CACHE_HOME/bonsai/$1/bonsai" | cut -d ' ' -f 1
+}
+cat >"$plugin/engine-pin" <<EOF
+7.8.9
+7.7.0 bonsai-macos-aarch64 $(sum_of 7.7.0)
+7.8.8 bonsai-macos-aarch64 $(sum_of 7.8.8)
+7.8.8 bonsai-linux-x86_64 $other_sum
+7.8.9 bonsai-macos-aarch64 $good_sum
+EOF
+rules_and_earlier="$rules
+
+This version of Bonsai needs engine 7.8.9, which is not installed. Until it is, Bonsai's guard runs engine 7.8.8, and may miss a git command that 7.8.9 asks about."
+check "earlier engine" "$rules_and_earlier
+If the user agrees, install it with: '$plugin/launcher' install"
+guard "earlier engine" "bonsai 7.8.8 fixture$newline"
+CLAUDE_PLUGIN_OPTION_GUARD=false
+export CLAUDE_PLUGIN_OPTION_GUARD
+check "earlier engine, guard turned off" "$rules_and_setting"
+guard "earlier engine, guard turned off" ''
+unset CLAUDE_PLUGIN_OPTION_GUARD
+echo 'Linux x86_64' >"$tmp/machine"
+check "earlier engine of another machine" "$rules_and_nothing"
+guard "earlier engine of another machine" ''
+echo 'Darwin arm64' >"$tmp/machine"
+
+cp "$plugin/engine-pin" "$tmp/earlier-pin"
+grep -v '^7.8.9 ' "$tmp/earlier-pin" >"$plugin/engine-pin"
+check "earlier engine, none to install" "$rules_and_earlier
+This copy of the plugin has no engine to install on this machine."
+# A version whose lines have left the pin must not run any more.
+grep -v '^7.8.8 ' "$tmp/earlier-pin" >"$plugin/engine-pin"
+guard "earlier engine taken out of the pin" "bonsai 7.7.0 fixture$newline"
+cp "$tmp/earlier-pin" "$plugin/engine-pin"
+
+# An altered one is not run, whichever version it is, and hashing a second one would take time that the hook lacks.
+rm -f "$tmp/mark"
+echo 'echo altered' >>"$XDG_CACHE_HOME/bonsai/7.8.8/bonsai"
+check "altered earlier engine" "$rules_and_install"
+guard "altered earlier engine" ''
+[ ! -e "$tmp/mark" ] || fail "the altered earlier engine was run"
+rm -r "$XDG_CACHE_HOME/bonsai/7.8.8"
+check "earliest engine" "$(printf '%s\n' "$rules_and_earlier" | sed 's/7\.8\.8/7.7.0/')
+If the user agrees, install it with: '$plugin/launcher' install"
+engine "$plugin/bonsai" <<'EOF'
+#!/bin/sh
+echo "bonsai 7.8.8 macos-aarch64"
+EOF
+check "earlier engine, and an old one beside the launcher" "$rules_and_beside"
+guard "earlier engine, and an old one beside the launcher" ''
+rm "$plugin/bonsai"
+mkdir "$XDG_CACHE_HOME/bonsai/7.8.9"
+echo altered >"$XDG_CACHE_HOME/bonsai/7.8.9/bonsai"
+check "earlier engine, and an altered new one" "$rules_and_install"
+guard "earlier engine, and an altered new one" ''
+install "over an earlier engine" 0
+check "over an earlier engine" "$rules"
+guard "over an earlier engine" "bonsai 7.8.9 fixture$newline"
+rm -r "$XDG_CACHE_HOME/bonsai"
+mkdir "$XDG_CACHE_HOME/bonsai"
+mv "$tmp/current" "$XDG_CACHE_HOME/bonsai/7.8.9"
+cp "$tmp/pin" "$plugin/engine-pin"
+
 # Hashing 30 GB takes far longer than the hook has.
 dd if=/dev/zero of="$XDG_CACHE_HOME/bonsai/7.8.9/bonsai" bs=1048576 seek=30000 count=1 2>/dev/null
 check "engine too large to hash in time" "$rules_and_install"
