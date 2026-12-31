@@ -17,7 +17,7 @@ Build the plan on a branch of its own. It has made the decisions, and what it le
 
 ## 1. Find the plan
 
-It is the one you were given, or else the one whose status is `approved` or `building`. If there are several, ask which. Take its latest copy, as `documents.md` says, and read all of that one.
+It is the one you were given, or else the one whose status is `approved` or `building`. If there are several, ask which. Look for its latest copy on every branch, as `documents.md` says, and read all of it.
 
 - **A `draft` is not built,** also when the user asks for it: they may not know that it is one. Ask for their approval in section 3.
 - **A plan in another format,** such as the user's own list, you first write anew in Bonsai's, as a `draft` whose `from` names the original. Leave the original as it is, and out of every commit. Copy the whole new plan into your reply, word for word, and ask for approval in section 3.
@@ -38,12 +38,14 @@ Go through every step that has no tick. Open each file that it names and all tha
 
 ## 3. Ask once
 
-First tell the user what is settled, and by which of their words, such as: You said "here", so I build in this checkout. Go by the user's own message, not by what this skill was given of it: "here" or "in this checkout" settles where, "yourself" or "with subagents" settles who, whatever the checkout holds. What the plan says or shows in an example is settled too. Do not ask about a settled point, nor recommend something else. With nothing open, go on.
+If the plan is `building`, first write what does not fit into it as a `Question:` and commit that, as in section 6: another session has to see it too.
+
+Then tell the user what is settled, and by which of their words, such as: You said "here", so I build in this checkout. Go by the user's own message, not by what this skill was given of it: "here" or "in this checkout" settles where, "yourself" or "with subagents" settles who, whatever the checkout holds. What the plan says or shows in an example is settled too. Do not ask about a settled point, nor recommend something else. With nothing open, go on.
 
 Ask all that is still open in one message:
 
-1. **What does not fit,** all of it, each with its options, the approval if the plan is a `draft`, and any `Question:` that the plan still holds. If the plan is `building`, write each new question into the plan first and commit it, as in section 6: another session has to see it too.
-2. **Where to build,** if that is not settled and the plan names no branch: in this checkout, or in a worktree. Recommend the worktree if the checkout holds changes that are not committed, and otherwise the checkout. Name the new branch, and the commit it starts from.
+1. **What does not fit,** all of it, each with its options, the approval if the plan is a `draft`, and any `Question:` that the plan still holds.
+2. **Where to build,** if that is not settled and the plan names no branch: in this checkout, or in a worktree. Recommend the worktree if the checkout holds uncommitted changes, and otherwise the checkout. Name the new branch, and the commit it starts from.
 3. **Who builds,** if that is not settled: you, or a subagent for each step, one after the other. Recommend yourself for up to five steps, and subagents for more, because each starts fresh.
 
 Then end here. Build no step before the answer, not even one that fits, because the answer can change it too. After the answer, change the plan by it.
@@ -56,7 +58,7 @@ The first commit also adds a line that says who builds, such as "A subagent buil
 
 ## 5. Build one step
 
-Take the first step with no tick, and finish it before you look at the next. A half-done one goes through every point as well. A skill that is still in view need not be loaded again.
+Take the first step with no tick, and finish it before you look at the next. A half-done one goes through every point as well. A skill still in view need not be loaded again.
 
 1. Load `bonsai:test-first`, and make the step's change. With subagents, follow [references/subagents.md](references/subagents.md) for this point and the next.
 2. Load `bonsai:prune`, with the step as its scope.
