@@ -170,6 +170,15 @@ impl Tip {
         self.commit.as_deref().filter(|_| known)
     }
 
+    /// Whether it may have a commit that the base does not. Without one, a rebase only takes it forward.
+    fn has_own(&self, there: &Repository, base: &Tip) -> Result<bool, Failure> {
+        let (Some(commit), Some(base)) = (self.last_seen(), &base.commit) else {
+            return Ok(true);
+        };
+        let own = there.commits(&["--max-count=1", commit], std::slice::from_ref(base))?;
+        Ok(!own.is_empty())
+    }
+
     /// Every commit that it is known to hold.
     fn known(&self) -> impl Iterator<Item = &String> {
         self.commit.iter().chain(&self.holds)
@@ -474,7 +483,12 @@ impl<'a> History<'a> {
                     if let Some(held) = self.resolve(there, &place, name)? {
                         tip.holds.extend(held.known().cloned());
                         tip.maybe.extend(held.maybe);
-                        tip.fresh.extend(&held.fresh);
+                        // In the order in which they were made, and each once, because an amend takes the last.
+                        for step in held.fresh {
+                            if !tip.fresh.contains(&step) {
+                                tip.fresh.push(step);
+                            }
+                        }
                     }
                 }
                 if let Some(name) = branch {
@@ -498,14 +512,19 @@ impl<'a> History<'a> {
                     Some(onto) => self.resolve(there, &place, onto)?,
                     None => upstream,
                 };
-                self.take_along(there, &place, rebase.updates, [&tip, &after])?;
+                let own = tip.has_own(there, &after)?;
+                if own {
+                    self.take_along(there, &place, rebase.updates, [&tip, &after])?;
+                }
                 let mut tip = onto.unwrap_or_default();
                 if place == self.place {
                     self.mix(vec![tip.clone()])?;
                 }
-                (tip.above, tip.made, tip.fetched) = (None, false, false);
-                tip.maybe.clear();
-                tip.fresh.push(number);
+                if own {
+                    (tip.above, tip.made, tip.fetched) = (None, false, false);
+                    tip.maybe.clear();
+                    tip.fresh.push(number);
+                }
                 self.put(&place, tip);
             }
             Act::Pulls {
@@ -520,16 +539,7 @@ impl<'a> History<'a> {
                 };
                 if rebases {
                     let onto = self.resolve(there, &place, onto)?.unwrap_or_default();
-                    let own = match (tip.last_seen(), &onto.commit) {
-                        (Some(commit), Some(onto)) => {
-                            let own = ["--max-count=1", commit];
-                            let own = there.commits(&own, std::slice::from_ref(onto))?;
-                            !own.is_empty()
-                        }
-                        _ => true,
-                    };
-                    // With no commit of its own, it only goes forward.
-                    if !own {
+                    if !tip.has_own(there, &onto)? {
                         self.put(&place, onto);
                         return Ok(());
                     }
@@ -537,8 +547,8 @@ impl<'a> History<'a> {
                     let old = tip;
                     tip = onto;
                     tip.maybe.extend(old.known().chain(&old.maybe).cloned());
-                    // Without any, it may still hold others that the guard does not know.
-                    if tip.maybe.is_empty() {
+                    // It may still hold others that the guard does not know.
+                    if old.commit.is_none() && old.maybe.is_empty() {
                         tip.commit = None;
                     }
                     tip.fresh.push(number);
