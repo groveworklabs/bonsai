@@ -1732,6 +1732,24 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git switch --detach && git rebase --update-refs main && git switch main && git branch -D topic` | stacked | main | ask |
 | `git rebase --update-refs main && git switch main && git merge topic && git branch -D topic part` | stacked | main | nothing |
 | `git pull --rebase origin main && git switch main && git merge topic && git branch -D topic` | behind | main | nothing |
+| `git switch part && git rebase --update-refs main topic && git switch part && git commit --allow-empty -m more && git rebase main` | stacked | main | ask |
+| `git switch main && git commit --allow-empty -m more && git switch --detach topic && git worktree add wt topic && git rebase --update-refs main && git switch main && git reset --hard origin/main` | stacked | main | ask |
+| `git switch main && git commit --allow-empty -m more && git switch topic && git rebase --update-refs main && git switch main && git reset --hard origin/main` | stacked | main | nothing |
+| `git branch copy && git pull --rebase origin main && git branch -D copy` | stacked and updating | main | ask |
+| `git pull --rebase=merges origin main && git commit --allow-empty -m more && git rebase main` | behind and merged | main | ask |
+| `git branch backup && git pull --rebase origin main && git branch -D backup` | behind | main | nothing |
+| `git pull --rebase && git switch -c fix && git commit --amend -m better && git switch topic && git reset --hard origin/topic` | pushed and ahead | main | ask |
+| `git pull --rebase && git switch -c fix && git switch topic && git reset --hard origin/topic` | pushed and ahead | main | nothing |
+| `git pull --rebase origin main && git branch backup && git commit --amend -m better && git branch -D backup` | stacked | main | ask |
+| `git rebase main && git branch backup && git commit --amend -m better && git branch -D backup` | stacked | main | ask |
+| `git rebase main && git branch backup && git commit --allow-empty -m more && git branch -D backup` | stacked | main | nothing |
+| `git rebase --continue && git switch topic && git commit --amend -m better && git branch -D copy` | stopped rebase | main | ask |
+| `git merge --no-edit main && git reset --soft HEAD~1 && git commit -m again && git pull --rebase origin main && git rebase main` | behind | main | ask |
+| `git merge --no-edit main && git reset --soft HEAD~1 && git commit -m again && git merge --no-edit main && git pull --rebase origin main && git rebase main` | behind | main | ask |
+| `git switch -c fix && git commit --allow-empty -m one && git switch merged && git rebase fix && git commit --allow-empty --amend -m better && git branch -D fix` | branches | main | ask |
+| `git switch -c fix && git commit --allow-empty -m one && git switch merged && git rebase fix && git commit --allow-empty -m two && git branch -D fix` | branches | main | nothing |
+| `git switch merged && git commit --allow-empty -m one && git branch old && git commit --allow-empty -m two && git branch backup && git merge old && git commit --allow-empty --amend -m better && git branch -D backup` | branches | main | ask |
+| `git switch merged && git commit --allow-empty -m one && git branch old && git commit --allow-empty -m two && git branch backup && git merge old && git commit --allow-empty --amend -m better && git branch -D old` | branches | main | nothing |
 | `git rebase main` | behind and merged | main | ask |
 | `git reset --hard HEAD~1` | behind and merged | main | ask |
 | `git push --force-with-lease` | overtaken | main | nothing |

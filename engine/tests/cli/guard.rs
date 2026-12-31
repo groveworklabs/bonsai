@@ -693,7 +693,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 2027);
+    assert_eq!(rows.len(), 2045);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -746,6 +746,11 @@ fn a_rebase_before_the_form_moves_its_branch() {
     // The pull may leave the stack alone, and then the rebase moves it.
     let pull = "git pull --rebase origin main && git rebase --update-refs main";
     assert!(ask(&folder.0, &format!("{pull} && {push}")).is_some());
+
+    git(&folder.0, "branch -q -D part");
+    // The branch is only the remote's until the command switches to it.
+    let made = "git switch part && git switch topic && git rebase --update-refs main";
+    assert!(ask(&folder.0, &format!("{made} && {push}")).is_some());
 
     let folder = Folder::new("stopped rebase of a stack");
     repository(&folder.0, "stacked and updating");
