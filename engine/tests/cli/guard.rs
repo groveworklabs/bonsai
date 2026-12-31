@@ -91,6 +91,9 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
     };
     match state {
         "clean" => {}
+        "partial clone" => {
+            git(folder, "config remote.origin.promisor true");
+        }
         "unstaged" => write("a.txt", "work\n"),
         "staged" => {
             write("a.txt", "work\n");
@@ -661,7 +664,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1959);
+    assert_eq!(rows.len(), 1964);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -1884,10 +1887,14 @@ fn the_guard_fetches_nothing() {
     // A stash whose files git would have to ask for.
     git(&folder.0, "update-ref --create-reflog refs/stash other");
     fs::remove_file(folder.0.join(".git/objects").join(start).join(end)).unwrap();
-    // Stands for a git before 2.45, which does not know the variable.
+    // Stands for a git that knows neither the option nor the variable.
     let older = Folder::new("older");
     let path = std::env::var("PATH").unwrap();
-    let forgets = format!("unset GIT_NO_LAZY_FETCH\nPATH='{path}' exec git \"$@\"\n");
+    let forgets = format!(
+        "case \" $* \" in *' --no-lazy-fetch '*) exit 129;; esac\n\
+         unset GIT_NO_LAZY_FETCH\n\
+         PATH='{path}' exec git \"$@\"\n"
+    );
     program(&older.0, &forgets);
 
     for command in [
@@ -1906,7 +1913,8 @@ fn the_guard_fetches_nothing() {
         let output = guard_on(&input, |engine| {
             engine.env("PATH", format!("{}:{path}", older.0.display()));
         });
-        assert!(answer(&output).is_some(), "{command}, with an older git");
+        let (_, reason) = answer(&output).unwrap();
+        assert!(reason.contains("at its remote"), "{command}: {reason}");
         assert!(!mark.exists(), "{command} fetched, with an older git");
     }
     let mut diff = Command::new("git");
