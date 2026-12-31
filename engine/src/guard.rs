@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::shell::{self, MOST_STEPS, PREFIXES, PRINTERS, UNKNOWN};
+use commits::Act;
 use forms::{CLEAN, Call, Destroys, Form, Loses, Overwrite, dashed, hides_exclusion};
 use history::Step;
 use repository::{Failure, Git, Repository};
@@ -203,6 +204,13 @@ impl Listed {
     fn reasons(&self, steps: &[Step], folder: Option<&str>, git: &Git) -> Vec<String> {
         let form = self.form.name;
         let maybe = self.form.maybe.then_some(IN_VARIABLE);
+        // Whatever a commit or a stash takes, this is true.
+        let unless = match self.form.destroys {
+            Destroys::Changes(_) | Destroys::Untracked { .. } if self.before.saves => {
+                ", unless an earlier part of the command saves them first"
+            }
+            _ => "",
+        };
         match self.losses(&self.repository(folder, git), &steps[..self.steps]) {
             Err(why) => vec![format!(
                 "Bonsai's guard cannot tell what `{form}` would destroy here: {why}."
@@ -210,7 +218,7 @@ impl Listed {
             Ok(losses) => losses
                 .into_iter()
                 .map(|Loss { what, unsure }| match unsure.or(maybe) {
-                    None => format!("`{form}` would {what}."),
+                    None => format!("`{form}` would {what}{unless}."),
                     Some(why) => {
                         format!("Bonsai's guard cannot tell whether this would {what}: {why}.")
                     }
@@ -240,6 +248,10 @@ struct Before {
     staged: bool,
     /// Staged files that git ignores.
     ignored: bool,
+    /// Taken files out of the index that stay in the folder.
+    untracks: bool,
+    /// Committed or stashed something.
+    saves: bool,
     fetched: Fetched,
 }
 
@@ -338,6 +350,7 @@ fn find(command: &str, folder: Option<&str>) -> Option<(Vec<Listed>, Vec<Step>)>
                     before.changed = true;
                     before.staged |= !moves && !call.restores_from_head();
                     before.ignored |= call.adds_ignored(at > 0, &words[at..]);
+                    before.untracks |= call.untracks();
                 }
             }
             (at, call, forms)
@@ -415,7 +428,10 @@ fn find(command: &str, folder: Option<&str>) -> Option<(Vec<Listed>, Vec<Step>)>
             });
             before.changed |= moves || restages;
         }
-        acts.extend(commits::acts(&call).into_iter().map(|act| Step {
+        let done = commits::acts(&call);
+        before.saves |= call.subcommand == "commit"
+            || done.iter().any(|act| matches!(act, Act::Stashes { .. }));
+        acts.extend(done.into_iter().map(|act| Step {
             act,
             within: within.clone(),
             chain: command.chain,
