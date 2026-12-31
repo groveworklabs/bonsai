@@ -14,7 +14,7 @@ const STRAYED: Failure = "an earlier part of the command may change which branch
 const MOVED: Failure = "an earlier part of the command may move the branch";
 const EARLIER: Failure = "an earlier part of the command may change which branches there are";
 const FAILS: Failure = "an earlier part of the command may fail";
-const UNDOES: Failure = "an earlier part of the command turns it into changes";
+const UNDOES: Failure = "an earlier part of the command may leave what it holds only in the folder";
 pub(super) const FETCHES: Failure = "an earlier part of the command fetches commits";
 const PUSHES: Failure = "an earlier part of the command pushes";
 const ELSEWHERE: Failure =
@@ -208,6 +208,8 @@ pub(super) struct History<'a> {
     given: Vec<Tip>,
     /// Where the branch stood before a reset that made the commits it left changes again.
     undone: Vec<(String, Tip)>,
+    /// Where it stood before an amend, which may leave out a file that a step took out of the index.
+    amended: Vec<(String, Tip)>,
     /// The branches that were fetched, or all when there are none.
     fetched: Option<Vec<String>>,
     /// Branches of remotes may be gone.
@@ -259,6 +261,7 @@ impl<'a> History<'a> {
             refs: BTreeMap::new(),
             given: Vec::new(),
             undone: Vec::new(),
+            amended: Vec::new(),
             fetched: None,
             pruned: false,
             untagged: false,
@@ -306,27 +309,39 @@ impl<'a> History<'a> {
             Destroys::Amended => self.amended(),
             Destroys::Rebased(rebase) => self.rebased(rebase),
             Destroys::Pushed(push) => self.dropped(push),
-            Destroys::Stashes(which) => self.dropped_stashes(which.as_deref()),
+            Destroys::Stashes(which) => {
+                self.dropped_stashes(which.as_deref(), listed.before.untracks)
+            }
             Destroys::Worktree { path, forced } => {
                 let changed = listed.before.changed || listed.steps > 0;
                 self.worktree(path, *forced, changed)
             }
             Destroys::Changes(_) | Destroys::Untracked { .. } => {
-                let repository = self.repository;
-                let mut losses = repository.at_risk(listed, self)?;
-                if !self.undone.is_empty() {
-                    let place = self.place.clone();
-                    let head = self.stands(repository, &place)?;
-                    let undone = self.lost(&self.undone, &[], Some(&head))?;
-                    losses.extend(undone.into_iter().map(|loss| Loss {
-                        unsure: Some(UNDOES),
-                        ..loss
-                    }));
-                }
+                let mut losses = self.repository.at_risk(listed, self)?;
+                let cleans = matches!(destroys, Destroys::Untracked { .. });
+                losses.extend(self.unmade(cleans && listed.before.untracks)?);
                 Ok(losses)
             }
             Destroys::Always(_) => Ok(Vec::new()),
         }
+    }
+
+    /// The commits that nothing holds any more, and whose content may only be in the folder.
+    fn unmade(&mut self, untracks: bool) -> Result<Vec<Loss>, Failure> {
+        let mut tips = self.undone.clone();
+        if untracks {
+            tips.extend(self.amended.iter().cloned());
+        }
+        if tips.is_empty() {
+            return Ok(Vec::new());
+        }
+        let place = self.place.clone();
+        let head = self.stands(self.repository, &place)?;
+        let mut losses = self.lost(&tips, &[], Some(&head))?;
+        for loss in &mut losses {
+            loss.unsure = Some(UNDOES);
+        }
+        Ok(losses)
     }
 
     /// The commits whose files the earlier parts put in the folder or mixed there, when one did, as far as this clone has
@@ -429,6 +444,9 @@ impl<'a> History<'a> {
         match &step.act {
             Act::Commits { amends, several } => {
                 let mut tip = self.stands(there, &place)?;
+                if *amends {
+                    self.amended.push((String::new(), tip.clone()));
+                }
                 if *amends && tip.made {
                     tip.fresh.pop();
                 } else if *amends {
@@ -1478,7 +1496,11 @@ impl<'a> History<'a> {
     }
 
     /// The stashes that go: one, or all.
-    fn dropped_stashes(&mut self, which: Option<&str>) -> Result<Vec<Loss>, Failure> {
+    fn dropped_stashes(
+        &mut self,
+        which: Option<&str>,
+        untracks: bool,
+    ) -> Result<Vec<Loss>, Failure> {
         let names = self.repository.stashes()?;
         let mut stashes = self.stashes()?.clone();
         let earlier = "an earlier part of the command changes the stashes";
@@ -1502,17 +1524,19 @@ impl<'a> History<'a> {
             stashes.retain(|_| at.next().is_none_or(|at| !self.applied.contains(&at)));
         }
         let mut losses = Vec::new();
-        // What a step stashes is a change now, or was in a stash that an earlier one has taken back.
-        if stashes.contains(&None)
-            && (self.unseen
+        // What a step stashes is a change now, or was in a stash or a commit that an earlier one has taken back.
+        if stashes.contains(&None) {
+            if self.unseen
                 || self.strayed
                 || older.len() < names.len()
-                || self.repository.has_changes()?)
-        {
-            losses.push(Loss {
-                what: "destroy the changes that are not committed".to_owned(),
-                unsure,
-            });
+                || self.repository.has_changes()?
+            {
+                losses.push(Loss {
+                    what: "destroy the changes that are not committed".to_owned(),
+                    unsure,
+                });
+            }
+            losses.extend(self.unmade(untracks)?);
         }
         let names: Vec<_> = stashes
             .iter()

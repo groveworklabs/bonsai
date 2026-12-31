@@ -579,19 +579,6 @@ pub(super) fn hides_exclusion(words: &[Word]) -> bool {
     })
 }
 
-/// How much of the work in a folder a call takes. Each one takes what stands above it too.
-#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Takes {
-    #[default]
-    Nothing,
-    /// All the changes to tracked files.
-    Changes,
-    /// All the files that git does not track.
-    Untracked,
-    /// Those that it ignores.
-    Ignored,
-}
-
 /// What stands before any `--` in a call: the options, each a letter or a long name with the value it takes, and the
 /// other words.
 pub(super) struct Given<'a> {

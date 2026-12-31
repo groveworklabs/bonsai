@@ -3,14 +3,13 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, Read};
-use std::mem;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdout, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Instant;
 
-use super::forms::{Destroys, Loses, Overwrite, Takes, hides_word, pathspecs};
+use super::forms::{Destroys, Loses, Overwrite, hides_word, pathspecs};
 use super::history::{FETCHES, History, Tip};
 use super::{Fetched, IN_VARIABLE, Listed, Loss};
 use crate::shell::UNKNOWN;
@@ -23,7 +22,6 @@ const NAMES_SHOWN: usize = 5;
 /// Counted as the answer writes them, where a character that does not show takes several.
 const LONGEST_NAME: usize = 100;
 
-const SAVES: Failure = "an earlier part of the command may commit or stash them first";
 const UNTRACKS: Failure = "an earlier part of the command may make git stop tracking them";
 const IN_SUBMODULE: &str = "it may reach into a submodule, which the guard does not read";
 
@@ -158,15 +156,8 @@ impl Repository<'_> {
         listed: &Listed,
         history: &mut History,
     ) -> Result<Vec<Loss>, Failure> {
-        let top = self.top()?;
+        self.top()?;
         let before = &listed.before;
-        // Below the top, `git add .` leaves what is in other folders.
-        let saved = if self.path().canonicalize().is_ok_and(|here| here == top) {
-            listed.saved
-        } else {
-            Takes::Nothing
-        };
-        let unignored = || self.unignored();
         let (within, mut work, doubtful, why) = match &listed.form.destroys {
             Destroys::Changes(overwrite) => {
                 let overwrite = self.decide(overwrite, before.fetched, Some(history))?;
@@ -180,7 +171,7 @@ impl Repository<'_> {
                 let (work, doubtful, why) = self.overwritten(listed, &overwrite, history)?;
                 // Git keeps a change that is not staged, and no earlier part has staged one.
                 if overwrite.loses == Loses::Staged && !before.staged {
-                    return told(work, doubtful, why, saved, unignored);
+                    return Ok(losses(work, doubtful, why));
                 }
                 (overwrite.paths, work, doubtful, why)
             }
@@ -224,10 +215,7 @@ impl Repository<'_> {
                         doubtful = exposed;
                     }
                 }
-                let kept = |option: &&String| !["-x", "-X"].contains(&option.as_str());
-                let options: Vec<_> = options.iter().filter(kept).cloned().collect();
-                let unignored = || self.cleaned(&options, paths);
-                let mut lost = told(work, doubtful, history.doubt(), saved, unignored)?;
+                let mut lost = losses(work, doubtful, history.doubt());
                 // Git keeps a file that it tracks.
                 if before.untracks {
                     let changed = Work {
@@ -243,7 +231,7 @@ impl Repository<'_> {
         if before.changed {
             work.changed.extend(self.changed(&within, Loses::All)?);
         }
-        told(work, doubtful, why, saved, unignored)
+        Ok(losses(work, doubtful, why))
     }
 
     /// The files that `git clean` would remove now, with these options and paths.
@@ -620,22 +608,17 @@ impl Repository<'_> {
         let mut names = self.names(&missing, Some(commit), paths)?;
         names.retain(|name| in_the_way(&top.join(name)));
         if careful && !names.is_empty() {
-            let others = self.unignored()?;
+            let others = [
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "--full-name",
+                "-z",
+            ];
+            let others = self.names(&others, None, &[":/".to_owned()])?;
             names.retain(|name| !others.contains(name));
         }
         Ok(names)
-    }
-
-    /// The files that git neither tracks nor ignores.
-    fn unignored(&self) -> Result<BTreeSet<String>, Failure> {
-        let others = [
-            "ls-files",
-            "--others",
-            "--exclude-standard",
-            "--full-name",
-            "-z",
-        ];
-        self.names(&others, None, &[":/".to_owned()])
     }
 
     /// Fails when the repository's own settings define a filter: a program that git runs when it compares the files.
@@ -1282,31 +1265,6 @@ fn losses(work: Work, doubtful: Work, why: Failure) -> Vec<Loss> {
             unsure,
         })
         .collect()
-}
-
-/// The same, where an earlier part may have `saved` some of the first. Not every file in the way is one of the `unignored`.
-fn told(
-    mut work: Work,
-    doubtful: Work,
-    why: Failure,
-    saved: Takes,
-    unignored: impl FnOnce() -> Result<BTreeSet<String>, Failure>,
-) -> Result<Vec<Loss>, Failure> {
-    let mut safe = Work::default();
-    if saved == Takes::Ignored {
-        mem::swap(&mut safe, &mut work);
-    } else if saved > Takes::Nothing {
-        safe.changed = mem::take(&mut work.changed);
-        if saved == Takes::Untracked && !work.untracked.is_empty() {
-            let unignored = unignored()?;
-            (safe.untracked, work.untracked) = mem::take(&mut work.untracked)
-                .into_iter()
-                .partition(|name| unignored.contains(name));
-        }
-    }
-    let mut lost = losses(work, doubtful, why);
-    lost.extend(losses(Work::default(), safe, SAVES));
-    Ok(lost)
 }
 
 /// Gives a failure that says only that git failed the words that fit where it did.

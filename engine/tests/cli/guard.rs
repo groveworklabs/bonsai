@@ -142,6 +142,10 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
             leave_to_remote(folder, "other");
         }
         "unrelated untracked" => write("notes.txt", "work\n"),
+        "untracked and not shown" => {
+            git(folder, "config status.showUntrackedFiles no");
+            write("new.txt", "work\n");
+        }
         "clone" | "clone with notes" => {
             git(folder, "remote add origin .");
             git(folder, "update-ref refs/remotes/origin/main HEAD");
@@ -657,7 +661,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1945);
+    assert_eq!(rows.len(), 1959);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -747,130 +751,70 @@ fn the_question_names_what_would_be_destroyed() {
     assert!(sure.starts_with("`git reset --hard` would"), "{sure}");
     // Only the command's own paths, also after a command that may change what is at risk.
     let own = question("git stash && git checkout -- b.txt");
-    assert!(own.contains(r#"uncommitted changes to "b.txt":"#), "{own}");
-}
-
-#[test]
-fn the_question_says_what_an_earlier_part_may_have_saved() {
-    let folder = Folder::new("saved");
-    repository(&folder.0, "new file staged");
-    fs::write(folder.0.join(".git/info/exclude"), "wt\n").unwrap();
-    git(&folder.0, "worktree add -q wt other");
-    let question = |command| ask(&folder.0, command).unwrap().1;
-    let work = "destroy uncommitted changes to \"draft.txt\"";
-    for command in [
-        "git add -A && git commit -qm wip && git checkout main && git reset --hard main",
-        "git stash && git reset --hard",
-        "git stash save wip && git reset --hard",
-        "git add -u && git commit -qm wip && git reset --hard",
-        "git add -A && git commit -qm wip && git branch backup && git stash list && git reset --hard",
-    ] {
-        let expected = format!(
-            "Bonsai's guard cannot tell whether this would {work}: an earlier part of the command may commit or stash \
-             them first."
-        );
-        assert_eq!(question(command), expected, "{command}");
-    }
-    // None of these saves all the changes in this work tree.
-    for command in [
-        "git stash list && git reset --hard",
-        "git stash push b.txt && git reset --hard",
-        "git stash -- b.txt && git reset --hard",
-        "git stash --staged && git reset --hard",
-        "git -C wt stash && git reset --hard",
-        "git add b.txt && git commit -qm wip && git reset --hard",
-        "git add --dry-run . && git commit -qm wip && git reset --hard",
-        "git add -N . && git commit -qm wip && git reset --hard",
-        "git commit -qm wip && git reset --hard",
-        "git add -A && git commit -qm wip b.txt && git reset --hard",
-        "git add -A && git commit -qm wip -- b.txt && git reset --hard",
-        "git add -A && git reset --hard",
-    ] {
-        let expected = format!("`git reset --hard` would {work}.");
-        assert_eq!(question(command), expected, "{command}");
-    }
-    // Nor does `git clean` take a file that git still tracks.
-    assert_eq!(
-        question("git reset && git clean -fd"),
-        format!(
-            "Bonsai's guard cannot tell whether this would {work}: an earlier part of the command may make git stop \
-             tracking them."
-        )
+    assert!(
+        own.contains(r#"uncommitted changes to "b.txt", unless"#),
+        "{own}"
     );
 }
 
 #[test]
-fn the_question_says_which_new_files_an_earlier_part_may_have_saved() {
-    let folder = Folder::new("spared");
-    repository(&folder.0, "clean");
-    let write = |name, text| fs::write(folder.0.join(name), text).unwrap();
-    git(&folder.0, "checkout -q -b log");
-    write("x.log", "theirs\n");
-    git(&folder.0, "add -f x.log");
-    git(&folder.0, "commit -qm log");
-    git(&folder.0, "checkout -q main");
-    fs::create_dir(folder.0.join("notes")).unwrap();
-    write("notes/a.txt", "work\n");
-    write("x.log", "work\n");
+fn the_question_leaves_open_what_an_earlier_part_saves() {
+    let folder = Folder::new("saved");
+    repository(&folder.0, "unstaged");
+    fs::write(folder.0.join("notes.txt"), "work\n").unwrap();
     let question = |command| ask(&folder.0, command).unwrap().1;
-    let lost = |names| format!("destroy files git does not track: {names}");
-    let sure = |names| format!("`git clean` would {}.", lost(names));
-    let may = |names| {
-        format!(
-            "Bonsai's guard cannot tell whether this would {}: an earlier part of the command may commit or stash them \
-             first.",
-            lost(names)
-        )
-    };
-    let (notes, log, both) = ("\"notes/\"", "\"x.log\"", "\"notes/\", \"x.log\"");
-    // A stash takes new files only when it is told to, and ignored ones only with `--all`.
-    for (command, expected) in [
-        ("git stash && git clean -fd", sure(notes)),
-        ("git commit -qam wip && git clean -fd", sure(notes)),
+    let change = "destroy uncommitted changes to \"a.txt\"";
+    let file = "destroy files git does not track: \"notes.txt\"";
+    let unless = ", unless an earlier part of the command saves them first";
+    // Some of these save it and some do not.
+    for (command, form, lost) in [
+        ("git stash && git reset --hard", "git reset --hard", change),
+        ("git stash -u && git clean -fd", "git clean", file),
+        ("git stash && git clean -fd", "git clean", file),
         (
-            "git add -u && git commit -qm wip && git clean -fd",
-            sure(notes),
+            "git commit -qam wip && git restore a.txt",
+            "git restore",
+            change,
         ),
         (
-            "git add -A && git commit -qm wip && git clean -fd",
-            may(notes),
-        ),
-        ("git add . && git stash && git clean -fd", may(notes)),
-        (
-            "git add -A && git add -u && git commit -qm wip && git clean -fd",
-            may(notes),
-        ),
-        ("git stash -u && git clean -fd", may(notes)),
-        (
-            "git stash -u && git commit -qm wip && git clean -fd",
-            may(notes),
-        ),
-        ("git stash && git clean -fdx", sure(both)),
-        ("git stash -a && git clean -fdx", may(both)),
-        (
-            "git add -f . && git commit -qm wip && git clean -fdx",
-            may(both),
-        ),
-        ("git stash -u && git clean -fdX", sure(log)),
-        (
-            "git stash push -u && git clean -fdx",
-            format!("{} {}", sure(log), may(notes)),
+            "git commit --dry-run -a; git restore a.txt",
+            "git restore",
+            change,
         ),
         (
-            "git add -A && git stash && git reset --hard",
-            may("\"notes/a.txt\""),
+            "git add . && git restore --staged a.txt && git commit -qm wip && git restore a.txt",
+            "git restore",
+            change,
         ),
         (
-            "git stash -u && git reset --hard log",
-            format!("`git reset --hard` would {}.", lost(log)),
+            "git add . ':!a.txt' && git commit -qm wip && git restore a.txt",
+            "git restore",
+            change,
+        ),
+        (
+            "git add -A && git reset -- notes.txt && git commit -qm wip && git clean -fd notes.txt",
+            "git clean",
+            file,
         ),
     ] {
-        assert_eq!(question(command), expected, "{command}");
+        let question = question(command);
+        let expected = format!("`{form}` would {lost}{unless}.");
+        assert!(question.starts_with(&expected), "{command}: {question}");
     }
-    // Below the top, it does not take what is in other folders.
-    let below = "git add . && git commit -qm wip && git clean -fd ..";
-    let (_, question) = ask(&folder.0.join("sub"), below).unwrap();
-    assert_eq!(question, sure("\"../notes/\""));
+    // These save nothing.
+    for command in [
+        "git stash list && git reset --hard",
+        "git add -A && git reset --hard",
+    ] {
+        assert!(!question(command).contains(unless), "{command}");
+    }
+    // Nor does `git clean` take a file that git still tracks.
+    let question = question("git reset && git clean -fd");
+    let expected = format!(
+        "Bonsai's guard cannot tell whether this would {change}: an earlier part of the command may make git stop \
+         tracking them."
+    );
+    assert!(question.ends_with(&expected), "{question}");
 }
 
 #[test]
@@ -1208,6 +1152,23 @@ fn the_question_says_what_an_earlier_part_leaves_open() {
         push.contains("may change which branch `HEAD` is on"),
         "{push}"
     );
+    // Without a change, it is what the commit held.
+    let ahead = Folder::new("ahead");
+    repository(&ahead.0, "pushed and ahead");
+    for command in [
+        "git reset HEAD~1 && git stash && git stash drop",
+        "git rm --cached second.txt && git commit --amend --no-edit && git clean -fd",
+    ] {
+        let (_, reason) = ask(&ahead.0, command).unwrap();
+        let start =
+            "Bonsai's guard cannot tell whether this would lose 1 commit that no other branch";
+        let end =
+            " second\": an earlier part of the command may leave what it holds only in the folder.";
+        assert!(
+            reason.starts_with(start) && reason.ends_with(end),
+            "{reason}"
+        );
+    }
 }
 
 #[test]

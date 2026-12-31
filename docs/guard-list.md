@@ -64,9 +64,9 @@ The guard models little of the shell. Where it is not sure what the shell would 
   - a part that is not joined to the form by `&&` alone may have failed or not have run, so the guard asks when a commit is lost in any case that is possible: `git merge topic; git branch -D topic`. With more than 64 such cases it asks without trying them;
   - a merge or a pull may have moved the branch by any number of commits, so a name such as `HEAD~1` is unknown after it;
   - a part that puts the files of another commit in the folder, as `git checkout topic` does, or mixes them in, as `git merge topic` and `git cherry-pick topic` do, may change what `git clean` takes, because that commit may not ignore a file that is ignored now, may track one in a folder that is untracked now, or may not have a submodule. The guard compares the commits. After a mix it cannot tell which side of a difference stays, so it asks about either. After a pull or a fetch, it takes the remote's branch as this clone last saw it. When it does not know the other commit, as after `git pull` on a branch that follows none, it asks when there is a file that only the repository's `.gitignore` files ignore, or an untracked folder and no `-d`;
-  - after `git reset HEAD~1`, what that commit held is a change in the folder, so a form that destroys changes may destroy it;
+  - after `git reset HEAD~1`, what that commit held is a change in the folder, so a form that destroys changes may destroy it, and so may dropping a stash of them;
   - work that the same command has saved a moment before, as `git add -A && git commit -m wip` and `git stash` do, still counts as a change, so `git stash && git reset --hard` is asked about;
-  - after a part that may take a file out of the index and leave it in the folder, as `git rm --cached` and `git reset` do, `git clean` may take that file too, so the guard asks when a tracked file has a change;
+  - after a part that may take a file out of the index and leave it in the folder, as `git rm --cached` and `git reset` do, `git clean` may take that file too, so the guard asks when a tracked file has a change, or when the command also amends a commit that nothing else holds;
   - after a fetch, nobody has looked at what is on the remote, so `git fetch && git push --force-with-lease` is asked about, unless the fetch names other branches or the lease names its commit;
   - after `git reset topic`, an untracked file that `topic` has is a change in the folder too;
   - after a fetch, the new commit may have a file where an untracked one stands. `HEAD` and a local branch stay known, unless the fetch names a branch to move. It does not count ignored files here.
@@ -86,7 +86,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **A long listing.** Git lists more than 1 MiB of names, so the guard would not see them all.
 - **A branch of more than one remote.** The command switches with force to a branch that is not here yet and that several remotes have. A setting may say which one git takes.
 - **A long command.** It is over 64 KiB, nests too deep or takes too long to follow.
-- **An old git.** The guard needs git 2.28 or later. With an older one it asks about most forms that destroy changes or untracked files.
+- **An old git.** The guard needs git 2.28 or later. With an older one it also asks about forms that take files from another commit, when nothing would be lost.
 
 ## What it does not promise
 
@@ -145,6 +145,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | untracked | a new file `new.txt` |
 | untracked in a clone | the same as "untracked", but `other` is only a branch of a remote |
 | unrelated untracked | a new file `notes.txt` |
+| untracked and not shown | the same as "untracked", and `status.showUntrackedFiles` is `no` |
 | clone | `main` follows `origin/main`, and both name the same commit |
 | clone with notes | the same, and a new file `notes.txt` |
 | untracked folder | a new file `fresh/d.txt` |
@@ -2144,3 +2145,17 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git -C wt/both stash && git stash pop && git stash drop` | one worktree | main | nothing |
 | `git -C "$FOLDER" stash && git stash drop` | clean | main | ask |
 | `git -C no-such-folder stash; git stash drop` | clean | main | nothing |
+| `git stash -u && git stash drop` | untracked and not shown | main | ask |
+| `git reset HEAD~1 && git stash && git stash drop` | pushed and ahead | main | ask |
+| `git reset --soft HEAD~1 && git stash && git stash clear` | pushed and ahead | main | ask |
+| `git reset --soft HEAD~1 && git stash && git stash pop && git stash drop` | pushed and ahead | main | nothing |
+| `git branch backup && git reset HEAD~1 && git stash && git stash drop` | pushed and ahead | main | nothing |
+| `git reset --soft HEAD~1 && git stash && git stash drop` | pushed | main | nothing |
+| `git rm --cached second.txt && git commit --amend --no-edit && git clean -fd` | pushed and ahead | main | ask |
+| `git reset HEAD~1 -- second.txt && git commit --amend --no-edit && git clean -fd` | pushed and ahead | main | ask |
+| `git rm --cached second.txt && git commit --amend --no-edit && git stash -u && git stash drop` | pushed and ahead | main | ask |
+| `git branch backup && git rm --cached second.txt && git commit --amend --no-edit && git clean -fd` | pushed and ahead | main | nothing |
+| `git rm --cached second.txt && git commit -m less && git clean -fd` | pushed and ahead | main | nothing |
+| `git add -A && git commit --amend --no-edit && git clean -fd` | pushed and ahead | main | nothing |
+| `git add -A && git commit --amend --no-edit && git stash && git stash drop` | pushed and ahead | main | nothing |
+| `git rm --cached second.txt && git commit --amend --no-edit && git reset --hard` | pushed and ahead | main | nothing |
