@@ -461,6 +461,8 @@ pub(super) enum Act {
     /// Brings `HEAD`'s branch on, or rebases it onto the commit of this name. With no answer here, a setting says which.
     Pulls {
         rebases: Option<bool>,
+        /// The same as for a rebase.
+        updates: Option<bool>,
         onto: String,
     },
     /// Goes on with a rebase, which moves its branch when it ends. `HEAD` is then where the guard does not follow it.
@@ -866,6 +868,7 @@ fn fetches(call: &Call, before: &[&str]) -> Vec<Act> {
         acts.push(Act::Brings(brings));
         acts.push(Act::Pulls {
             rebases: forward.or(says).or(call.settings.then_some(true)),
+            updates: call.settings.then_some(true),
             onto: onto.unwrap_or_else(|| UNKNOWN.to_string()),
         });
     }

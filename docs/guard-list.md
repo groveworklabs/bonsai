@@ -44,7 +44,7 @@ A long option counts when it is shortened, and so does every other way to write 
 
 **An amend or a rebase** is asked about when it replaces a commit that the remote's copy of the branch has, because the two then part. The copy is the branch of a remote that this one follows, and any of the same name. A commit that only another branch of a remote has stays there as it is, so the guard does not ask about it, nor about a detached `HEAD`. When you pushed the branch under another name and it does not follow that one, the guard asks only about the forced push that comes after.
 
-With `--onto`, it also asks when the branch leaves commits behind that nothing else has. A rebase that moves nothing is not asked about, as on a branch that stands on its upstream already. With `--update-refs`, or the setting `rebase.updateRefs`, git moves the branches below in a stack too. The guard does not ask about those before the rebase, only about a forced push of one that comes after. `--continue`, `--skip`, `--abort` and `--quit` go on with a rebase that was agreed to, and are not on the list.
+With `--onto`, it also asks when the branch leaves commits behind that nothing else has. A rebase that moves nothing is not asked about, as on a branch that stands on its upstream already. With `--update-refs`, or the setting `rebase.updateRefs`, git moves the branches below in a stack too, unless one is checked out in another worktree, for example. The guard does not ask about those before the rebase. For a form that comes after it, the guard allows for both: that git has moved such a branch, and that it has left it. `--continue`, `--skip`, `--abort` and `--quit` go on with a rebase that was agreed to, and are not on the list.
 
 ## The answers
 
@@ -1724,6 +1724,14 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git rebase --no-update-refs main && git push --force-with-lease origin part` | stacked and updating | main | nothing |
 | `git pull --rebase origin main && git push --force-with-lease origin part` | stacked and updating | main | ask |
 | `git pull origin main && git push --force-with-lease origin part` | stacked and updating | main | nothing |
+| `git -c rebase.updateRefs=true pull --rebase origin main && git push --force-with-lease origin part` | stacked | main | ask |
+| `git switch -c beside main~1 && git commit --allow-empty -m more && git merge --no-edit part && git rebase --update-refs main && git push --force-with-lease origin part` | stacked | main | ask |
+| `git switch part && git commit --allow-empty -m more && git switch topic && git rebase --update-refs main && git branch -D part` | stacked | main | ask |
+| `git branch copy && git worktree add wt copy && git rebase --update-refs main && git worktree remove wt && git branch -D copy` | stacked | main | ask |
+| `git branch copy && git rebase --update-refs main && git commit --amend -m new && git branch -D copy` | stacked | main | ask |
+| `git switch --detach && git rebase --update-refs main && git switch main && git branch -D topic` | stacked | main | ask |
+| `git rebase --update-refs main && git switch main && git merge topic && git branch -D topic part` | stacked | main | nothing |
+| `git pull --rebase origin main && git switch main && git merge topic && git branch -D topic` | behind | main | nothing |
 | `git rebase main` | behind and merged | main | ask |
 | `git reset --hard HEAD~1` | behind and merged | main | ask |
 | `git push --force-with-lease` | overtaken | main | nothing |

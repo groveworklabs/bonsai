@@ -693,7 +693,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 2019);
+    assert_eq!(rows.len(), 2027);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -739,12 +739,34 @@ fn a_rebase_before_the_form_moves_its_branch() {
     fs::rename(own.join("rebase-merge"), own.join("rebase-apply")).unwrap();
     assert!(ask(&folder.0, "git rebase --continue && git branch -D copy").is_some());
 
+    let folder = Folder::new("stack with a main that is ahead");
+    repository(&folder.0, "stacked");
+    git(&folder.0, "update-ref refs/remotes/origin/main main~1");
+    let push = "git push --force-with-lease origin part";
+    // The pull may leave the stack alone, and then the rebase moves it.
+    let pull = "git pull --rebase origin main && git rebase --update-refs main";
+    assert!(ask(&folder.0, &format!("{pull} && {push}")).is_some());
+
     let folder = Folder::new("stopped rebase of a stack");
     repository(&folder.0, "stacked and updating");
     stop_rebase(&folder.0, "mkdir .git/stopped");
-    let push = "git push --force-with-lease origin part";
     assert!(ask(&folder.0, push).is_none());
     assert!(ask(&folder.0, &format!("git rebase --continue && {push}")).is_some());
+
+    // Nothing else has the commit of this branch, if git leaves it where it is.
+    git(&folder.0, "rebase --abort");
+    git(&folder.0, "update-ref -d refs/remotes/origin/part");
+    assert!(ask(&folder.0, "git rebase main && git branch -D part").is_some());
+    git(&folder.0, "switch -q --detach");
+    fs::remove_dir(folder.0.join(".git/stopped")).unwrap();
+    stop_rebase(&folder.0, "mkdir .git/stopped");
+    assert!(
+        ask(
+            &folder.0,
+            "git rebase --continue && git switch main && git branch -D topic"
+        )
+        .is_some()
+    );
 
     let folder = Folder::new("stopped rebase of no branch");
     repository(&folder.0, "detached");

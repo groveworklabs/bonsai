@@ -1154,9 +1154,9 @@ impl Repository<'_> {
         operations.find_map(|(file, name)| place.join(file).exists().then_some(name))
     }
 
-    /// The full name of the branch that a rebase under way in that work tree is for, if any, those of the branches it
-    /// takes along, and the commit it goes on top of.
-    pub(super) fn rebasing(place: &str) -> Option<(Option<String>, Vec<String>, String)> {
+    /// The full names of the branches that a rebase under way in that work tree moves, each with the commit it goes on
+    /// top of.
+    pub(super) fn rebasing(place: &str) -> Vec<(String, String)> {
         let place = Path::new(place.trim_end_matches('\n'));
         let read = |folder: &str, name: &str| {
             let mut text = String::new();
@@ -1164,17 +1164,18 @@ impl Repository<'_> {
             file.take(LARGEST_LISTING).read_to_string(&mut text).ok()?;
             Some(text.trim_end().to_owned())
         };
-        let mut folders = ["rebase-merge", "rebase-apply"].into_iter();
-        folders.find_map(|folder| {
-            // Without a branch, git writes that there is none.
-            let on = read(folder, "head-name")?;
-            let others = read(folder, "update-refs").unwrap_or_default();
-            let names = |text: &str| -> Vec<_> {
-                let names = text.lines().filter(|line| line.starts_with("refs/heads/"));
-                names.map(str::to_owned).collect()
+        let mut moves = Vec::new();
+        for folder in ["rebase-merge", "rebase-apply"] {
+            let Some(onto) = read(folder, "onto") else {
+                continue;
             };
-            Some((names(&on).pop(), names(&others), read(folder, "onto")?))
-        })
+            // The one it is for, and those it takes along. Beside the names, there are commits, and a text for no branch.
+            let names = ["head-name", "update-refs"].map(|name| read(folder, name));
+            let lines = names.iter().flatten().flat_map(|names| names.lines());
+            let names = lines.filter(|line| line.starts_with("refs/heads/"));
+            moves.extend(names.map(|name| (name.to_owned(), onto.clone())));
+        }
+        moves
     }
 
     /// Whether a setting is on, when there is one of this name.

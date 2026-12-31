@@ -137,8 +137,8 @@ pub(super) struct Tip {
     made: bool,
     /// It is where this clone has it now, and only a fetch may move it from there.
     fetched: bool,
-    /// The commit it held before a pull that was to rebase it. That may also have left it there, or merged.
-    pulled: Option<String>,
+    /// The commits it may still hold, because a step that was to replace them may have left it alone.
+    maybe: Vec<String>,
 }
 
 impl Tip {
@@ -473,6 +473,7 @@ impl<'a> History<'a> {
                 for name in holds {
                     if let Some(held) = self.resolve(there, &place, name)? {
                         tip.holds.extend(held.known().cloned());
+                        tip.maybe.extend(held.maybe);
                         tip.fresh.extend(&held.fresh);
                     }
                 }
@@ -492,22 +493,27 @@ impl<'a> History<'a> {
                 if stays == Some(true) {
                     return Ok(());
                 }
-                let after = upstream.as_ref().and_then(|tip| tip.commit.clone());
+                let after = upstream.clone().unwrap_or_default();
                 let onto = match &rebase.onto {
                     Some(onto) => self.resolve(there, &place, onto)?,
                     None => upstream,
                 };
-                let old = tip.commit;
+                let old = tip;
                 let mut tip = onto.unwrap_or_default();
                 if place == self.place {
                     self.mix(vec![tip.clone()])?;
                 }
-                (tip.above, tip.made, tip.fetched, tip.pulled) = (None, false, false, None);
-                self.take_along(there, &place, rebase.updates, [old, after], &tip)?;
+                (tip.above, tip.made, tip.fetched) = (None, false, false);
+                tip.maybe.clear();
+                self.take_along(there, &place, rebase.updates, [&old, &after], &tip)?;
                 tip.fresh.push(number);
                 self.put(&place, tip);
             }
-            Act::Pulls { rebases, onto } => {
+            Act::Pulls {
+                rebases,
+                updates,
+                onto,
+            } => {
                 let mut tip = self.stands(there, &place)?;
                 let rebases = match rebases {
                     Some(rebases) => *rebases,
@@ -528,30 +534,29 @@ impl<'a> History<'a> {
                         self.put(&place, onto);
                         return Ok(());
                     }
-                    let pulled = tip.pulled.or(tip.commit);
+                    let old = tip;
                     tip = Tip {
                         above: None,
                         fetched: false,
-                        pulled,
                         ..onto
                     };
-                    let range = [tip.pulled.clone(), tip.commit.clone()];
-                    self.take_along(there, &place, None, range, &tip)?;
+                    self.take_along(there, &place, *updates, [&old, &tip], &tip)?;
+                    tip.maybe.extend(old.known().chain(&old.maybe).cloned());
                     tip.fresh.push(number);
                 }
                 (tip.above, tip.made, tip.fetched) = (None, false, false);
                 self.put(&place, tip);
             }
             Act::Resumes => {
-                if let Some((on, others, onto)) = Repository::rebasing(&place) {
-                    let mut tip = Tip {
+                for (name, onto) in Repository::rebasing(&place) {
+                    let old = self.tip(&name)?.unwrap_or_default();
+                    let tip = Tip {
                         commit: Some(onto),
+                        fresh: vec![number],
+                        maybe: old.known().chain(&old.maybe).cloned().collect(),
                         ..Tip::default()
                     };
-                    let others = others.into_iter().map(|name| (name, Some(tip.clone())));
-                    self.refs.extend(others);
-                    tip.fresh.push(number);
-                    self.refs.extend(on.map(|name| (name, Some(tip))));
+                    self.refs.insert(name, Some(tip));
                 }
                 self.switch(place, Head::Unknown);
             }
@@ -739,34 +744,40 @@ impl<'a> History<'a> {
         Ok(own.or(there.is_set("pull.rebase")?) == Some(true))
     }
 
-    /// Moves the other branches on the commits that a rebase replaces, up to the first of these two and after the
-    /// second, when it takes them along. The branch it is for has their new commits too.
+    /// Moves the other branches on the commits that a rebase replaces, those of the first tip and not of the second, when
+    /// it takes them along. The branch it is for has their new commits too. Git leaves some of them where they are, as
+    /// one that is checked out in another worktree.
     fn take_along(
         &mut self,
         there: &Repository,
         place: &str,
         updates: Option<bool>,
-        [old, after]: [Option<String>; 2],
-        tip: &Tip,
+        [old, after]: [&Tip; 2],
+        to: &Tip,
     ) -> Result<(), Failure> {
         let updates = updates.or(there.is_set("rebase.updaterefs")?);
-        let Some(old) = old.filter(|_| updates == Some(true)) else {
+        let old: Vec<_> = old.known().chain(&old.maybe).collect();
+        if updates != Some(true) || old.is_empty() {
             return Ok(());
-        };
-        let after = after.map(|after| format!("^{after}"));
-        let range: Vec<_> = ["rev-list", &old]
-            .into_iter()
-            .chain(after.as_deref())
-            .collect();
-        let replaced = there.git(&range)?;
-        let replaced: BTreeSet<_> = replaced.lines().collect();
+        }
+        let ends = old.iter().map(|old| format!("--merged={old}"));
+        let after = after
+            .commit
+            .iter()
+            .map(|after| format!("--no-merged={after}"));
+        let range: Vec<_> = ends.chain(after).collect();
+        let mut listing = vec!["for-each-ref", "--format=%(objectname)", "refs/heads"];
+        listing.extend(range.iter().map(String::as_str));
+        let replaced = there.git(&listing)?;
         let on = self.head(there, place)?;
         for (name, other) in self.branches()? {
             let own = matches!(&on, Head::On(on) if *on == name);
             let gone = matches!(self.refs.get(&name), Some(None));
-            let on_it = other.commit.as_deref();
-            if !own && !gone && on_it.is_some_and(|commit| replaced.contains(commit)) {
-                self.refs.insert(name, Some(tip.clone()));
+            let on_it = |commit| replaced.lines().any(|replaced| replaced == commit);
+            if !own && !gone && other.exact().is_some_and(on_it) {
+                let mut tip = to.clone();
+                tip.maybe.extend(other.commit);
+                self.refs.insert(name, Some(tip));
             }
         }
         Ok(())
@@ -1090,9 +1101,13 @@ impl<'a> History<'a> {
         if tips.iter().any(|(_, tip)| tip.commit.is_none()) {
             return Err(MOVED);
         }
-        let known: Vec<_> = tips
-            .iter()
-            .flat_map(|(_, tip)| tip.known())
+        // A branch that has merged one of these may hold what that one does.
+        let merged: Vec<_> = kept.iter().flat_map(|tip| &tip.maybe).collect();
+        let maybe = tips.iter().flat_map(|(_, tip)| &tip.maybe);
+        let maybe: Vec<_> = maybe.filter(|commit| !merged.contains(commit)).collect();
+        let known = tips.iter().flat_map(|(_, tip)| tip.known());
+        let known: Vec<_> = known
+            .chain(maybe.iter().copied())
             .map(String::as_str)
             .collect();
         if known.is_empty() {
@@ -1135,6 +1150,7 @@ impl<'a> History<'a> {
         // What is fetched may hold them, or the branch that the guard does not know.
         let mut unsure = self.fetched.as_ref().map(|_| FETCHES);
         unsure = unsure.or(self.astray.then_some(STRAYED));
+        unsure = unsure.or((!maybe.is_empty()).then_some(MOVED));
         if !commits.is_empty() && !doubtful.is_empty() {
             keep.extend(doubtful);
             let surely = self.repository.commits_of(&known, &keep)?;
@@ -1146,7 +1162,7 @@ impl<'a> History<'a> {
         }
         let mut owners: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
         for (owner, tip) in tips.iter().filter(|(owner, _)| !owner.is_empty()) {
-            for commit in tip.known() {
+            for commit in tip.known().chain(&tip.maybe) {
                 owners.entry(commit).or_default().insert(owner.as_str());
             }
         }
@@ -1266,14 +1282,6 @@ impl<'a> History<'a> {
             (None, Head::Detached(tip)) => (None, tip),
             (None, Head::Unknown) => (Some(UNKNOWN.to_string()), Tip::default()),
         };
-        // What a pull may have replaced, it may also have left for this one to replace.
-        let tip = match tip.pulled {
-            Some(_) => Tip {
-                commit: tip.pulled,
-                ..Tip::default()
-            },
-            None => tip,
-        };
         let theirs = match &branch {
             Some(name) => self.counterparts(name)?,
             None => Vec::new(),
@@ -1323,10 +1331,13 @@ impl<'a> History<'a> {
         if stays == Some(true) {
             return Ok(losses);
         }
-        let mut on_remotes = self.on_remotes(&[commit], &from, &theirs)?;
+        // What a pull may have replaced, it may also have left for this one to replace.
+        let maybe = tip.maybe.iter().map(String::as_str);
+        let held: Vec<_> = maybe.chain([commit]).collect();
+        let mut on_remotes = self.on_remotes(&held, &from, &theirs)?;
         let mut unsure = stays.map(|_| FETCHES);
         if on_remotes.is_empty() && self.pushed {
-            on_remotes = repository.commits(&[commit], &from)?;
+            on_remotes = repository.commits(&held, &from)?;
             unsure = Some(PUSHES);
         }
         if !on_remotes.is_empty() {
