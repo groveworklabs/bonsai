@@ -492,15 +492,18 @@ impl<'a> History<'a> {
                 if stays == Some(true) {
                     return Ok(());
                 }
+                let after = upstream.as_ref().and_then(|tip| tip.commit.clone());
                 let onto = match &rebase.onto {
                     Some(onto) => self.resolve(there, &place, onto)?,
                     None => upstream,
                 };
+                let old = tip.commit;
                 let mut tip = onto.unwrap_or_default();
                 if place == self.place {
                     self.mix(vec![tip.clone()])?;
                 }
                 (tip.above, tip.made, tip.fetched, tip.pulled) = (None, false, false, None);
+                self.take_along(there, &place, rebase.updates, [old, after], &tip)?;
                 tip.fresh.push(number);
                 self.put(&place, tip);
             }
@@ -526,20 +529,29 @@ impl<'a> History<'a> {
                         return Ok(());
                     }
                     let pulled = tip.pulled.or(tip.commit);
-                    tip = Tip { pulled, ..onto };
+                    tip = Tip {
+                        above: None,
+                        fetched: false,
+                        pulled,
+                        ..onto
+                    };
+                    let range = [tip.pulled.clone(), tip.commit.clone()];
+                    self.take_along(there, &place, None, range, &tip)?;
                     tip.fresh.push(number);
                 }
                 (tip.above, tip.made, tip.fetched) = (None, false, false);
                 self.put(&place, tip);
             }
             Act::Resumes => {
-                if let Some((name, onto)) = Repository::rebasing(&place) {
-                    let tip = Tip {
+                if let Some((on, others, onto)) = Repository::rebasing(&place) {
+                    let mut tip = Tip {
                         commit: Some(onto),
-                        fresh: vec![number],
                         ..Tip::default()
                     };
-                    self.refs.insert(name, Some(tip));
+                    let others = others.into_iter().map(|name| (name, Some(tip.clone())));
+                    self.refs.extend(others);
+                    tip.fresh.push(number);
+                    self.refs.extend(on.map(|name| (name, Some(tip))));
                 }
                 self.switch(place, Head::Unknown);
             }
@@ -723,10 +735,41 @@ impl<'a> History<'a> {
             Head::On(name) => format!("branch.{}.rebase", short(&name)),
             _ => String::new(),
         };
-        let settings = there.settings()?;
-        let set = |wanted: &str| settings.iter().rev().find(|(name, _)| name == wanted);
-        let set = set(&own).or_else(|| set("pull.rebase"));
-        Ok(set.is_some_and(|(_, value)| !is_no(value)))
+        let own = there.is_set(&own)?;
+        Ok(own.or(there.is_set("pull.rebase")?) == Some(true))
+    }
+
+    /// Moves the other branches on the commits that a rebase replaces, up to the first of these two and after the
+    /// second, when it takes them along. The branch it is for has their new commits too.
+    fn take_along(
+        &mut self,
+        there: &Repository,
+        place: &str,
+        updates: Option<bool>,
+        [old, after]: [Option<String>; 2],
+        tip: &Tip,
+    ) -> Result<(), Failure> {
+        let updates = updates.or(there.is_set("rebase.updaterefs")?);
+        let Some(old) = old.filter(|_| updates == Some(true)) else {
+            return Ok(());
+        };
+        let after = after.map(|after| format!("^{after}"));
+        let range: Vec<_> = ["rev-list", &old]
+            .into_iter()
+            .chain(after.as_deref())
+            .collect();
+        let replaced = there.git(&range)?;
+        let replaced: BTreeSet<_> = replaced.lines().collect();
+        let on = self.head(there, place)?;
+        for (name, other) in self.branches()? {
+            let own = matches!(&on, Head::On(on) if *on == name);
+            let gone = matches!(self.refs.get(&name), Some(None));
+            let on_it = other.commit.as_deref();
+            if !own && !gone && on_it.is_some_and(|commit| replaced.contains(commit)) {
+                self.refs.insert(name, Some(tip.clone()));
+            }
+        }
+        Ok(())
     }
 
     /// Every branch, and where the steps put it. One that they delete stays.

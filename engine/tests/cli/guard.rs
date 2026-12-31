@@ -185,6 +185,20 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
             pushed(folder, "behind");
             git(folder, "config pull.rebase true");
         }
+        "stacked" | "stacked and updating" => {
+            git(folder, "checkout -q -b part");
+            commit(folder, "first");
+            git(folder, "checkout -q -b topic");
+            commit(folder, "second");
+            remote(folder, &["main", "part"]);
+            git(folder, "checkout -q main");
+            commit(folder, "later");
+            git(folder, "push -q");
+            git(folder, "checkout -q topic");
+            if state == "stacked and updating" {
+                git(folder, "config rebase.updateRefs true");
+            }
+        }
         "stopped rebase" => {
             pushed(folder, "behind");
             commit(folder, "second");
@@ -679,7 +693,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 2003);
+    assert_eq!(rows.len(), 2019);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -724,6 +738,13 @@ fn a_rebase_before_the_form_moves_its_branch() {
     // Where `git rebase --apply` keeps it.
     fs::rename(own.join("rebase-merge"), own.join("rebase-apply")).unwrap();
     assert!(ask(&folder.0, "git rebase --continue && git branch -D copy").is_some());
+
+    let folder = Folder::new("stopped rebase of a stack");
+    repository(&folder.0, "stacked and updating");
+    stop_rebase(&folder.0, "mkdir .git/stopped");
+    let push = "git push --force-with-lease origin part";
+    assert!(ask(&folder.0, push).is_none());
+    assert!(ask(&folder.0, &format!("git rebase --continue && {push}")).is_some());
 
     let folder = Folder::new("stopped rebase of no branch");
     repository(&folder.0, "detached");

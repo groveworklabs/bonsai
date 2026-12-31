@@ -44,7 +44,7 @@ A long option counts when it is shortened, and so does every other way to write 
 
 **An amend or a rebase** is asked about when it replaces a commit that the remote's copy of the branch has, because the two then part. The copy is the branch of a remote that this one follows, and any of the same name. A commit that only another branch of a remote has stays there as it is, so the guard does not ask about it, nor about a detached `HEAD`. When you pushed the branch under another name and it does not follow that one, the guard asks only about the forced push that comes after.
 
-With `--onto`, it also asks when the branch leaves commits behind that nothing else has. A rebase that moves nothing is not asked about, as on a branch that stands on its upstream already. `--continue`, `--skip`, `--abort` and `--quit` go on with a rebase that was agreed to, and are not on the list.
+With `--onto`, it also asks when the branch leaves commits behind that nothing else has. A rebase that moves nothing is not asked about, as on a branch that stands on its upstream already. With `--update-refs`, or the setting `rebase.updateRefs`, git moves the branches below in a stack too. The guard does not ask about those before the rebase, only about a forced push of one that comes after. `--continue`, `--skip`, `--abort` and `--quit` go on with a rebase that was agreed to, and are not on the list.
 
 ## The answers
 
@@ -193,6 +193,8 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | behind and merged | the same, and `main` is merged into `topic` |
 | behind and rebasing | the same as "behind", and `pull.rebase` is `true` |
 | stopped rebase | the same as "behind", with one more commit on `topic` that the remote does not have, and a branch `copy` where `topic` stands; a rebase of `topic` has stopped after its last commit, so `git rebase --continue` ends it |
+| stacked | on `topic`, one commit ahead of `part`, which is one ahead of where `main` was; a remote has `main` and `part`, and `main` has one more commit here and at the remote |
+| stacked and updating | the same, and `rebase.updateRefs` is `true` |
 | overtaken | the same as "pushed", but the remote's `topic` has one more commit, which has not been fetched |
 | pushed to a fork | the same as "pushed", but `remote.pushDefault` names a second remote, `fork`, whose `topic` has a commit that nothing else has |
 | branch pushed to a fork | the same, but `branch.topic.pushRemote` names it |
@@ -1706,6 +1708,22 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git rebase --abort && git branch -D copy` | stopped rebase | main | nothing |
 | `git rebase --continue && git switch main && git merge topic && git branch -D topic` | stopped rebase | main | nothing |
 | `git branch early copy~1 && git rebase --continue && git branch -D early` | stopped rebase | main | nothing |
+| `git rebase --update-refs main` | stacked | main | nothing |
+| `git rebase main && git push --force-with-lease origin part` | stacked | main | nothing |
+| `git rebase --update-refs main && git push --force-with-lease origin part` | stacked | main | ask |
+| `git rebase --update-refs main && git push --force-with-lease origin part` | stacked | subagent | deny |
+| `git rebase --update-refs main && git push --force-with-lease origin topic` | stacked | main | nothing |
+| `git -c rebase.updateRefs=true rebase main && git push --force-with-lease origin part` | stacked | main | ask |
+| `git rebase --update-refs part && git push --force-with-lease origin part` | stacked | main | nothing |
+| `git rebase --update-refs --onto main part && git push --force-with-lease origin part` | stacked | main | nothing |
+| `git switch part && git rebase --update-refs main && git switch topic && git push --force-with-lease origin part` | stacked | main | ask |
+| `git rebase --update-refs main && git branch -D part` | stacked | main | nothing |
+| `git rebase --update-refs main && git switch main && git branch -D part topic` | stacked | main | ask |
+| `git pull --rebase origin main && git push --force-with-lease origin part` | stacked | main | nothing |
+| `git rebase main && git push --force-with-lease origin part` | stacked and updating | main | ask |
+| `git rebase --no-update-refs main && git push --force-with-lease origin part` | stacked and updating | main | nothing |
+| `git pull --rebase origin main && git push --force-with-lease origin part` | stacked and updating | main | ask |
+| `git pull origin main && git push --force-with-lease origin part` | stacked and updating | main | nothing |
 | `git rebase main` | behind and merged | main | ask |
 | `git reset --hard HEAD~1` | behind and merged | main | ask |
 | `git push --force-with-lease` | overtaken | main | nothing |

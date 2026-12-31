@@ -301,6 +301,10 @@ fn rebase(arguments: &[&str]) -> Option<Rebase> {
         branch: words.next(),
         root,
         stays: given.options.iter().all(|(name, _)| quiet(name)),
+        updates: given.options.iter().rev().find_map(|(name, _)| {
+            let updates = is(name, "--update-refs");
+            (updates || is(name, "--no-update-refs")).then_some(updates)
+        }),
     })
 }
 
@@ -642,7 +646,8 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
         "rebase" => match rebase(&call.arguments) {
             None if has(&["--continue", "--skip"]) => vec![Act::Resumes],
             None => vec![Act::Strays],
-            Some(rebase) => {
+            Some(mut rebase) => {
+                rebase.updates = rebase.updates.or(call.settings.then_some(true));
                 let switch = rebase.branch.clone().map(|to| Act::Switches {
                     to,
                     detaches: false,
