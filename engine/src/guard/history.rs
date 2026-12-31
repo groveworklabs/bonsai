@@ -498,14 +498,13 @@ impl<'a> History<'a> {
                     Some(onto) => self.resolve(there, &place, onto)?,
                     None => upstream,
                 };
-                let old = tip;
+                self.take_along(there, &place, rebase.updates, [&tip, &after])?;
                 let mut tip = onto.unwrap_or_default();
                 if place == self.place {
                     self.mix(vec![tip.clone()])?;
                 }
                 (tip.above, tip.made, tip.fetched) = (None, false, false);
                 tip.maybe.clear();
-                self.take_along(there, &place, rebase.updates, [&old, &after], &tip)?;
                 tip.fresh.push(number);
                 self.put(&place, tip);
             }
@@ -534,13 +533,9 @@ impl<'a> History<'a> {
                         self.put(&place, onto);
                         return Ok(());
                     }
+                    self.take_along(there, &place, *updates, [&tip, &onto])?;
                     let old = tip;
-                    tip = Tip {
-                        above: None,
-                        fetched: false,
-                        ..onto
-                    };
-                    self.take_along(there, &place, *updates, [&old, &tip], &tip)?;
+                    tip = onto;
                     tip.maybe.extend(old.known().chain(&old.maybe).cloned());
                     tip.fresh.push(number);
                 }
@@ -745,15 +740,14 @@ impl<'a> History<'a> {
     }
 
     /// Moves the other branches on the commits that a rebase replaces, those of the first tip and not of the second, when
-    /// it takes them along. The branch it is for has their new commits too. Git leaves some of them where they are, as
-    /// one that is checked out in another worktree.
+    /// it takes them along. Git leaves some where they are, as one that is checked out in another worktree, so nothing is
+    /// sure about them after it.
     fn take_along(
         &mut self,
         there: &Repository,
         place: &str,
         updates: Option<bool>,
         [old, after]: [&Tip; 2],
-        to: &Tip,
     ) -> Result<(), Failure> {
         let updates = updates.or(there.is_set("rebase.updaterefs")?);
         let old: Vec<_> = old.known().chain(&old.maybe).collect();
@@ -766,7 +760,8 @@ impl<'a> History<'a> {
             .iter()
             .map(|after| format!("--no-merged={after}"));
         let range: Vec<_> = ends.chain(after).collect();
-        let mut listing = vec!["for-each-ref", "--format=%(objectname)", "refs/heads"];
+        // An earlier part may have made a branch where only a remote had one.
+        let mut listing = vec!["for-each-ref", "--format=%(objectname)"];
         listing.extend(range.iter().map(String::as_str));
         let replaced = there.git(&listing)?;
         let on = self.head(there, place)?;
@@ -775,8 +770,10 @@ impl<'a> History<'a> {
             let gone = matches!(self.refs.get(&name), Some(None));
             let on_it = |commit| replaced.lines().any(|replaced| replaced == commit);
             if !own && !gone && other.exact().is_some_and(on_it) {
-                let mut tip = to.clone();
-                tip.maybe.extend(other.commit);
+                let tip = Tip {
+                    maybe: Vec::from_iter(other.commit),
+                    ..Tip::default()
+                };
                 self.refs.insert(name, Some(tip));
             }
         }
@@ -1098,13 +1095,23 @@ impl<'a> History<'a> {
                 unsure: self.astray.then_some(STRAYED),
             });
         }
-        if tips.iter().any(|(_, tip)| tip.commit.is_none()) {
+        let unknown = |tip: &Tip| tip.commit.is_none() && tip.maybe.is_empty();
+        if tips.iter().any(|(_, tip)| unknown(tip)) {
             return Err(MOVED);
         }
-        // A branch that has merged one of these may hold what that one does.
-        let merged: Vec<_> = kept.iter().flat_map(|tip| &tip.maybe).collect();
-        let maybe = tips.iter().flat_map(|(_, tip)| &tip.maybe);
-        let maybe: Vec<_> = maybe.filter(|commit| !merged.contains(commit)).collect();
+        // A branch that has merged one of these holds what that one does, whichever it is.
+        let merged = |tip: &Tip, commit: &String| {
+            let has = |other: &Tip| tip.fresh.iter().all(|step| other.fresh.contains(step));
+            !tip.fresh.is_empty()
+                && kept
+                    .iter()
+                    .any(|other| other.maybe.contains(commit) && has(other))
+        };
+        let maybe = tips.iter().flat_map(|(_, tip)| {
+            let maybe = tip.maybe.iter();
+            maybe.filter(|commit| !merged(tip, commit))
+        });
+        let maybe: Vec<_> = maybe.collect();
         let known = tips.iter().flat_map(|(_, tip)| tip.known());
         let known: Vec<_> = known
             .chain(maybe.iter().copied())
@@ -1377,7 +1384,8 @@ impl<'a> History<'a> {
         let merges = self
             .repository
             .commits(&[first, "--merges", commit], std::slice::from_ref(base))?;
-        let linear = merges.is_empty() && (tip.is_exact() || tip.made);
+        let sure = tip.maybe.is_empty() && (tip.is_exact() || tip.made);
+        let linear = merges.is_empty() && sure;
         Ok((rebase.stays && behind.is_empty() && linear).then_some(upstream.is_exact()))
     }
 
@@ -1484,7 +1492,8 @@ impl<'a> History<'a> {
             return Ok(None);
         };
         let commits = self.overwritten(target, &last)?;
-        let hidden = target.from.as_ref().is_some_and(|tip| tip.commit.is_none());
+        let from = target.from.as_ref();
+        let hidden = from.is_some_and(|tip| tip.commit.is_none() || !tip.maybe.is_empty());
         Ok((!commits.is_empty()).then(|| Loss {
             what: format!(
                 "take {} from {place} that no other branch there has: {}",

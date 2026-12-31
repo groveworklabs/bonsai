@@ -1732,6 +1732,12 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git switch --detach && git rebase --update-refs main && git switch main && git branch -D topic` | stacked | main | ask |
 | `git rebase --update-refs main && git switch main && git merge topic && git branch -D topic part` | stacked | main | nothing |
 | `git pull --rebase origin main && git switch main && git merge topic && git branch -D topic` | behind | main | nothing |
+| `git switch part && git rebase --update-refs main topic && git switch part && git commit --allow-empty -m more && git rebase main` | stacked | main | ask |
+| `git switch main && git commit --allow-empty -m more && git switch --detach topic && git worktree add wt topic && git rebase --update-refs main && git switch main && git reset --hard origin/main` | stacked | main | ask |
+| `git switch main && git commit --allow-empty -m more && git switch topic && git rebase --update-refs main && git switch main && git reset --hard origin/main` | stacked | main | nothing |
+| `git branch copy && git pull --rebase origin main && git branch -D copy` | stacked and updating | main | ask |
+| `git pull --rebase=merges origin main && git commit --allow-empty -m more && git rebase main` | behind and merged | main | ask |
+| `git branch backup && git pull --rebase origin main && git branch -D backup` | behind | main | nothing |
 | `git rebase main` | behind and merged | main | ask |
 | `git reset --hard HEAD~1` | behind and merged | main | ask |
 | `git push --force-with-lease` | overtaken | main | nothing |
