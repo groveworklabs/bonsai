@@ -91,6 +91,9 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
     };
     match state {
         "clean" => {}
+        "partial clone" => {
+            git(folder, "config remote.origin.promisor true");
+        }
         "unstaged" => write("a.txt", "work\n"),
         "staged" => {
             write("a.txt", "work\n");
@@ -661,7 +664,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1959);
+    assert_eq!(rows.len(), 1964);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -1884,6 +1887,15 @@ fn the_guard_fetches_nothing() {
     // A stash whose files git would have to ask for.
     git(&folder.0, "update-ref --create-reflog refs/stash other");
     fs::remove_file(folder.0.join(".git/objects").join(start).join(end)).unwrap();
+    // Stands for a git that knows neither the option nor the variable.
+    let older = Folder::new("older");
+    let path = std::env::var("PATH").unwrap();
+    let forgets = format!(
+        "case \" $* \" in *' --no-lazy-fetch '*) exit 129;; esac\n\
+         unset GIT_NO_LAZY_FETCH\n\
+         PATH='{path}' exec git \"$@\"\n"
+    );
+    program(&older.0, &forgets);
 
     for command in [
         "git reset --hard other",
@@ -1897,12 +1909,61 @@ fn the_guard_fetches_nothing() {
     ] {
         assert!(ask(&folder.0, command).is_some(), "{command}");
         assert!(!mark.exists(), "{command} fetched");
+        let input = input(command, &folder.0, false).to_string();
+        let output = guard_on(&input, |engine| {
+            engine.env("PATH", format!("{}:{path}", older.0.display()));
+        });
+        let (_, reason) = answer(&output).unwrap();
+        assert!(reason.contains("at its remote"), "{command}: {reason}");
+        assert!(!mark.exists(), "{command} fetched, with an older git");
     }
     let mut diff = Command::new("git");
     diff.args(["diff", "--cached", "--name-only", "other"])
         .current_dir(&folder.0);
     super::run(isolated(&mut diff), piped);
     assert!(mark.exists(), "git has not asked the remote");
+}
+
+/// Leaves the files of a branch at the remote, as `git clone --filter=tree:0` does. Each setting alone says so.
+fn leave(folder: &Path, branch: &str, setting: &str) {
+    git(folder, &format!("config {setting}"));
+    let tree = git(folder, &format!("rev-parse {branch}^{{tree}}"));
+    let (start, end) = tree.trim().split_at(2);
+    fs::remove_file(folder.join(".git/objects").join(start).join(end)).unwrap();
+}
+
+#[test]
+fn a_commit_whose_files_are_at_the_remote_is_still_a_commit() {
+    for (number, setting) in [
+        "extensions.partialClone origin",
+        "remote.origin.promisor true",
+        "remote.origin.partialCloneFilter tree:0",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let folder = Folder::new(&format!("treeless {number}"));
+        repository(&folder.0, "untracked");
+        leave(&folder.0, "other", setting);
+        for command in [
+            "git checkout other .",
+            "git checkout other new.txt",
+            "git reset --hard other",
+        ] {
+            let (_, reason) = ask(&folder.0, command).expect(command);
+            assert!(reason.contains("at its remote"), "{command}: {reason}");
+        }
+        for command in ["git checkout other", "git switch other", "git reset --hard"] {
+            assert_eq!(ask(&folder.0, command), None, "{command}");
+        }
+    }
+    // Nobody can say that the branch leaves the submodule in its place.
+    let folder = Folder::new("treeless submodule");
+    repository(&folder.0, "submodule");
+    leave(&folder.0, "file", "remote.origin.promisor true");
+    for command in ["git switch file", "git checkout file"] {
+        assert!(ask(&folder.0, command).is_some(), "{command}");
+    }
 }
 
 #[test]
@@ -2104,6 +2165,16 @@ fn the_question_names_the_commits_stashes_and_worktrees_that_would_go() {
     assert_eq!(
         question(&folder, "git rebase main"),
         "`git rebase` would replace 1 commit that a remote already has: first\"."
+    );
+
+    let folder = Folder::new("stash with a new name");
+    repository(&folder.0, "clean");
+    git(&folder.0, "mv a.txt moved.txt");
+    git(&folder.0, "stash -q");
+    let moved = question(&folder, "git stash drop");
+    assert!(
+        moved.ends_with("with changes to \"a.txt\", \"moved.txt\"."),
+        "{moved}"
     );
 
     let folder = Folder::new("stash named");

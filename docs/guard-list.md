@@ -82,11 +82,12 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **A repository that defines a filter.** Its own configuration has a `filter.*` setting. Comparing files would run that program, so the guard asks without reading the files. A filter in the user's own configuration, such as that of git-lfs, still runs.
 - **A submodule.** The guard never looks inside one, because git would run what the submodule's own configuration names. Where one is checked out, it asks when the command may reach into it, put something else in its place, or remove a worktree that has one. Any other listed command leaves the files in a submodule alone, so a change to them is no reason to ask.
 - **A push with a lease that it cannot place.** A setting such as `push.default=matching` or `remote.<name>.push`, a `*`, or `--all` may send any branch. The commit that the lease names may be hidden from the guard, or not be in this clone.
+- **A partial clone,** as `git clone --filter=blob:none` makes it. It leaves files at its remote until git needs them, and the guard fetches nothing. So it does not know what another commit ignores, and asks about a `git clean` without `-x` after a part that puts the files of one in the folder. A clone made with `--filter=tree:0` does not know which files another commit has either, so there the guard also asks about the forms that take files from one, and about a switch while a submodule is checked out. With an older git, which cannot be told to fetch nothing, it asks about every form that it would look into.
 - **A name that is not in UTF-8.** Git lists one where the guard reads names, and the guard would look for another file.
 - **A long listing.** Git lists more than 1 MiB of names, so the guard would not see them all.
 - **A branch of more than one remote.** The command switches with force to a branch that is not here yet and that several remotes have. A setting may say which one git takes.
 - **A long command.** It is over 64 KiB, nests too deep or takes too long to follow.
-- **An old git.** The guard needs git 2.28 or later. With an older one it also asks about forms that take files from another commit, when nothing would be lost.
+- **An old git.** The guard needs git 2.28 or later. With an older one it also asks when nothing would be lost, and often cannot say what would be.
 
 ## What it does not promise
 
@@ -120,7 +121,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - In text that a shell is fed, and after a program that the guard cannot name, `git switch` counts only with force, and `git rm -f` does not count. In such text, `git rebase` does not either.
 - When a branch and a tag have the same name, the guard takes the tag, or the branch where the command switches to it or an earlier part has moved it. Git may take the other one.
 - Names of branches that differ only by case are different names to the guard, also where the file system takes them for one.
-- Before a plain switch it looks for something else in a submodule's place, on the commit that the name stands for before the command runs. It does not see that in a folder that it does not follow; for a name that only the shell knows, that git does not know yet or that several remotes have; when an earlier part of the same command moves the name, a fetch included; when a setting changes what a commit holds, as `core.useReplaceRefs` does; when the file's name differs from the submodule's only by case, on a file system that ignores case; or when the branch has a folder there, and the repository ignores a file in the submodule that the branch also has.
+- Before a plain switch it looks for something else in a submodule's place, on the commit that the name stands for before the command runs. It does not see that in a folder that it does not follow; for a name that only the shell knows, that git does not know yet or that several remotes have; when an earlier part of the same command moves the name, a fetch included; when a setting changes what a commit holds, as `core.useReplaceRefs` does; in a partial clone, with an older git; when the file's name differs from the submodule's only by case, on a file system that ignores case; or when the branch has a folder there, and the repository ignores a file in the submodule that the branch also has.
 - A pattern in the name of a branch, as in `git branch -D to*`, is taken for a name, because the shell fills in the names of files there.
 - It does not see that a pattern after `git reset`, `git clean`, `git restore` or `git switch` expands to an option, because a file is named like one.
 - It does not see a change to a file git was told to assume unchanged, or one to a file git was told to skip when a command takes that file from another commit or removes its worktree.
@@ -146,6 +147,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | untracked in a clone | the same as "untracked", but `other` is only a branch of a remote |
 | unrelated untracked | a new file `notes.txt` |
 | untracked and not shown | the same as "untracked", and `status.showUntrackedFiles` is `no` |
+| partial clone | the same as "clean", and `remote.origin.promisor` is `true` |
 | clone | `main` follows `origin/main`, and both name the same commit |
 | clone with notes | the same, and a new file `notes.txt` |
 | untracked folder | a new file `fresh/d.txt` |
@@ -2159,3 +2161,8 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git add -A && git commit --amend --no-edit && git clean -fd` | pushed and ahead | main | nothing |
 | `git add -A && git commit --amend --no-edit && git stash && git stash drop` | pushed and ahead | main | nothing |
 | `git rm --cached second.txt && git commit --amend --no-edit && git reset --hard` | pushed and ahead | main | nothing |
+| `git checkout other && git clean -fd` | partial clone | main | ask |
+| `git checkout other && git clean -fdx` | partial clone | main | nothing |
+| `git checkout other && git reset --hard` | partial clone | main | nothing |
+| `git clean -fd` | partial clone | main | nothing |
+| `git branch -D other` | partial clone | main | ask |
