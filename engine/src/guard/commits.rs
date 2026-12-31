@@ -483,8 +483,13 @@ pub(super) enum Act {
     },
     /// Gives a remote the commits of these names.
     Pushes(Vec<String>),
+    /// Deletes branches of a remote, and what this clone knows of them, by these full names.
+    Unpushes(Vec<String>),
     /// Puts a stash on top of the others, when there is anything to stash.
-    Stashes,
+    Stashes {
+        /// Files that git ignores too.
+        ignored: bool,
+    },
     /// Takes a stash off the list, or all of them with no name. One that stays has its changes in the folder again.
     Unstashes {
         which: Option<String>,
@@ -728,20 +733,29 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
                 names.push("HEAD".to_owned());
             }
             names.retain(|name| !name.is_empty());
+            let deletes = given.has("d", "--delete");
             // One that deletes gives nothing, nor does one that pushes only what the submodules have.
-            if given.has("d", "--delete") || given.value("", "--recurse-submodules") == Some("only")
-            {
+            if deletes || given.value("", "--recurse-submodules") == Some("only") {
                 names.clear();
             }
+            let gone = words.iter().skip(1).copied().filter_map(|word| {
+                let name = word.trim_start_matches('+');
+                let name = name.strip_prefix(':').or(deletes.then_some(name))?;
+                let name = name.strip_prefix("refs/heads/").unwrap_or(name);
+                (!name.is_empty()).then(|| format!("refs/remotes/{}/{name}", words[0]))
+            });
+            let gone: Vec<_> = gone.collect();
             // The guard does not follow a push to this repository itself.
             if given.dry() || words.first() == Some(&".") {
                 Vec::new()
             } else {
-                vec![Act::Pushes(names)]
+                let unpushes = (!gone.is_empty()).then_some(Act::Unpushes(gone));
+                [Act::Pushes(names)].into_iter().chain(unpushes).collect()
             }
         }
         "stash" => {
-            let words = stash(&call.arguments).words;
+            let given = stash(&call.arguments);
+            let words = &given.words;
             let takes = |which: usize, drops| Act::Unstashes {
                 which: Some(words.get(which).copied().unwrap_or("0").to_owned()),
                 drops,
@@ -756,7 +770,9 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
                     which: None,
                     drops: true,
                 }],
-                _ => vec![Act::Stashes],
+                _ => vec![Act::Stashes {
+                    ignored: given.has("a", "--all"),
+                }],
             }
         }
         "bisect" => vec![Act::Strays],
