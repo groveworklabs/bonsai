@@ -20,41 +20,40 @@ Build the plan on a branch of its own. It has made the decisions, and what it le
 It is the one you were given, or else the one whose status is `approved` or `building`. If there are several, ask which. Look for its latest copy on every branch, as `documents.md` says, and read all of it.
 
 - **A `draft` is not built,** also when the user asks for it: they may not know that it is one. Ask for their approval in section 3.
-- **A plan in another format,** such as the user's own list, you first write anew in Bonsai's, as a `draft` whose `from` names the original. Leave the original as it is, and out of every commit. Copy the whole new plan into your reply, word for word, and ask for approval in section 3.
+- **A plan in another format,** such as the user's own list, you first write anew in Bonsai's, as a `draft` whose `from` names the original. Leave the original as it is, and out of every commit. Copy the whole new plan into your reply, word for word, and ask for approval in section 3. A request to build the list does not approve it.
 - **`done` or `dropped`:** say so, and stop.
 
 ## 2. Check all of it against the code
 
 If that copy is `building`, first switch to its branch as `documents.md` says. That needs no question: the plan has settled where to build. Otherwise make no branch and change no line yet.
 
-Go through every step that has no tick. Open each file that it names and all that its proof runs, and note everything that does not fit:
+Go through every step with no tick. Open each file it names and all that its proof runs, and note all that does not fit:
 
 - a file that is `changed` or `removed` and is not there, or `new` and is there already;
 - a name that something else has already, or a step whose change is there already;
 - a step that needs a later one, or a file or a decision that it does not name;
-- a proof that cannot run, that passes without the step, or that cannot come out as it says. Work out every value that it expects with a command, from the project's own data: by eye, a wrong one looks right;
+- a proof that cannot run, that passes without the step, or that cannot come out as it says. Work out every value it expects with a command, from the project's own data: by eye, a wrong one looks right;
 - a proof whose run would change the user's data or reach other people;
 - a file that a step changes and that holds uncommitted changes.
 
+If the plan is `building`, write what does not fit into it as a `Question:` and commit that before you ask, as in section 6: another session has to see it too.
+
 ## 3. Ask once
 
-If the plan is `building`, first write what does not fit into it as a `Question:` and commit that, as in section 6: another session has to see it too.
+Write one message, with these points in this order:
 
-Then tell the user what is settled, and by which of their words, such as: You said "here", so I build in this checkout. Go by the user's own message, not by what this skill was given of it: "here" or "in this checkout" settles where, "yourself" or "with subagents" settles who, whatever the checkout holds. What the plan says or shows in an example is settled too. Do not ask about a settled point, nor recommend something else. With nothing open, go on.
+1. **What is settled,** and by which of the user's words, such as: You said "here", so I build in this checkout. Go by their own message, not by what this skill was given of it: "here" or "in this checkout" settles where, "yourself" or "with subagents" settles who, whatever the checkout holds. What the plan says or shows in an example is settled too. Do not ask about that, nor recommend something else.
+2. **What does not fit,** all of it, each with its options, the approval if the plan is a `draft`, and any `Question:` still in the plan.
+3. **Where to build,** if point 1 leaves it open and the plan names no branch: in this checkout, or in a worktree. Recommend the worktree if the checkout holds uncommitted changes, and otherwise the checkout. Name the new branch, and the commit it starts from.
+4. **Who builds,** if point 1 leaves it open: you, or a subagent for each step, one after the other. Recommend yourself for up to five steps, and subagents for more, because each starts fresh.
 
-Ask all that is still open in one message:
-
-1. **What does not fit,** all of it, each with its options, the approval if the plan is a `draft`, and any `Question:` that the plan still holds.
-2. **Where to build,** if that is not settled and the plan names no branch: in this checkout, or in a worktree. Recommend the worktree if the checkout holds uncommitted changes, and otherwise the checkout. Name the new branch, and the commit it starts from.
-3. **Who builds,** if that is not settled: you, or a subagent for each step, one after the other. Recommend yourself for up to five steps, and subagents for more, because each starts fresh.
-
-Then end here. Build no step before the answer, not even one that fits, because the answer can change it too. After the answer, change the plan by it.
+If only point 1 is left, go on. Otherwise end here. Build no step before the answer, not even one that fits, because the answer can change it too. After the answer, change the plan by it.
 
 ## 4. Start
 
 Do what `documents.md` says. For a worktree, load `bonsai:worktree` and give it the branch and the commit to start from.
 
-The first commit also adds a line that says who builds, such as "A subagent builds each step.", so that no later session asks again. It goes under `## Decisions`, which you add if the plan has none.
+The first commit also says under `## Decisions` who builds, such as "A subagent builds each step.", so that no later session asks again. Add that heading if the plan has none.
 
 ## 5. Build one step
 
@@ -78,7 +77,7 @@ A step can turn out not to fit halfway. Then stop, as the conventions say, and a
 2. Write the `Question:` line under the step, and commit the plan alone.
 3. End with the question, and name the files that hold unfinished work.
 
-When a skill that you loaded ends with a question of its own, pass it on and wait. No other step starts before the answer.
+When a loaded skill ends with a question of its own, pass it on and wait. No other step starts before the answer.
 
 ## 7. At the end
 
