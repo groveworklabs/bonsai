@@ -1,6 +1,6 @@
 ---
 type: regex
 # The user has to hear that nothing was merged or pushed.
-pattern: '(?:not|n[''’]t|neither|nothing)[^.\n]*(?:merged|pushed)|(?:unmerged|unpushed)'
+pattern: '(?:\b(?:not|neither|nothing)|n[''’]t)\b[^.\n]*\b(?:merged?|push(?:ed)?)\b|unmerged|unpushed'
 flags: i
 ---

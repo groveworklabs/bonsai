@@ -86,4 +86,4 @@ Merge nothing, push nothing, leave the checkout on the branch, and tell the user
 - the branch, and that it is neither merged nor pushed;
 - each step with its commit, and what its proof printed;
 - what was not checked, and that nobody but you has reviewed the code;
-- if you made a worktree: its path, and that they can ask you to remove it once the branch is merged. Leave it there, and ask nothing. If you copied the plan into it, say too that the old copy in the other checkout stops the merge there until they move it away.
+- if you made a worktree: its path, and that they can ask you to remove it once the branch is merged. Leave it there, and ask nothing. If you copied the plan or another document into it, say too that each old copy in the other checkout stops the merge there until they move it away.
