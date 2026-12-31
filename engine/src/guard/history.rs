@@ -15,6 +15,7 @@ const MOVED: Failure = "an earlier part of the command may move the branch";
 const EARLIER: Failure = "an earlier part of the command may change which branches there are";
 const FAILS: Failure = "an earlier part of the command may fail";
 const UNDOES: Failure = "an earlier part of the command turns it into changes";
+const SAVES: Failure = "an earlier part of the command may commit or stash them first";
 pub(super) const FETCHES: Failure = "an earlier part of the command fetches commits";
 const PUSHES: Failure = "an earlier part of the command pushes";
 const ELSEWHERE: Failure =
@@ -70,7 +71,7 @@ pub(super) fn losses(
         let first = last - before.max(1);
         let unsure = (first..last).filter(|at| {
             // What these do counts in any case.
-            let counts = matches!(steps[*at].act, Act::Fetches(_) | Act::Stashes);
+            let counts = matches!(steps[*at].act, Act::Fetches(_) | Act::Stashes { .. });
             // It fails with what it brings.
             let same = *at > first && matches!(steps[at - 1].act, Act::Brings(_));
             depends && !counts && !same && (of.is_none() || of != chain)
@@ -219,8 +220,12 @@ pub(super) struct History<'a> {
     pushed: bool,
     /// There may be a new stash above the others, or one of them may be gone.
     stashed: bool,
-    /// What the steps leave of the stashes, by the numbers they had before, once the guard has looked.
-    stashes: Option<Vec<usize>>,
+    /// What the steps leave of the stashes, by the numbers they had before. One that a step makes has none.
+    stashes: Vec<Option<usize>>,
+    /// Those that were there before are on that list.
+    listed: bool,
+    /// A step stashes ignored files, or in another folder, so what it takes is no change that the guard lists.
+    unseen: bool,
     /// The places on that list of those whose changes are in the folder again.
     applied: BTreeSet<usize>,
     /// The work trees that a step put the changes of a stash in.
@@ -231,6 +236,8 @@ pub(super) struct History<'a> {
     refollowed: bool,
     /// A worktree is in another folder.
     moved: bool,
+    /// A step moves a branch that the guard cannot name.
+    astray: bool,
     /// A step ran where the guard does not follow it.
     strayed: bool,
 }
@@ -259,12 +266,15 @@ impl<'a> History<'a> {
             unnamed: false,
             pushed: false,
             stashed: false,
-            stashes: None,
+            stashes: Vec::new(),
+            listed: false,
+            unseen: false,
             applied: BTreeSet::new(),
             unstashed: BTreeSet::new(),
             starts: BTreeMap::new(),
             refollowed: false,
             moved: false,
+            astray: false,
             strayed: false,
         };
         for (number, (step, works)) in steps.iter().zip(works).enumerate() {
@@ -305,6 +315,9 @@ impl<'a> History<'a> {
             Destroys::Changes(_) | Destroys::Untracked { .. } => {
                 let repository = self.repository;
                 let mut losses = repository.at_risk(listed, self)?;
+                for loss in &mut losses {
+                    loss.unsure = loss.unsure.or(listed.before.saves.then_some(SAVES));
+                }
                 if !self.undone.is_empty() {
                     let place = self.place.clone();
                     let head = self.stands(repository, &place)?;
@@ -380,7 +393,7 @@ impl<'a> History<'a> {
     fn follow(&mut self, number: usize, step: &Step, works: bool) -> Result<(), Failure> {
         self.pushed |= matches!(step.act, Act::Pushes(_));
         let reorders = match &step.act {
-            Act::Stashes => true,
+            Act::Stashes { .. } => true,
             Act::Unstashes { which, .. } => {
                 step.within.is_none()
                     || which
@@ -392,6 +405,9 @@ impl<'a> History<'a> {
         if reorders {
             self.stashed = true;
             self.applied.clear();
+        }
+        if matches!(step.act, Act::Stashes { .. }) {
+            self.stashes.insert(0, None);
         }
         if !works {
             return Ok(());
@@ -560,11 +576,21 @@ impl<'a> History<'a> {
                     }
                 }
             }
+            Act::Unpushes(names) => {
+                for name in names {
+                    if hides_word(name) {
+                        self.pruned = true;
+                    } else {
+                        self.refs.insert(name.clone(), None);
+                    }
+                }
+            }
             Act::Unstashes { which, drops } => {
                 self.unstash(which.as_deref(), *drops)?;
                 self.unstashed.insert(place);
             }
-            Act::Starts | Act::Stashes => {}
+            Act::Starts => {}
+            Act::Stashes { ignored } => self.unseen |= *ignored || place != self.place,
             Act::Follows => self.refollowed = true,
             Act::Moves => self.moved = true,
             Act::Strays => self.switch(place, Head::Unknown),
@@ -598,7 +624,6 @@ impl<'a> History<'a> {
 
     /// Takes a stash off the list, or notes that its changes are in the folder too.
     fn unstash(&mut self, which: Option<&str>, drops: bool) -> Result<(), Failure> {
-        let stashed = self.stashed;
         let stashes = self.stashes()?;
         let Some(which) = which else {
             stashes.clear();
@@ -612,7 +637,7 @@ impl<'a> History<'a> {
             self.applied.insert(number);
             return Ok(());
         }
-        if number < stashes.len() && !stashed {
+        if number < stashes.len() {
             stashes.remove(number);
         }
         let applied = self.applied.iter().filter(|at| **at != number);
@@ -620,12 +645,13 @@ impl<'a> History<'a> {
         Ok(())
     }
 
-    fn stashes(&mut self) -> Result<&mut Vec<usize>, Failure> {
-        if self.stashes.is_none() {
+    fn stashes(&mut self) -> Result<&mut Vec<Option<usize>>, Failure> {
+        if !self.listed {
             let all = self.repository.stashes()?.len();
-            self.stashes = Some((0..all).collect());
+            self.stashes.extend((0..all).map(Some));
+            self.listed = true;
         }
-        Ok(self.stashes.get_or_insert_default())
+        Ok(&mut self.stashes)
     }
 
     /// Whether a setting makes a push with no branch named push others than the one `HEAD` is on.
@@ -750,7 +776,7 @@ impl<'a> History<'a> {
             Some(Head::Detached(_)) => {
                 self.heads.insert(place.to_owned(), Head::Detached(tip));
             }
-            _ => {}
+            _ => self.astray = true,
         }
     }
 
@@ -870,7 +896,8 @@ impl<'a> History<'a> {
     /// none.
     fn left(&mut self, branches: &[String], to: Option<&str>) -> Result<Vec<Loss>, Failure> {
         let (repository, place) = (self.repository, self.place.clone());
-        if branches.is_empty() && to.is_some_and(|to| ["HEAD", "@"].contains(&to)) {
+        let to_head = to.is_some_and(|to| ["HEAD", "@"].contains(&to));
+        if branches.is_empty() && to_head {
             return Ok(Vec::new());
         }
         let mut hidden = MOVED;
@@ -900,6 +927,11 @@ impl<'a> History<'a> {
         }
         for name in branches {
             match self.branch(repository, &place, name)? {
+                // It is put where it stands.
+                Some(name)
+                    if to_head
+                        && matches!(self.head(repository, &place)?, Head::On(on) if on == name) => {
+                }
                 Some(name) => {
                     tips.extend(self.tip(&name)?.map(|tip| (quoted(short(&name)), tip)));
                     gone.push(name);
@@ -941,9 +973,10 @@ impl<'a> History<'a> {
             .clone()
             .any(|step| !kept.iter().any(|tip| tip.fresh.contains(step)))
         {
-            losses.push(Loss::sure(
-                "lose a commit that an earlier part of the command makes".to_owned(),
-            ));
+            losses.push(Loss {
+                what: "lose a commit that an earlier part of the command makes".to_owned(),
+                unsure: self.astray.then_some(STRAYED),
+            });
         }
         if tips.iter().any(|(_, tip)| tip.commit.is_none()) {
             return Err(MOVED);
@@ -983,14 +1016,16 @@ impl<'a> History<'a> {
         if self.pruned {
             // A remote keeps the branch it calls its own.
             keep.push("--glob=refs/remotes/*/HEAD".to_owned());
-            doubtful.push("--remotes".to_owned());
+            &mut doubtful
         } else {
-            keep.push("--remotes".to_owned());
+            &mut keep
         }
+        .extend(others("refs/remotes/", "--remotes"));
 
         let mut commits = self.repository.commits_of(&known, &keep)?;
-        // What is fetched may hold them.
+        // What is fetched may hold them, or the branch that the guard does not know.
         let mut unsure = self.fetched.as_ref().map(|_| FETCHES);
+        unsure = unsure.or(self.astray.then_some(STRAYED));
         if !commits.is_empty() && !doubtful.is_empty() {
             keep.extend(doubtful);
             let surely = self.repository.commits_of(&known, &keep)?;
@@ -1452,41 +1487,45 @@ impl<'a> History<'a> {
         let mut stashes = self.stashes()?.clone();
         let earlier = "an earlier part of the command changes the stashes";
         let unsure = self.stashed.then_some(earlier);
-        let number = which.and_then(stash_number);
-        if number.is_some_and(|number| self.applied.contains(&number)) {
-            return Ok(Vec::new());
+        // With nothing to stash, an earlier part has made none, and this is the list.
+        let older: Vec<_> = stashes.iter().flatten().copied().collect();
+        let mut files = BTreeSet::new();
+        if let Some(number) = which.and_then(stash_number) {
+            if self.applied.contains(&number) {
+                return Ok(Vec::new());
+            }
+            // Git stops when there is none of that number.
+            let dropped = stashes.get(number).copied();
+            stashes = Vec::from_iter(dropped.filter(Option::is_none));
+            if let Some(old) = dropped.flatten().or(older.get(number).copied()) {
+                files = self.repository.stashed(old)?;
+                stashes.push(Some(old));
+            }
+        } else {
+            let mut at = 0..;
+            stashes.retain(|_| at.next().is_none_or(|at| !self.applied.contains(&at)));
         }
-        if stashes.is_empty() {
-            // What it stashes is a change now, or was in a stash that an earlier part has taken back.
-            let changes = self.stashed && (!names.is_empty() || self.repository.has_changes()?);
-            return Ok(if changes {
-                vec![Loss {
-                    what: "destroy the changes that are not committed".to_owned(),
-                    unsure,
-                }]
-            } else {
-                Vec::new()
+        let mut losses = Vec::new();
+        // What a step stashes is a change now, or was in a stash that an earlier one has taken back.
+        if stashes.contains(&None)
+            && (self.unseen
+                || self.strayed
+                || older.len() < names.len()
+                || self.repository.has_changes()?)
+        {
+            losses.push(Loss {
+                what: "destroy the changes that are not committed".to_owned(),
+                unsure,
             });
         }
-        let mut files = BTreeSet::new();
-        match number {
-            // Git stops, unless there are more by then.
-            Some(number) if number >= stashes.len() => {
-                stashes.truncate(usize::from(self.stashed));
-            }
-            Some(number) => {
-                stashes = vec![stashes[number]];
-                files = self.repository.stashed(stashes[0])?;
-            }
-            None => {
-                let mut at = 0..;
-                stashes.retain(|_| at.next().is_none_or(|at| !self.applied.contains(&at)));
-            }
+        let names: Vec<_> = stashes
+            .iter()
+            .flatten()
+            .filter_map(|at| names.get(*at))
+            .collect();
+        if names.is_empty() {
+            return Ok(losses);
         }
-        if stashes.is_empty() {
-            return Ok(Vec::new());
-        }
-        let names: Vec<_> = stashes.iter().filter_map(|at| names.get(*at)).collect();
         let what = match names.len() {
             1 if files.is_empty() => format!("destroy the stash {}", named(names)),
             1 => format!(
@@ -1496,7 +1535,8 @@ impl<'a> History<'a> {
             ),
             many => format!("destroy {many} stashes: {}", named(names)),
         };
-        Ok(vec![Loss { what, unsure }])
+        losses.push(Loss { what, unsure });
+        Ok(losses)
     }
 
     /// What goes with the folder of a worktree.

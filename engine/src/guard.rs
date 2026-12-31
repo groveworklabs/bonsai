@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::shell::{self, MOST_STEPS, PREFIXES, PRINTERS, UNKNOWN};
+use commits::Act;
 use forms::{CLEAN, Call, Destroys, Form, Loses, Overwrite, dashed, hides_exclusion};
 use history::Step;
 use repository::{Failure, Git, Repository};
@@ -240,6 +241,10 @@ struct Before {
     staged: bool,
     /// Staged files that git ignores.
     ignored: bool,
+    /// Taken files out of the index that stay in the folder.
+    untracks: bool,
+    /// Committed or stashed what a form would destroy without them.
+    saves: bool,
     fetched: Fetched,
 }
 
@@ -338,6 +343,7 @@ fn find(command: &str, folder: Option<&str>) -> Option<(Vec<Listed>, Vec<Step>)>
                     before.changed = true;
                     before.staged |= !moves && !call.restores_from_head();
                     before.ignored |= call.adds_ignored(at > 0, &words[at..]);
+                    before.untracks |= call.untracks();
                 }
             }
             (at, call, forms)
@@ -415,7 +421,10 @@ fn find(command: &str, folder: Option<&str>) -> Option<(Vec<Listed>, Vec<Step>)>
             });
             before.changed |= moves || restages;
         }
-        acts.extend(commits::acts(&call).into_iter().map(|act| Step {
+        let done = commits::acts(&call);
+        before.saves |= call.subcommand == "commit"
+            || done.iter().any(|act| matches!(act, Act::Stashes { .. }));
+        acts.extend(done.into_iter().map(|act| Step {
             act,
             within: within.clone(),
             chain: command.chain,

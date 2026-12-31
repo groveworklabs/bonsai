@@ -65,6 +65,8 @@ The guard models little of the shell. Where it is not sure what the shell would 
   - a merge or a pull may have moved the branch by any number of commits, so a name such as `HEAD~1` is unknown after it;
   - a part that puts the files of another commit in the folder, as `git checkout topic` does, or mixes them in, as `git merge topic` and `git cherry-pick topic` do, may change what `git clean` takes, because that commit may not ignore a file that is ignored now, may track one in a folder that is untracked now, or may not have a submodule. The guard compares the commits. After a mix it cannot tell which side of a difference stays, so it asks about either. After a pull or a fetch, it takes the remote's branch as this clone last saw it. When it does not know the other commit, as after `git pull` on a branch that follows none, it asks when there is a file that only the repository's `.gitignore` files ignore, or an untracked folder and no `-d`;
   - after `git reset HEAD~1`, what that commit held is a change in the folder, so a form that destroys changes may destroy it;
+  - work that the same command has saved a moment before, as `git add -A && git commit -m wip` and `git stash` do, still counts as a change, so `git stash && git reset --hard` is asked about;
+  - after a part that may take a file out of the index and leave it in the folder, as `git rm --cached` and `git reset` do, `git clean` may take that file too, so the guard asks when a tracked file has a change;
   - after a fetch, nobody has looked at what is on the remote, so `git fetch && git push --force-with-lease` is asked about, unless the fetch names other branches or the lease names its commit;
   - after `git reset topic`, an untracked file that `topic` has is a change in the folder too;
   - after a fetch, the new commit may have a file where an untracked one stands. `HEAD` and a local branch stay known, unless the fetch names a branch to move. It does not count ignored files here.
@@ -84,10 +86,11 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **A long listing.** Git lists more than 1 MiB of names, so the guard would not see them all.
 - **A branch of more than one remote.** The command switches with force to a branch that is not here yet and that several remotes have. A setting may say which one git takes.
 - **A long command.** It is over 64 KiB, nests too deep or takes too long to follow.
+- **An old git.** The guard needs git 2.28 or later. With an older one it asks about most forms that destroy changes or untracked files.
 
 ## What it does not promise
 
-- **The guard fails open.** When no engine is installed, when the installed one is damaged or the plugin no longer accepts it, when an engine that you put in place yourself is of another version than the plugin expects, or when the engine crashes, takes longer than two seconds or cannot write its answer, the command runs unasked. The same holds when you have turned the guard off in the plugin's options: every command on this page then runs unasked, from a subagent too. A project's own Claude Code settings can also turn the guard off, as they can turn off any hook. When you have set `Guard` to on in your own settings, your choice wins over the project's `env`, but not over `disableAllHooks`, nor over the project's `pluginConfigs` in a Claude Code older than 2.1.207.
+- **The guard fails open.** When no engine is installed, when the installed one is damaged or the plugin no longer accepts it, when an engine that you put in place yourself is of another version than the plugin expects, or when the engine crashes, takes longer than two seconds, or cannot read what Claude Code sends it or write its answer, the command runs unasked. The same holds when you have turned the guard off in the plugin's options: every command on this page then runs unasked, from a subagent too. A project's own Claude Code settings can also turn the guard off, as they can turn off any hook. When you have set `Guard` to on in your own settings, your choice wins over the project's `env`, but not over `disableAllHooks`, nor over the project's `pluginConfigs` in a Claude Code older than 2.1.207.
 - **An update of the plugin does not bring the engine.** Until you install the one it needs, the guard runs the newest earlier engine that you have installed, and may miss a form on this page. Each session says so when it starts.
 - It reads the command, not what the command starts: a script, an alias or a `Makefile` that holds a listed form is not seen.
 - Text that another program runs is seen only for `eval`, `trap`, `source`, `sh`, `bash`, `dash`, `zsh`, `ksh`, `fish`, `su`, `ssh`, `watch` and the commands of git that run a shell. It is not seen for another shell such as `tcsh`, for `env -S`, `flock -c`, `tmux` or `parallel`, for a language such as Python, Perl or AWK, or in a variable or setting that names a program, such as `PROMPT_COMMAND` or `core.editor`.
@@ -137,6 +140,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | staged and changed again | a change to `a.txt`, staged, and then another one in the folder |
 | conflict | `a.txt` as a merge leaves it when both sides changed it, with one more change in the folder |
 | no longer tracked | a change to `a.txt`, which is taken out of the index and stays in the folder |
+| new file staged | a new file `draft.txt`, staged |
 | new file staged only | a new file `draft.txt`, staged, and then removed from the folder |
 | untracked | a new file `new.txt` |
 | untracked in a clone | the same as "untracked", but `other` is only a branch of a remote |
@@ -151,6 +155,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | clone with other rules | the same, but `bare` is only a branch of a remote; `more` follows `origin/bare`, and `main` follows `origin/main`, which names the same commit |
 | shared folder | a new file `pkg/notes.txt`; the branch `app` has a file `pkg/index.txt`; a remote has both branches, and `main` follows `origin/main` |
 | stash | a change to `a.txt`, stashed |
+| stash and a change | the same, and then a change to `b.txt` |
 | unstaged, in sub | a change to `a.txt`, and the command runs in `sub` |
 | untracked, in sub | a new file `new.txt`, and the command runs in `sub` |
 | submodule | a submodule `lib`, named in `.gitmodules` and checked out, with a change to a file in it; the branch `file` has a file `lib` in its place, and the branch `folder` a file `lib/l.txt`; `other` is one commit ahead of `main` and has the submodule too |
@@ -162,6 +167,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | deep submodule | the same as "submodule", but it stands at `vendor/lib`, and the branch `file` has a file `vendor` |
 | empty submodule | the same as "submodule", but `lib` is not checked out |
 | outside | `a.txt` and `b.txt`, and no repository |
+| no commit | a new repository on `main` with a new file `a.txt`, and no commit |
 | broken | a repository whose `HEAD` cannot be read |
 | long listing | a branch `many` with 6,000 files of long names and a file `scratch`, and an untracked file `scratch` |
 | name not in UTF-8 | a branch `latin` with a file whose name is not in UTF-8 |
@@ -181,7 +187,10 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | behind | the same as "pushed", but `main` has one more commit here and at the remote |
 | behind and merged | the same, and `main` is merged into `topic` |
 | overtaken | the same as "pushed", but the remote's `topic` has one more commit, which has not been fetched |
+| pushed to a fork | the same as "pushed", but `remote.pushDefault` names a second remote, `fork`, whose `topic` has a commit that nothing else has |
+| branch pushed to a fork | the same, but `branch.topic.pushRemote` names it |
 | worktrees | worktrees under `wt`, which the repository ignores: `clean`; `changed`, with a change to `a.txt`; `new`, with a new file; `ignored`, with `node_modules/` and `x.log`; `both`, with a change to `a.txt` and an `x.log`; `rebasing`, stopped in a rebase; `detached`, on a commit that nothing else has; `gone`, the same, but its folder is deleted; `looking`, on the commit of `main` with no branch. There is a stash too |
+| one worktree | a worktree `wt/both`, which the repository ignores, with a change to `a.txt`, and no stash |
 | worktrees, in wt/ignored | the same, and the command runs in `wt/ignored` |
 
 ## The list
@@ -2073,3 +2082,65 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git branch later logs~1 && git checkout later notes.txt` | gone again | main | ask |
 | `git tag later logs~1 && git restore -s later .` | gone again | main | ask |
 | `git branch -m logs later && git reset --hard later~1` | gone again | main | ask |
+| `git add . && git commit -m "first commit" && git branch -M main && git remote add origin https://example.invalid/app.git && git push -u origin main` | no commit | main | nothing |
+| `git add . && git commit -m "first commit" && git branch -M main` | no commit | subagent | nothing |
+| `git add . && git commit -m first && git branch -f main` | no commit | main | nothing |
+| `git add . && git commit -m first && git checkout -B main` | no commit | main | nothing |
+| `git add . && git commit -m first && git switch -C main HEAD` | no commit | main | nothing |
+| `git add . && git commit -m first && git checkout --orphan new && git commit -m new && git branch -M main` | no commit | main | ask |
+| `git stash list && git clean -fd` | unstaged | main | nothing |
+| `git stash && git clean -fd` | unstaged | main | nothing |
+| `git checkout -b topic && git clean -fd` | unstaged | main | nothing |
+| `git switch -c topic && git clean -fd` | new file staged | main | nothing |
+| `git checkout other && git clean -fd` | staged and changed again | main | nothing |
+| `git add a.txt && git clean -fd` | unstaged | main | nothing |
+| `git stage a.txt && git clean -fd` | unstaged | main | nothing |
+| `git pull && git clean -fd` | unstaged | main | nothing |
+| `git merge other && git clean -fd` | unstaged | main | nothing |
+| `git rebase --autostash other && git clean -fd` | new file staged | main | nothing |
+| `git cherry-pick other && git clean -fd` | unstaged | main | nothing |
+| `git revert --no-edit HEAD; git clean -fd` | unstaged | main | nothing |
+| `git mv b.txt d.txt && git clean -fd` | unstaged | main | nothing |
+| `git rm b.txt && git clean -fd` | unstaged | main | nothing |
+| `git restore --staged --worktree b.txt && git clean -fd` | unstaged | main | nothing |
+| `git clean -fd && git clean -fd` | unstaged | main | nothing |
+| `git reset --soft other && git clean -fd` | unstaged | main | nothing |
+| `git reset --merge && git clean -fd` | unstaged | main | nothing |
+| `git clean -nd && git clean -fd` | unstaged | main | nothing |
+| `git reset && git clean -fd` | new file staged | main | ask |
+| `git reset --keep && git clean -fd` | new file staged | main | ask |
+| `git reset draft.txt && git clean -fd` | new file staged | main | ask |
+| `git restore --staged . && git clean -fd` | new file staged | main | ask |
+| `git rm --cached a.txt && git clean -fd` | unstaged | main | ask |
+| `git rm $OPTIONS draft.txt; git clean -fd` | new file staged | main | ask |
+| `git update-index --force-remove a.txt && git clean -fd` | unstaged | main | ask |
+| `git add --interactive; git clean -fd` | new file staged | main | ask |
+| `git checkout -m other && git clean -fd` | new file staged | main | nothing |
+| `git switch --merge other && git clean -fd` | new file staged | main | nothing |
+| `git stash && git stash drop` | stash and a change | main | ask |
+| `git stash && git stash drop 1` | stash and a change | main | ask |
+| `git stash && git stash clear` | stash and a change | main | ask |
+| `git stash && git stash apply && git stash drop` | stash and a change | main | nothing |
+| `git stash && git stash apply && git stash drop 1` | stash and a change | main | ask |
+| `git stash && git stash apply && git stash clear` | stash and a change | main | ask |
+| `git stash && git stash pop && git stash drop` | stash and a change | main | ask |
+| `git stash && git stash pop 1 && git stash drop` | stash and a change | main | ask |
+| `git stash && git stash pop && git stash drop` | unstaged | main | nothing |
+| `git stash && git stash apply && git stash clear` | unstaged | main | nothing |
+| `git stash push a.txt && git stash push b.txt && git stash drop 1` | unstaged | main | ask |
+| `git stash push a.txt && git stash push b.txt && git stash pop && git stash drop` | unstaged | main | ask |
+| `git branch -m renamed && git reset --hard main` | pushed and ahead | main | ask |
+| `git checkout -B topic main` | pushed and ahead | main | ask |
+| `git fetch && git switch late && git reset --hard main` | clean | main | ask |
+| `git fetch && git branch -D shared` | branches | main | nothing |
+| `git -c fetch.prune=true fetch && git branch -D shared` | branches | main | ask |
+| `git push --force-with-lease` | pushed to a fork | main | ask |
+| `git push --force-with-lease` | branch pushed to a fork | main | ask |
+| `git worktree remove --force ./wt/gone` | worktrees | main | ask |
+| `git worktree remove Detached` | worktrees | main | ask |
+| `git stash && git stash drop` | clean | main | nothing |
+| `git stash --all && git stash drop` | ignored | main | ask |
+| `git -C wt/both stash && git stash drop` | one worktree | main | ask |
+| `git -C wt/both stash && git stash pop && git stash drop` | one worktree | main | nothing |
+| `git -C "$FOLDER" stash && git stash drop` | clean | main | ask |
+| `git -C no-such-folder stash; git stash drop` | clean | main | nothing |

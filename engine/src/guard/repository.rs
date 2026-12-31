@@ -22,6 +22,7 @@ const NAMES_SHOWN: usize = 5;
 /// Counted as the answer writes them, where a character that does not show takes several.
 const LONGEST_NAME: usize = 100;
 
+const UNTRACKS: Failure = "an earlier part of the command may make git stop tracking them";
 const IN_SUBMODULE: &str = "it may reach into a submodule, which the guard does not read";
 
 /// How the guard lists changes. Git compares the text of a file whose time alone changed, and writes no index content.
@@ -214,7 +215,16 @@ impl Repository<'_> {
                         doubtful = exposed;
                     }
                 }
-                (paths.clone(), work, doubtful, history.doubt())
+                let mut lost = losses(work, doubtful, history.doubt());
+                // Git keeps a file that it tracks.
+                if before.untracks {
+                    let changed = Work {
+                        changed: self.changed(paths, Loses::All)?,
+                        ..Work::default()
+                    };
+                    lost.extend(losses(Work::default(), changed, UNTRACKS));
+                }
+                return Ok(lost);
             }
             _ => return Ok(Vec::new()),
         };
@@ -993,7 +1003,12 @@ impl Repository<'_> {
     /// Whether anything is changed or new.
     pub(super) fn has_changes(&self) -> Result<bool, Failure> {
         self.names_no_filter()?;
-        let status = ["status", "--porcelain", "--ignore-submodules=dirty"];
+        let status = [
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+            "--ignore-submodules=dirty",
+        ];
         Ok(!self.git(&status)?.is_empty())
     }
 
