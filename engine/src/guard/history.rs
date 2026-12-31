@@ -448,16 +448,16 @@ impl<'a> History<'a> {
                 let mut tip = self.stands(there, &place)?;
                 if *amends {
                     self.amended.push((String::new(), tip.clone()));
-                }
-                if *amends && tip.made {
+                    // The commit it replaces may be one that the last step made, so the branch no longer has them all.
                     tip.fresh.pop();
-                } else if *amends {
+                }
+                if *amends && !tip.made {
                     let last = tip.commit.filter(|_| tip.above == Some(0));
                     let parent = last.map(|last| self.repository.commit(&format!("{last}^")));
                     tip.commit = parent.transpose()?.flatten();
                     tip.above = Some(1);
                     tip.holds.clear();
-                } else {
+                } else if !amends {
                     tip.above = tip.above.map(|above| above + 1).filter(|_| !several);
                 }
                 tip.fresh.push(number);
@@ -537,6 +537,10 @@ impl<'a> History<'a> {
                     let old = tip;
                     tip = onto;
                     tip.maybe.extend(old.known().chain(&old.maybe).cloned());
+                    // Without any, it may still hold others that the guard does not know.
+                    if tip.maybe.is_empty() {
+                        tip.commit = None;
+                    }
                     tip.fresh.push(number);
                 }
                 (tip.above, tip.made, tip.fetched) = (None, false, false);
@@ -1343,6 +1347,7 @@ impl<'a> History<'a> {
         let held: Vec<_> = maybe.chain([commit]).collect();
         let mut on_remotes = self.on_remotes(&held, &from, &theirs)?;
         let mut unsure = stays.map(|_| FETCHES);
+        unsure = unsure.or((!tip.maybe.is_empty()).then_some(MOVED));
         if on_remotes.is_empty() && self.pushed {
             on_remotes = repository.commits(&held, &from)?;
             unsure = Some(PUSHES);

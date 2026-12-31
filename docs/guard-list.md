@@ -1738,6 +1738,13 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git branch copy && git pull --rebase origin main && git branch -D copy` | stacked and updating | main | ask |
 | `git pull --rebase=merges origin main && git commit --allow-empty -m more && git rebase main` | behind and merged | main | ask |
 | `git branch backup && git pull --rebase origin main && git branch -D backup` | behind | main | nothing |
+| `git pull --rebase && git switch -c fix && git commit --amend -m better && git switch topic && git reset --hard origin/topic` | pushed and ahead | main | ask |
+| `git pull --rebase && git switch -c fix && git switch topic && git reset --hard origin/topic` | pushed and ahead | main | nothing |
+| `git pull --rebase origin main && git branch backup && git commit --amend -m better && git branch -D backup` | pushed and ahead | main | ask |
+| `git rebase main && git branch backup && git commit --amend -m better && git branch -D backup` | stacked | main | ask |
+| `git rebase main && git branch backup && git commit --allow-empty -m more && git branch -D backup` | stacked | main | nothing |
+| `git rebase --continue && git switch topic && git commit --amend -m better && git branch -D copy` | stopped rebase | main | ask |
+| `git merge --no-edit main && git reset --soft HEAD~1 && git commit -m again && git pull --rebase origin main && git rebase main` | behind | main | ask |
 | `git rebase main` | behind and merged | main | ask |
 | `git reset --hard HEAD~1` | behind and merged | main | ask |
 | `git push --force-with-lease` | overtaken | main | nothing |
