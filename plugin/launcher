@@ -156,7 +156,7 @@ case $1 in
       printf '\n%s\n' "Bonsai's guard is turned off by its setting: Bonsai does not ask before a git command destroys work. Before you run one that could, look at what would be lost, and ask first as the rules above say. Do not change the setting unless the user asks you to."
     else
       if ! { find_engine && right_version; }; then
-        printf '\n%s\n' "Bonsai's engine is not installed or is out of date, so its guard is off: Bonsai does not ask before a git command destroys work."
+        printf '\n%s\n' "Bonsai's engine is not installed, is out of date or cannot be run, so its guard is off: Bonsai does not ask before a git command destroys work."
       elif [ "$running" != "$version" ]; then
         printf '\n%s\n' "This version of Bonsai needs engine $version, which is not installed. Until it is, Bonsai's guard runs engine $running, and may miss a git command that $version asks about."
       else

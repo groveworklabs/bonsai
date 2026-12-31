@@ -59,7 +59,7 @@ Read all that changed: `git status --short --untracked-files=all`, `git diff`, `
 Read exactly what would be committed: `git diff --staged`, with the same `GIT_INDEX_FILE` where you use one.
 
 - **A secret, or a value from a file that git ignores,** in a line that the commit adds, stops the commit until the user has answered.
-- **A conflict marker, a leftover from debugging, or a file that should not be there,** such as build output, stays out. Take out what you wrote yourself. Leave anything else where it is.
+- **A conflict marker, a leftover from debugging, or a file that should not be there,** such as build output, stays out. Take such lines of your own out of the file, and stage it again as in step 3. Leave files, and anything else, where they are.
 
 ## 5. Commit
 

@@ -38,7 +38,7 @@ A skill may call any skill on a level below its own, not only on the next one. I
 
 This holds for a skill's `SKILL.md` and for its reference files.
 
-- **`bonsai:<name>`** is a load, and a load is never written in another way. So `calls` and the text name the same skills, and only `conventions` is in the text alone. No test can see a load that is put in other words: a review has to look for one.
+- **`bonsai:<name>`** is a load, and a load is never written in another way. So `calls` and the text name the same skills, and only `conventions` is in the text alone. No test can see a load that is put in other words, or a `reads` or `writes` that is not true to the text: a review has to look for both.
 - **`/bonsai <name>`** tells the user what they could start. It is no call.
 - **`<name>`** alone speaks of a skill without loading it, such as the skill itself, or one that is not to be loaded.
 

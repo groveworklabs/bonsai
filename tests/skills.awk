@@ -33,6 +33,7 @@ BEGIN {
 }
 
 FNR == 1 {
+  present[FILENAME] = 1
   depth = split(FILENAME, folder, "/")
   skill = folder[2]
   main = depth == 3 && folder[3] == "SKILL.md"
@@ -119,6 +120,15 @@ FILENAME == "./bonsai/SKILL.md" && /^ *\|/ {
     if (main) loads_at_start[skill, loaded] = 1
     if (!((skill, loaded) in loads)) loading[skill] = loading[skill] " " loaded
     loads[skill, loaded] = 1
+    text = substr(text, RSTART + RLENGTH)
+  }
+}
+
+# A link from a SKILL.md to one of the skill's reference files.
+main {
+  text = $0
+  while (match(text, /\]\(references\/[^)#]+/)) {
+    links[++link_count] = skill " " substr(text, RSTART + 2, RLENGTH - 2)
     text = substr(text, RSTART + RLENGTH)
   }
 }
@@ -241,6 +251,10 @@ END {
     split(readers[i], pair, " ")
     # A skill whose header cannot be read may be the one that writes it.
     if (!unreadable && !(pair[2] in written)) fault(pair[1], "reads `" pair[2] "`, which no skill writes: declare it once a skill does")
+  }
+  for (i = 1; i <= link_count; i++) {
+    split(links[i], pair, " ")
+    if (!("./" pair[1] "/" pair[2] in present)) fault(pair[1], "links to `" pair[2] "`, which is not there or is empty")
   }
   for (i = 1; i <= row_count; i++) {
     split(rows[i], pair, " ")
