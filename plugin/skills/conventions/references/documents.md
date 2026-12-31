@@ -42,7 +42,7 @@ A step is one commit. It can be shown to work without the steps after it, and it
 - **Change:** what changes in them, with the names, the values and the behaviour decided. It may run over several lines.
 - **Proof:** the command that shows the step works, and what its output has to show. Where no command can show it, what the user has to look at and what they have to see. The user's word is then the proof.
 
-A fourth line, **Question:**, stands there only while the work is stopped at this step. It says what did not fit and what the user was asked. Commit the line by itself, so that another session or machine sees why the work stopped. Once there is an answer, change the step and take the line out.
+A fourth line, **Question:**, stands there only while the work is stopped at this step. It says what did not fit and what the user was asked. Commit the line without the step's unfinished code, so that another session or machine sees why the work stopped. Once there is an answer, change the step and take the line out.
 
 ### Example
 

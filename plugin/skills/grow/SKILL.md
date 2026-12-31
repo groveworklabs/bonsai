@@ -74,7 +74,7 @@ When anything fails, load `bonsai:diagnose` first. Then repair the cause in the 
 A step can turn out not to fit halfway. Then stop, as the conventions say, and also when three ideas have not found the cause of a failure.
 
 1. Leave the step's unfinished code where it is, not committed.
-2. Write the `Question:` line under the step, and commit the plan alone.
+2. Write the `Question:` line under the step, and commit the plan, with the report if `diagnose` wrote one, and nothing else.
 3. End with the question, and name the files that hold unfinished work.
 
 When a loaded skill ends with a question of its own, pass it on and wait. No other step starts before the answer.
@@ -86,4 +86,4 @@ Merge nothing, push nothing, leave the checkout on the branch, and tell the user
 - the branch, and that it is neither merged nor pushed;
 - each step with its commit, and what its proof printed;
 - what was not checked, and that nobody but you has reviewed the code;
-- if you made a worktree: its path, and that they can ask you to remove it once the branch is merged. Leave it there, and ask nothing.
+- if you made a worktree: its path, and that they can ask you to remove it once the branch is merged. Leave it there, and ask nothing. If you copied the plan into it, say too that the old copy in the other checkout stops the merge there until they move it away.

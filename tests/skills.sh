@@ -279,6 +279,8 @@ bad '`reads: diary` is not one of the kinds' reads-diary technique none none dia
 bad '`writes: diary` is not one of the kinds' writes-diary technique none none none diary
 bad 'reads `handoff`, which no skill writes' waiting technique none none handoff none
 
+bad 'links to `references/gone.md`' astray technique none none none none 'Read [this](references/gone.md#a-part).'
+
 skill holder technique none none none none
 reference holder 'Nothing to load.'
 for file in holder/notes.md holder/references/more.txt holder/references/other.MD 'holder/references/a name.md' loose.md; do

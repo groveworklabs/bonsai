@@ -251,7 +251,7 @@ flowchart LR
   - *Roadmap:* the phases. Written by `roadmap`.
   - *Spec:* what one change must do. Written by `spec`.
   - *Decision record:* a technical design and why. Written by `architecture`.
-  - *Plan:* the steps to build a spec, and which are done. Written by `plot`, carried out and updated by `grow`.
+  - *Plan:* the steps to build a spec, and which are done. Written by `plot`, or by `grow` from a list of the user's own, and carried out and updated by `grow`.
   - *Design notes:* the interface's durable visual decisions, and a brief for each screen. Written by `style`, read by `grow` and by the engine's detector.
   - *Mock:* an approved picture of a screen, with the record of who approved it and what was measured. Kept by `style`.
   - *Report:* the findings of a review, an audit, a diagnosis, a triage, a prototype or a piece of research, with what was done about each. Read by `bloom` and `tend`.
@@ -267,7 +267,7 @@ Constraints that enforce the guarantees:
 
 - Each skill's header declares which kinds of document it reads and which it writes, and a test checks that every kind that is read is written by some skill (guarantee 5).
 - Documents and the project's settings live in the user's repository; the user's own settings and the record of picks live on the user's machine; nothing lives on a server. Uninstalling Bonsai loses no project data (guarantees 1 and 4).
-- A skill does not overwrite a file whose content git does not hold, such as a document with uncommitted changes, without showing the difference and asking (guarantee 1).
+- A skill does not overwrite a file whose content git does not hold, such as a document with uncommitted changes, without showing the difference and asking, except for what it wrote itself in the session and for output that a build or a test writes anew (guarantee 1).
 - While a live session is open, the guard asks before a commit and `commit` refuses, so that a wrap or the script tag does not reach the project's history unnoticed (guarantee 1).
 - The engine pin, its checksums and the plugin's version change together in one commit, and every commit on the main branch is installable (guarantee 2). That means each commit `main` points at, from the first epic's merge on, because that is what a user installs. It does not mean the commits a merge brings in with it.
 
