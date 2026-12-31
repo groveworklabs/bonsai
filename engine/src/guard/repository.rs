@@ -9,6 +9,7 @@ use std::process::{ChildStdout, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Instant;
 
+use super::commits::is_no;
 use super::forms::{Destroys, Loses, Overwrite, hides_word, pathspecs};
 use super::history::{FETCHES, History, Tip};
 use super::{Fetched, IN_VARIABLE, Listed, Loss};
@@ -1153,9 +1154,9 @@ impl Repository<'_> {
         operations.find_map(|(file, name)| place.join(file).exists().then_some(name))
     }
 
-    /// The full name of the branch that a rebase under way in that work tree is for, and the commit it goes on top of.
-    /// There is none for a detached `HEAD`.
-    pub(super) fn rebasing(place: &str) -> Option<(String, String)> {
+    /// The full names of the branches that a rebase under way in that work tree moves, each with the commit it goes on
+    /// top of.
+    pub(super) fn rebasing(place: &str) -> Vec<(String, String)> {
         let place = Path::new(place.trim_end_matches('\n'));
         let read = |folder: &str, name: &str| {
             let mut text = String::new();
@@ -1163,10 +1164,25 @@ impl Repository<'_> {
             file.take(LARGEST_LISTING).read_to_string(&mut text).ok()?;
             Some(text.trim_end().to_owned())
         };
-        let mut folders = ["rebase-merge", "rebase-apply"].into_iter();
-        let rebasing =
-            folders.find_map(|folder| Some((read(folder, "head-name")?, read(folder, "onto")?)));
-        rebasing.filter(|(name, _)| name.starts_with("refs/heads/"))
+        let mut moves = Vec::new();
+        for folder in ["rebase-merge", "rebase-apply"] {
+            let Some(onto) = read(folder, "onto") else {
+                continue;
+            };
+            // The one it is for, and those it takes along. Beside the names, there are commits, and a text for no branch.
+            let names = ["head-name", "update-refs"].map(|name| read(folder, name));
+            let lines = names.iter().flatten().flat_map(|names| names.lines());
+            let names = lines.filter(|line| line.starts_with("refs/heads/"));
+            moves.extend(names.map(|name| (name.to_owned(), onto.clone())));
+        }
+        moves
+    }
+
+    /// Whether a setting is on, when there is one of this name.
+    pub(super) fn is_set(&self, name: &str) -> Result<Option<bool>, Failure> {
+        let settings = self.settings()?;
+        let set = settings.iter().rev().find(|(set, _)| set == name);
+        Ok(set.map(|(_, value)| !is_no(value)))
     }
 
     /// What a git command prints. A listing longer than the guard reads is a failure, because what is cut off may matter.

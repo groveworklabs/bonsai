@@ -104,6 +104,8 @@ pub(super) struct Rebase {
     pub(super) root: bool,
     /// It leaves a branch alone that stands on its upstream already.
     pub(super) stays: bool,
+    /// It takes the branches along that stand on the commits it replaces. With no answer here, a setting says so.
+    pub(super) updates: Option<bool>,
 }
 
 /// A push that makes the remote drop what it has.

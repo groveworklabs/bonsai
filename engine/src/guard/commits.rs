@@ -301,6 +301,10 @@ fn rebase(arguments: &[&str]) -> Option<Rebase> {
         branch: words.next(),
         root,
         stays: given.options.iter().all(|(name, _)| quiet(name)),
+        updates: given.options.iter().rev().find_map(|(name, _)| {
+            let updates = is(name, "--update-refs");
+            (updates || is(name, "--no-update-refs")).then_some(updates)
+        }),
     })
 }
 
@@ -457,6 +461,8 @@ pub(super) enum Act {
     /// Brings `HEAD`'s branch on, or rebases it onto the commit of this name. With no answer here, a setting says which.
     Pulls {
         rebases: Option<bool>,
+        /// The same as for a rebase.
+        updates: Option<bool>,
         onto: String,
     },
     /// Goes on with a rebase, which moves its branch when it ends. `HEAD` is then where the guard does not follow it.
@@ -642,7 +648,8 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
         "rebase" => match rebase(&call.arguments) {
             None if has(&["--continue", "--skip"]) => vec![Act::Resumes],
             None => vec![Act::Strays],
-            Some(rebase) => {
+            Some(mut rebase) => {
+                rebase.updates = rebase.updates.or(call.settings.then_some(true));
                 let switch = rebase.branch.clone().map(|to| Act::Switches {
                     to,
                     detaches: false,
@@ -861,6 +868,7 @@ fn fetches(call: &Call, before: &[&str]) -> Vec<Act> {
         acts.push(Act::Brings(brings));
         acts.push(Act::Pulls {
             rebases: forward.or(says).or(call.settings.then_some(true)),
+            updates: call.settings.then_some(true),
             onto: onto.unwrap_or_else(|| UNKNOWN.to_string()),
         });
     }
