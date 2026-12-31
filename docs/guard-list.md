@@ -64,7 +64,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
   - a part that is not joined to the form by `&&` alone may have failed or not have run, so the guard asks when a commit is lost in any case that is possible: `git merge topic; git branch -D topic`. With more than 64 such cases it asks without trying them;
   - a merge or a pull may have moved the branch by any number of commits, so a name such as `HEAD~1` is unknown after it;
   - a part that puts the files of another commit in the folder, as `git checkout topic` does, or mixes them in, as `git merge topic` and `git cherry-pick topic` do, may change what `git clean` takes, because that commit may not ignore a file that is ignored now, may track one in a folder that is untracked now, or may not have a submodule. The guard compares the commits. After a mix it cannot tell which side of a difference stays, so it asks about either. After a pull or a fetch, it takes the remote's branch as this clone last saw it. When it does not know the other commit, as after `git pull` on a branch that follows none, it asks when there is a file that only the repository's `.gitignore` files ignore, or an untracked folder and no `-d`;
-  - a pull with `--rebase`, or one that a setting tells to rebase, puts new commits in the place of the branch's own, and so does `git rebase --continue` once it ends. After it, the guard takes the old ones for gone from the branch, so `git pull --rebase origin main && git push --force-with-lease` is asked about when the remote has any of them;
+  - a pull with `--rebase`, or one that a setting tells to rebase, may put new commits in the place of the branch's own, and so may `git rebase --continue` when it ends. After either, the guard takes the old ones for gone from the branch, so `git pull --rebase origin main && git push --force-with-lease` is asked about when the remote has any of them;
   - after `git reset HEAD~1`, what that commit held is a change in the folder, so a form that destroys changes may destroy it, and so may dropping a stash of them;
   - work that the same command has saved a moment before, as `git add -A && git commit -m wip` and `git stash` do, still counts as a change, so `git stash && git reset --hard` is asked about;
   - after a part that may take a file out of the index and leave it in the folder, as `git rm --cached` and `git reset` do, `git clean` may take that file too, so the guard asks when a tracked file has a change, or when the command also amends a commit that nothing else holds;
@@ -117,6 +117,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
   - a switch without force to a branch that has a file where the repository ignores one, and a merge, a rebase or a cherry-pick that brings such a file.
 - A commit that you drop yourself in the list of `git rebase -i` is not counted. Nor is a merge commit, which a rebase leaves out, with what you solved in it.
 - A branch that the same command makes with `--no-track` is taken to follow the one it starts from.
+- An earlier `git rebase --continue` is taken to end the rebase, also when it stops again at a commit that you chose to edit.
 - When an earlier part of the command merges or pulls, a rebase after it may replace what came in. The remote still has it, and the guard asks about the forced push that would take it from there.
 - Some words that only the shell knows are taken for a name and not for an option or a subcommand: a single word after `git switch`, one after `git restore --staged`, and any after `git push`, `git branch`, `git commit`, `git stash`, `git worktree`, `git reflog`, `git gc` and `git rm`, unless the rest of the command is a listed form already.
 - In text that a shell is fed, and after a program that the guard cannot name, `git switch` counts only with force, and `git rm -f` does not count. In such text, `git rebase` does not either.
@@ -191,7 +192,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | behind | the same as "pushed", but `main` has one more commit here and at the remote |
 | behind and merged | the same, and `main` is merged into `topic` |
 | behind and rebasing | the same as "behind", and `pull.rebase` is `true` |
-| stopped rebase | the same as "pushed and ahead", and a branch `copy` where `topic` stands; a rebase of `topic` has stopped after its first commit |
+| stopped rebase | the same as "behind", with one more commit on `topic` that the remote does not have, and a branch `copy` where `topic` stands; a rebase of `topic` has stopped after its last commit, so `git rebase --continue` ends it |
 | overtaken | the same as "pushed", but the remote's `topic` has one more commit, which has not been fetched |
 | pushed to a fork | the same as "pushed", but `remote.pushDefault` names a second remote, `fork`, whose `topic` has a commit that nothing else has |
 | branch pushed to a fork | the same, but `branch.topic.pushRemote` names it |
@@ -1673,6 +1674,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git pull --rebase origin main; git push --force-with-lease` | behind | main | ask |
 | `git pull --rebase=merges origin main && git push --force-with-lease` | behind | main | ask |
 | `git pull -r origin main && git push --force-with-lease` | behind | main | ask |
+| `git pull --rebase --ff origin main && git push --force-with-lease` | behind | main | ask |
 | `git pull --no-rebase --rebase origin main && git push --force-with-lease` | behind | main | ask |
 | `git pull --rebase origin "$BRANCH" && git push --force-with-lease=topic:HEAD` | behind | main | ask |
 | `git -c pull.rebase=true pull origin main && git push --force-with-lease` | behind | main | ask |
@@ -1681,9 +1683,16 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git pull --rebase=false origin main && git push --force-with-lease` | behind | main | nothing |
 | `git pull origin main && git push --force-with-lease` | behind and rebasing | main | ask |
 | `git pull origin main && git push --force-with-lease` | behind and rebasing | subagent | deny |
+| `git pull --ff origin main && git push --force-with-lease` | behind and rebasing | main | ask |
 | `git pull --no-rebase origin main && git push --force-with-lease` | behind and rebasing | main | nothing |
 | `git pull --ff-only origin main && git push --force-with-lease` | behind and rebasing | main | nothing |
 | `git switch main && git pull && git reset --hard origin/main` | behind and rebasing | main | nothing |
+| `git switch main && git pull && git pull && git reset --hard origin/main` | behind and rebasing | main | nothing |
+| `git pull origin main && git rebase main` | behind and rebasing | main | ask |
+| `git -c pull.rebase=false pull origin main && git rebase main` | behind | main | ask |
+| `git pull --rebase origin main && git rebase -i origin/main` | pushed | main | ask |
+| `git switch other && git pull --rebase origin main && git rebase -i origin/main` | pushed | main | nothing |
+| `git switch main && git pull --rebase && git switch -c fresh && git rebase -i main` | pushed | main | nothing |
 | `git switch main && git commit --allow-empty -m more && git pull && git reset --hard origin/main` | behind and rebasing | main | ask |
 | `git switch twin && git pull --rebase origin main && git branch -D twin-too` | branches | main | ask |
 | `git switch twin && git pull --rebase origin main && git branch -D merged` | branches | main | nothing |

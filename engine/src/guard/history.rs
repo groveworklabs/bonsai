@@ -137,6 +137,8 @@ pub(super) struct Tip {
     made: bool,
     /// It is where this clone has it now, and only a fetch may move it from there.
     fetched: bool,
+    /// The commit it held before a pull that was to rebase it. That may also have left it there, or merged.
+    pulled: Option<String>,
 }
 
 impl Tip {
@@ -498,7 +500,7 @@ impl<'a> History<'a> {
                 if place == self.place {
                     self.mix(vec![tip.clone()])?;
                 }
-                (tip.above, tip.made, tip.fetched) = (None, false, false);
+                (tip.above, tip.made, tip.fetched, tip.pulled) = (None, false, false, None);
                 tip.fresh.push(number);
                 self.put(&place, tip);
             }
@@ -510,7 +512,7 @@ impl<'a> History<'a> {
                 };
                 if rebases {
                     let onto = self.resolve(there, &place, onto)?.unwrap_or_default();
-                    let own = match (tip.exact(), &onto.commit) {
+                    let own = match (tip.last_seen(), &onto.commit) {
                         (Some(commit), Some(onto)) => {
                             let own = ["--max-count=1", commit];
                             let own = there.commits(&own, std::slice::from_ref(onto))?;
@@ -519,10 +521,13 @@ impl<'a> History<'a> {
                         _ => true,
                     };
                     // With no commit of its own, it only goes forward.
-                    if own {
-                        tip = onto;
-                        tip.fresh.push(number);
+                    if !own {
+                        self.put(&place, onto);
+                        return Ok(());
                     }
+                    let pulled = tip.pulled.or(tip.commit);
+                    tip = Tip { pulled, ..onto };
+                    tip.fresh.push(number);
                 }
                 (tip.above, tip.made, tip.fetched) = (None, false, false);
                 self.put(&place, tip);
@@ -536,6 +541,7 @@ impl<'a> History<'a> {
                     };
                     self.refs.insert(name, Some(tip));
                 }
+                self.switch(place, Head::Unknown);
             }
             Act::Brings(names) => {
                 let mut tips = Vec::new();
@@ -1216,6 +1222,14 @@ impl<'a> History<'a> {
             (None, Head::On(name)) => (Some(name), self.stands(repository, &place)?),
             (None, Head::Detached(tip)) => (None, tip),
             (None, Head::Unknown) => (Some(UNKNOWN.to_string()), Tip::default()),
+        };
+        // What a pull may have replaced, it may also have left for this one to replace.
+        let tip = match tip.pulled {
+            Some(_) => Tip {
+                commit: tip.pulled,
+                ..Tip::default()
+            },
+            None => tip,
         };
         let theirs = match &branch {
             Some(name) => self.counterparts(name)?,

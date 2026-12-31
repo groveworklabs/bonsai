@@ -459,7 +459,7 @@ pub(super) enum Act {
         rebases: Option<bool>,
         onto: String,
     },
-    /// Goes on with a rebase, which moves its branch when it ends.
+    /// Goes on with a rebase, which moves its branch when it ends. `HEAD` is then where the guard does not follow it.
     Resumes,
     /// Puts `HEAD`, and the branch it is on, at a commit. When it `keeps` what it leaves, that is a change in the folder.
     Resets {
@@ -516,7 +516,7 @@ impl Act {
         match self {
             Self::Resets { keeps, .. } => !keeps,
             Self::Points { switches, .. } => *switches,
-            Self::Switches { .. } | Self::Strays => true,
+            Self::Switches { .. } | Self::Resumes | Self::Strays => true,
             _ => false,
         }
     }
@@ -529,7 +529,8 @@ impl Act {
 
 /// Whether a setting with this value is off.
 pub(super) fn is_no(value: &str) -> bool {
-    ["false", "no", "off", "0"].contains(&value)
+    let no = ["", "false", "no", "off", "0"];
+    no.iter().any(|no| value.eq_ignore_ascii_case(no))
 }
 
 /// The name of a branch in full.
@@ -639,7 +640,7 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
             _ => Vec::new(),
         },
         "rebase" => match rebase(&call.arguments) {
-            None if has(&["--continue", "--skip"]) => vec![Act::Resumes, Act::Strays],
+            None if has(&["--continue", "--skip"]) => vec![Act::Resumes],
             None => vec![Act::Strays],
             Some(rebase) => {
                 let switch = rebase.branch.clone().map(|to| Act::Switches {
@@ -852,8 +853,10 @@ fn fetches(call: &Call, before: &[&str]) -> Vec<Act> {
                 is(name, "--no-rebase").then_some(false)
             }
         });
-        // It then rebases nothing, whatever the settings say.
-        let forward = given.has("", "--ff-only").then_some(false);
+        // It then rebases nothing, whatever the settings say. Written in full, `--ff` is not short for it.
+        let mut names = given.options.iter().map(|(name, _)| *name);
+        let forward = names.any(|name| name != "--ff" && is(name, "--ff-only"));
+        let forward = forward.then_some(false);
         let onto = brings.first().cloned();
         acts.push(Act::Brings(brings));
         acts.push(Act::Pulls {

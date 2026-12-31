@@ -1154,6 +1154,7 @@ impl Repository<'_> {
     }
 
     /// The full name of the branch that a rebase under way in that work tree is for, and the commit it goes on top of.
+    /// There is none for a detached `HEAD`.
     pub(super) fn rebasing(place: &str) -> Option<(String, String)> {
         let place = Path::new(place.trim_end_matches('\n'));
         let read = |folder: &str, name: &str| {
@@ -1163,7 +1164,9 @@ impl Repository<'_> {
             Some(text.trim_end().to_owned())
         };
         let mut folders = ["rebase-merge", "rebase-apply"].into_iter();
-        folders.find_map(|folder| Some((read(folder, "head-name")?, read(folder, "onto")?)))
+        let rebasing =
+            folders.find_map(|folder| Some((read(folder, "head-name")?, read(folder, "onto")?)));
+        rebasing.filter(|(name, _)| name.starts_with("refs/heads/"))
     }
 
     /// What a git command prints. A listing longer than the guard reads is a failure, because what is cut off may matter.
