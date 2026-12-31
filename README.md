@@ -2,7 +2,7 @@
 
 One coherent set of skills, hooks and tools for a coding agent, across the whole development lifecycle.
 
-> **Status:** pre-release. `v0.1.0`, the first phase, is done, and the repository holds only the foundation: a plugin that loads its standing rules and has a front door and the first of its conventions, and an engine whose guard knows a [first few destructive git commands](engine/guard-list.md). It does no development work yet.
+> **Status:** pre-release. The foundation and the inner loop are there: `/bonsai grow` builds a plan that you have approved, step by step, with technique skills that also work alone, and an engine asks before [git commands that destroy work](docs/guard-list.md). The skills that write such a plan, review the result and release it are still to come.
 
 Bonsai is a plugin for agentic development environments, Claude Code first. It is primarily inspired by [superpowers](https://github.com/obra/superpowers) for development process, [Impeccable](https://github.com/pbakaus/impeccable) for interface design, and [Ponytail](https://github.com/DietrichGebert/ponytail) for writing the least code that works. It is meant to be well-featured in its own right, not a copy of its influences.
 
@@ -17,9 +17,21 @@ claude plugin install bonsai@bonsai
 
 Then start a new Claude Code session. `/bonsai` lists the skills, and `/bonsai <skill>` starts one.
 
-**Install the engine too: without it there is no guard,** and Bonsai does not ask before a git command destroys uncommitted work. In the new session, ask the agent to install Bonsai's engine. Bonsai has told it the command, which downloads one file from this repository's releases and checks it against a checksum in the plugin. There is an engine for Macs with Apple silicon and for Linux.
+**Install the engine too: without it there is no guard,** and Bonsai does not ask before a git command destroys work. In the new session, ask the agent to install Bonsai's engine. Bonsai has told it the command, which downloads one file from this repository's releases and checks it against a checksum in the plugin. There is an engine for Macs with Apple silicon and for Linux.
+
+**After an update of the plugin,** a newer engine may be needed. Until you install it, the guard runs the one you have, which may miss a git command that the new one asks about. The next session says so: ask the agent to install the engine, in the same way.
 
 If the agent says on one of these machines that this copy of the plugin has no engine to install, the copy is older than the first engine. Run `claude plugin marketplace update bonsai`, uninstall the plugin and install it again, because an update of the plugin does not bring the engine. Then start a new session and ask again.
+
+**To turn the guard off,** run `/config`, find `Guard` and switch it off; the same row switches it on again. It counts from the next command on, and the next session tells the agent. While it is off, nothing asks before a git command destroys work, and a subagent is no longer refused. After you switch it on, start a new session: it says so if the engine is missing. The guard is on until you turn it off, so the note about an option that is not set yet, which the install prints, needs nothing from you.
+
+`/config` lists `Guard` from Claude Code 2.1.269 on. With an older version, or where there is no `/config`, add this to what `~/.claude/settings.json` holds, or `true` to turn it on, and start a new session. Leave the form under `/plugin` alone there: on the oldest versions it saves an empty field as off.
+
+```json
+"pluginConfigs": { "bonsai@bonsai": { "options": { "guard": false } } }
+```
+
+A project's own Claude Code settings can also turn the guard off, as they can turn off any hook. With `"guard": true` in your own settings, as above, your choice wins over the project's `env`, but not over `disableAllHooks`.
 
 ## Why Bonsai?
 
@@ -54,13 +66,13 @@ The skills are text the agent reads. The engine does the work a model should not
 
 ## Core Capabilities (`v1.0.0` Scope)
 
-Of these, only the front door, which lists the few skills there are, and the start of the guard exist yet. At `v1.0.0`:
+Of these, the front door, which lists the skills there are, `grow`, the seven technique skills and the guard for git commands exist so far. At `v1.0.0`:
 
 - **One front door:** `/bonsai` will list the catalog and say which skill fits the project's current state, and `/bonsai <skill>` will start one.
 - **Four loops:** `seed` will take an idea to a product brief, `sprout` an idea to a spec and a detailed plan, `grow` a plan to tested and committed code, and `bloom` and `tend` will release software and keep it healthy.
 - **Stage and technique skills:** 33 skills in all will cover research, specs, architecture, plans, reviews, security audits, commits, debugging, testing first, and proving that work is done.
 - **Design:** `style` will carry 22 commands for shaping, critiquing and refining an interface, with a catalog of visual directions to start from.
-- **A guard:** the engine will have Claude Code ask before a destructive command would lose work, and refuse one from a subagent.
+- **A guard:** the engine has Claude Code ask before a destructive git command would lose work, and refuses it from a subagent.
 - **Design checks without a model:** the engine will flag mechanical defects such as contrast failures as the agent edits, and will measure a build against a mock the user approved.
 - **Live mode:** a user will select an element in their running app, compare three variants in place and accept one.
 
@@ -74,6 +86,7 @@ Markdown skills in the Agent Skills format, a POSIX shell launcher, an engine wr
 
 - [Product specification](docs/PRODUCT.md)
 - [Roadmap to `v1.0.0`](docs/ROADMAP.md)
+- [Commands the guard knows](docs/guard-list.md)
 - [Stack decision](docs/adr/0001-markdown-skills-rust-engine-plugin.md)
 - [Agent guide](AGENTS.md)
 - [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)

@@ -1,14 +1,17 @@
 #!/bin/sh
-# Prints the standing rules for a hook, says when the engine cannot be run, and hands a hook's input to the engine's
-# guard. A hook never fails a session, so all three hooks exit with success whatever happened.
+# Prints the standing rules for a hook, says when the engine cannot be run or an earlier one is at work, and hands a
+# hook's input to the engine's guard. A hook never fails a session, so all three hooks exit with success whatever
+# happened.
 # `install` downloads the engine. Nothing else here may touch the network.
 
 dir=$(dirname "$0")
 
 # Sets what the pin says for this machine: `version`, `asset`, and `pinned`, its checksum, which is empty when the pin
-# holds none. Sets `cache`, the folder that version is installed in, or nothing when no absolute path gives one.
+# holds none. Sets `caches`, the folder that holds a folder for each installed version, or nothing when no absolute path
+# gives one, and `cache`, the folder of the pin's version. Sets `earlier` and its checksum `earlier_sum` to the last
+# other version in the pin that is installed.
 # In engine-pin the expected version is alone on the first line, and a line `<version> <asset> <sha256>` follows for
-# each binary.
+# each binary, the latest version last.
 read_pin() {
   case $(uname -sm) in
     'Darwin arm64') asset=bonsai-macos-aarch64 ;;
@@ -16,23 +19,30 @@ read_pin() {
     'Linux aarch64' | 'Linux arm64') asset=bonsai-linux-aarch64 ;;
     *) asset='' ;;
   esac
-  pinned=''
-  {
-    IFS= read -r version
-    while read -r line_version line_asset line_sum || [ -n "$line_version" ]; do
-      if [ "$line_version $line_asset" = "$version $asset" ]; then pinned=$line_sum; fi
-    done
-  } <"$dir/engine-pin"
   # A relative path would name a folder in whatever project the user has open.
   case $XDG_CACHE_HOME in
-    /*) cache="$XDG_CACHE_HOME/bonsai/$version" ;;
+    /*) caches="$XDG_CACHE_HOME/bonsai" ;;
     *)
       case $HOME in
-        /*) cache="$HOME/.cache/bonsai/$version" ;;
-        *) cache='' ;;
+        /*) caches="$HOME/.cache/bonsai" ;;
+        *) caches='' ;;
       esac
       ;;
   esac
+  pinned=''
+  earlier=''
+  {
+    IFS= read -r version
+    while read -r line_version line_asset line_sum || [ -n "$line_version" ]; do
+      if [ "$line_version $line_asset" = "$version $asset" ]; then
+        pinned=$line_sum
+      elif [ "$line_asset" = "$asset" ] && [ -n "$caches" ] && [ -f "$caches/$line_version/bonsai" ]; then
+        earlier=$line_version
+        earlier_sum=$line_sum
+      fi
+    done
+  } <"$dir/engine-pin"
+  cache=${caches:+"$caches/$version"}
 }
 
 # answer <command> [<argument>...] 3<input: prints the line a command prints, when that is all it prints and it succeeds
@@ -81,17 +91,20 @@ sha256() {
   fi
 }
 
-# Succeeds when a file is the binary the pin names.
+# verified <file> <checksum>: succeeds when the file has that checksum, which the pin holds.
 verified() {
-  [ -n "$pinned" ] && [ -f "$1" ] && [ -r "$1" ] || return 1
+  [ -n "$2" ] && [ -f "$1" ] && [ -r "$1" ] || return 1
   sum=$(sha256 "$1")
-  [ "${sum%% *}" = "$pinned" ]
+  [ "${sum%% *}" = "$2" ]
 }
 
-# Sets `engine` to the one binary the launcher may run, or fails. Sets `source` to where it looked, either way.
-# The first two are the user's own choice and run unverified; the cached one is verified every time.
+# Sets `engine` to the one binary the launcher may run, or fails. Sets `source` to where it looked, and `running` to the
+# version it has to be, either way.
+# The first two are the user's own choice and run unverified; the cached one is verified every time. An update of the
+# plugin brings no engine, so the guard keeps an earlier one until the user has installed the pin's.
 find_engine() {
   read_pin
+  running=$version
   if [ -n "$BONSAI_ENGINE" ]; then
     source=variable
     engine=$BONSAI_ENGINE
@@ -105,17 +118,29 @@ find_engine() {
     engine="$dir/bonsai"
   else
     source=cache
-    engine="$cache/bonsai"
-    [ -n "$cache" ] && verified "$engine"
+    expected=$pinned
+    # Only when the pin's engine is not there at all: the hook has no time to hash two.
+    if [ -n "$earlier" ] && [ ! -e "$cache/bonsai" ]; then
+      running=$earlier
+      expected=$earlier_sum
+    fi
+    engine="$caches/$running/bonsai"
+    [ -n "$caches" ] && verified "$engine" "$expected"
   fi
 }
 
-# Succeeds when the engine that was found reports the version in engine-pin within two seconds.
+# Succeeds when the engine that was found reports the version it has to be within two seconds.
 right_version() {
   case $(answer "$engine" health 3</dev/null) in
-    "bonsai $version "*) return 0 ;;
+    "bonsai $running "*) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# Succeeds when the plugin's `guard` option, which Claude Code hands to every hook, turns the guard off.
+# Until the user sets the option there is no variable, whatever default the manifest names, so only `false` means off.
+guard_off() {
+  [ "$CLAUDE_PLUGIN_OPTION_GUARD" = false ]
 }
 
 # Prints a path as one word for a shell, whatever characters it holds.
@@ -126,8 +151,17 @@ quoted() {
 case $1 in
   session-start)
     cat "$dir/standing-rules.md"
-    if ! { find_engine && right_version; }; then
-      printf '\n%s\n' "Bonsai's engine is not installed or is out of date, so its guard is off: Bonsai does not ask before a git command destroys uncommitted work."
+    # The guard is all the engine does so far, so with it off a missing or an earlier engine needs no line of its own.
+    if guard_off; then
+      printf '\n%s\n' "Bonsai's guard is turned off by its setting: Bonsai does not ask before a git command destroys work. Before you run one that could, look at what would be lost, and ask first as the rules above say. Do not change the setting unless the user asks you to."
+    else
+      if ! { find_engine && right_version; }; then
+        printf '\n%s\n' "Bonsai's engine is not installed, is out of date or cannot be run, so its guard is off: Bonsai does not ask before a git command destroys work."
+      elif [ "$running" != "$version" ]; then
+        printf '\n%s\n' "This version of Bonsai needs engine $version, which is not installed. Until it is, Bonsai's guard runs engine $running, and may miss a git command that $version asks about."
+      else
+        source=''
+      fi
       # Installing helps only when the installed engine is the one that would run.
       case $source in
         variable) echo "BONSAI_ENGINE names the engine to run, so the user must correct it or unset it." ;;
@@ -154,7 +188,7 @@ case $1 in
     # Two runs of two seconds each fit in the hook's five: the guard, and before it the checksum of a cached engine or
     # the version of another. The checksum already ties a cached one to the pin's version.
     # The engine's exit code goes no further: its usage error is 2, which would block the command.
-    if find_engine && { [ "$source" = cache ] || right_version; }; then
+    if ! guard_off && find_engine && { [ "$source" = cache ] || right_version; }; then
       decision=$(answer "$engine" guard 3<&0)
       [ -z "$decision" ] || printf '%s\n' "$decision"
     fi
@@ -184,9 +218,9 @@ case $1 in
     curl -q -fsSL --proto '=https' --max-redirs 3 --connect-timeout 20 --max-time 300 -o "$tmp" \
       "https://github.com/groveworklabs/bonsai/releases/download/engine-v$version/$asset" ||
       refuse "the download of $asset $version failed; nothing was installed"
-    verified "$tmp" || refuse "the download of $asset $version does not match its checksum; nothing was installed"
+    verified "$tmp" "$pinned" || refuse "the download of $asset $version does not match its checksum; nothing was installed"
     { chmod +x "$tmp" && mv -f "$tmp" "$cache/bonsai"; } || refuse "cannot write to $cache"
-    verified "$cache/bonsai" || refuse "$cache/bonsai is not the engine that was downloaded; remove it and install again"
+    verified "$cache/bonsai" "$pinned" || refuse "$cache/bonsai is not the engine that was downloaded; remove it and install again"
     echo "Bonsai's engine $version is installed in $cache."
     ;;
   *)

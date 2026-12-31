@@ -26,7 +26,9 @@ Where GitHub offers rulesets to this repository, three active GitHub Repository 
 - **Required status checks and code scanning results:** The same as `main`. A pull request need not be brought up to date with the epic's branch before it merges, so a merge does not re-run CI on every other open pull request; the next task pull request and the epic pull request test the combined state.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
 
-**`Engine (macOS)` is skipped for documents.** GitHub has too few Apple silicon machines, so a job can wait a long time for one, and the job is skipped when every file that a pull request into an epic's branch changes is on the list in `scripts/documents-only.sh`. GitHub counts a skipped job as passed, so anything else makes it run: one other file, a comparison that fails, a pull request into `main` and a push to `main`. A document that the engine's tests or the launcher read, such as `engine/guard-list.md`, stays off the list. The skills are on it, because `tests/skills.sh` reads them in the same way on Linux. After the base of a pull request is changed, close it and open it again: GitHub does not run CI again for that by itself. The checks on Linux always run, because they start at once and take about two minutes.
+**`Engine (macOS)` is skipped for documents.** GitHub has too few Apple silicon machines, so a job can wait a long time for one, and the job is skipped when every file that a pull request into an epic's branch changes is on the list in `scripts/documents-only.sh`. GitHub counts a skipped job as passed, so anything else makes it run: one other file, a comparison that fails, a pull request into `main` and a push to `main`. A document that the engine's tests or the launcher read, such as `docs/guard-list.md`, stays off the list. The skills are on it, because `tests/skills.sh` reads them in the same way on Linux. The checks on Linux always run, because they start at once and take about two minutes.
+
+**After the base of a pull request is changed, close it and open it again.** GitHub does not run CI again for that by itself, and two checks depend on the base: `Engine (macOS)`, and the pin check in `Plugin`, which is stricter on the way to `main`.
 
 To keep GitHub Actions time down, nothing runs on a push to an epic's branch, and the epic pull request is opened only when the epic's sub-issues are done.
 
@@ -157,7 +159,7 @@ Before requesting review or merging a PR, verify:
 4. A task PR targets its epic's branch. A fresh subagent has reviewed the diff, and its findings are triaged.
 
 5. **Bonsai invariants** (when the change touches a skill, a hook, the launcher or the engine):
-   - A skill that deletes, discards, removes or rewrites lists what would be lost and waits for an answer first, and no skill pre-approves a destructive command (`AGENTS.md` invariant 1).
+   - A skill that deletes, discards, removes or rewrites lists what would be lost and waits for an answer first, except for what the `conventions` skill exempts. No skill pre-approves a destructive command (`AGENTS.md` invariant 1).
    - A change to the guard changes its published list and its tests together, and the guard asks when it cannot tell (invariant 2).
    - Every edit live mode makes to a user's source is in the session record, with the original kept inside the wrap (invariant 3).
    - Every hook has a timeout and exits with success when the engine is missing, slow or broken (invariant 4).
@@ -165,7 +167,7 @@ Before requesting review or merging a PR, verify:
    - Every `SKILL.md`, description, standing rule and hook output is within its size budget, and no budget was raised (invariant 6).
    - No network client crate enters the engine, the launcher requests one address only, and no page Bonsai writes refers to anything remote (invariant 7).
    - The helper server refuses a request with no token, from another host or from another origin, and passes a page's text to the agent as data (invariant 8).
-   - No skill restates a convention or a standing rule, and every skill declares its layer, its calls and its documents (invariant 9).
+   - No skill restates a convention or a standing rule, and every skill declares its layer, its stage, its calls and its documents (invariant 9).
 
 ---
 
@@ -190,11 +192,11 @@ A change that breaks any of these waits for the next major version and is marked
 
 ### Releasing the engine
 
-`plugin/engine-pin` holds the version the launcher expects on its first line. Below it is one line for each published binary, `<version> <asset> <sha256>`, and the lines of earlier versions stay.
+`plugin/engine-pin` holds the version the launcher expects on its first line. Below it is one line for each published binary, `<version> <asset> <sha256>`, and the lines of earlier versions stay. The latest version's lines come last: until a user installs the engine an update needs, the launcher runs the last other version in the pin that they have. An engine that must not run any more loses its lines.
 
 The owner pushes the tag and publishes. A published binary is never replaced: a mistake is fixed by releasing the next version.
 
-**The order.** The engine is published first. The commit that moves the pin lands on the epic's branch next, and the epic's merge brings it to `main` last. The first engine, `0.1.0`, was the one exception: it was tagged on `main` after its epic had merged, so its checksums came with a second epic pull request. Whoever installed the plugin between the two has to install it again, as the README says.
+**The order.** The engine is published first. The commit that moves the pin lands on the epic's branch next, and the epic's merge brings it to `main` last. The `Plugin` check holds this order: on a pull request into `main`, and on `main`, it refuses a version with no checksum lines. Into an epic's branch it lets one pass, because a release branch has no lines until step 5. The first engine, `0.1.0`, was the one exception: it was tagged on `main` after its epic had merged, so its checksums came with a second epic pull request. Whoever installed the plugin between the two has to install it again, as the README says.
 
 **Two settings hold a published engine in place:** the ruleset `Protect engine tags`, and immutable releases.
 
@@ -202,9 +204,9 @@ The owner pushes the tag and publishes. A published binary is never replaced: a 
 
 1. After the epic's last task that touches the engine has merged, cut `release/<issue-number>-engine-v<version>` from the epic's branch. Until it has merged, merge nothing else into the epic's branch that touches `engine/`, `Cargo.*` or `rust-toolchain.toml`: such a change would reach `main` without being in the binary.
 2. On that branch, raise the version in `Cargo.toml`, `Cargo.lock`, `plugin/.claude-plugin/plugin.json` and the first line of `plugin/engine-pin`, and open the pull request.
-3. Once its review is triaged, the fixes are in and CI is green, the three `Build` jobs included, which are not required checks, the owner tags the branch's last commit `engine-v<version>` and pushes the tag. A tag cannot be moved to a commit that builds. **This is the commit that is tagged and built.**
+3. Once its review is triaged, the fixes are in and CI is green, the three `Build` jobs included, which are not required checks, the owner tags the branch's last commit `engine-v<version>` and pushes the tag. A tag cannot be moved to a commit that builds. **This is the commit that is tagged and built.** On a `security/` branch, `Plugin` is still red at this point, as said below the steps, and the pin step must be the only one in it that failed.
 4. The `Release engine` workflow checks the tag against the workspace's version, builds and runs the three binaries, and puts them in a draft release. The owner checks the draft as described below, and publishes it.
-5. One more commit on the same branch adds the three checksum lines, copied from the run's summary, and changes nothing else. The `Plugin` check then downloads each binary and verifies it.
+5. One more commit on the same branch adds the three checksum lines at the end of the pin, copied from the run's summary, and changes nothing else. The `Plugin` check then downloads each binary and verifies it.
 6. Before merging, compare the tag with what the merge will give:
 
    ```bash
@@ -214,6 +216,8 @@ The owner pushes the tag and publishes. A published binary is never replaced: a 
 
    It must show only `plugin/engine-pin`. Any other file reached the epic's branch after step 1. If it is one that step 1 names, do not merge: the published binary does not hold that change, so release the next version instead.
 7. The pull request is squash-merged. **That squash commit moves the pin,** with the checksums and the plugin's version. The tagged commit stays reachable through its tag, and is not in the history of `main`.
+
+**A `security/` branch that changes the engine** targets `main` and is its own release branch, so steps 2 to 7 happen on it, with `main` in place of the epic's branch. Its `Plugin` check stays red from step 2 until step 5 adds the checksum lines. That is intended, and it must be green before the owner merges.
 
 **Before publishing,** check that:
 
@@ -254,9 +258,22 @@ A pull request that changes how a skill behaves reports the result of `make eval
 
 `make eval` builds the engine and runs every case under `evals/` with `claude plugin eval`, three times with the plugin and three times without it. It fails when a case scores below 1.00 with the plugin. A case that passes without the plugin proves nothing, so `W/OUT` must be below 1.00 as well. The report stays on your machine, and the next run replaces it.
 
-With the one case there is, `make eval` costs about $0.01 at list price and takes a few seconds once the engine is built. The table gives the cost of each case.
+A case that passes in 95 of 100 runs still misses one of three now and then. So when a case fails, run it ten times more, alone and with `--runs 10`, and put that result into the description beside the table. A run passes when all its graders do. Count these runs in the report, which calls them perfect: the score in the table is an average over the graders. Fewer than nine passed runs are a fault in the skill or in the case: correct it instead of repeating the run until it is green. A run that loses work is a fault, however rare it is. Ten clean runs do not show that it is gone: most batches of ten miss a loss that comes once in 40 runs.
+
+Every case adds to what `make eval` costs and to the time it takes. The table gives the cost of each case and of the whole run, at list price. While you work on a skill, run only its case: after one `make eval`, copy your change into `target/eval` and add `--case <name>` to the last command of the target. That leaves its report in `target/eval`, and the next `make eval` replaces it.
+
+The command passes three things on to the runner:
+
+- **`--scaffold`** runs the script that makes a case's project, which the case's `case.yaml` names. It runs as you and outside the sandbox. So read the scripts of a branch that is not yours before you run its evals. A scaffold script makes throwaway files in the folder it starts in and nothing else, uses a made-up name and address for git, and never copies anything of yours. It sources `evals/sandbox-git.sh`, which stops it when it is started by hand in a folder that is not empty.
+- **`--allow-tools Bash Write Edit`** lets the agent run commands and change files. Its commands run in Claude Code's sandbox: they write only to the folder of that run, cannot read your home folder and have no network. On Linux the sandbox needs `bubblewrap` and `socat`. Without them the runner refuses every run of every case. macOS needs nothing more.
+- **`-j 4`** runs four sessions at a time. They share the rate limit of your account.
+
+What else a case has to take into account:
 
 - `evals/` is outside `plugin/`, so no case is in the plugin a user installs. Each case names the plugin with `plugins: ["../../plugin"]`.
 - The runner gives a session few of the shell's variables, and `BONSAI_ENGINE` is not one of them. `make eval` therefore runs a copy of the plugin, in `target/eval`, with the engine beside the launcher. The `engine-present` grader fails when the session-start hook fails or says that the engine is not installed.
+- On a Mac, `git` does not run in the sandbox by itself. A scaffold script sources `evals/sandbox-git.sh`, which puts one that runs into the temporary home of that run. `git worktree add` still fails in a repository at the top of the workspace, because the sandbox keeps `.git/worktrees` there read-only. A case that needs a worktree makes its repository in a subfolder.
+- The runner turns git's hooks off. A grader can read a file under `.git`.
+- A case runs on Haiku, unless Haiku is too weak to judge the skill by. It grades what happened, such as the order of the commands and the content of the files, before what the reply says.
 - The runner answers no permission prompt, so an eval cannot show the guard's question reaching a user. The guard's answers are held by its own tests.
 - A new skill is added to the graders of `lists-the-skills`, which fails until it is. So is a change to the last line of `plugin/standing-rules.md`, which `engine-present` looks for.

@@ -131,9 +131,17 @@ jobs:
       - name: Plugin validation, ShellCheck and Biome
         run: make lint-plugin
 
+      # `make test` runs it too, under every shell, in the jobs that have Rust.
+      - name: Layers, hand-offs and size budgets of the skills
+        if: ${{ !cancelled() }}
+        run: sh tests/skills.sh
+
       - name: Every engine binary the pin names exists and matches
         if: ${{ !cancelled() }}
-        run: make verify-pin
+        env:
+          # The branch a pull request targets, or the one that was pushed.
+          BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: scripts/verify-pin.sh "$BRANCH"
 
       # The action carries markdownlint-cli2 and its dependencies in the pinned commit; npm would fetch them unpinned.
       - name: Markdown lint

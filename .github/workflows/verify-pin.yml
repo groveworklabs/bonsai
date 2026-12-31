@@ -25,4 +25,6 @@ jobs:
           persist-credentials: false
 
       - name: Every engine binary the pin names exists and matches
-        run: make verify-pin
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: scripts/verify-pin.sh "$BRANCH"

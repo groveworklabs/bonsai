@@ -1,6 +1,6 @@
 {
   "name": "bonsai",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "One coherent set of skills, hooks and tools for a coding agent, across the whole development lifecycle.",
   "author": {
     "name": "Grovework Labs",
@@ -11,6 +11,14 @@
   "license": "Apache-2.0",
   "engines": {
     "claude-code": ">=2.1.139"
+  },
+  "userConfig": {
+    "guard": {
+      "type": "boolean",
+      "title": "Guard",
+      "description": "Ask before a git command destroys work. Turned off, such a command runs unasked.",
+      "default": true
+    }
   },
   "network": {
     "hosts": ["github.com", "release-assets.githubusercontent.com"]

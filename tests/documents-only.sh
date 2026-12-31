@@ -23,7 +23,9 @@ answer run engine/src/lib.rs
 answer run README.md docs/PRODUCT.md engine/src/lib.rs
 answer run engine/src/lib.rs README.md
 # The engine's tests read the one, and the launcher prints the other.
-answer run engine/guard-list.md
+answer run docs/guard-list.md
+answer run README.md docs/guard-list.md docs/ROADMAP.md
+answer skip docs/guard-list.md.md docs/old/guard-list.md
 answer run plugin/standing-rules.md
 answer run plugin/skills/style/directions.json
 answer run plugin/launcher

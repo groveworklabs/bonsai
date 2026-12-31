@@ -3,6 +3,7 @@ name: bonsai
 description: Lists Bonsai's skills, or loads the one that is named. Use when the user types /bonsai, names a Bonsai skill to start, or asks which Bonsai skills there are.
 metadata:
   layer: front-door
+  stage: none
   calls: any
   reads: none
   writes: none
@@ -21,4 +22,12 @@ This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists 
 | Layer | Skill | What it does |
 | :--- | :--- | :--- |
 | front-door | `bonsai` | Lists the skills, or loads the one you name. |
-| conventions | `conventions` | States how a Bonsai skill's header declares its layer, its calls and its documents. |
+| conventions | `conventions` | States how a Bonsai skill asks, stops, proves its work and writes documents. |
+| loop | `grow` | Builds an approved plan step by step, to tested and committed code. |
+| technique | `test-first` | Writes the failing test before the code. |
+| technique | `prove` | Checks each claim with a command before it is made. |
+| technique | `diagnose` | Finds the root cause of a failure before anything is fixed. |
+| technique | `prune` | Cuts changed code down to the least that works. |
+| technique | `commit` | Makes commits in the project's own convention. |
+| technique | `prototype` | Settles one question with a throwaway, and records the answer. |
+| technique | `worktree` | Makes a worktree for a piece of work, or removes one safely. |

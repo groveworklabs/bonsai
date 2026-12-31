@@ -15,7 +15,7 @@ only=''
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bonsai test.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
-unset BONSAI_ENGINE
+unset BONSAI_ENGINE CLAUDE_PLUGIN_OPTION_GUARD
 # Never the user's own cache.
 XDG_CACHE_HOME="$tmp/cache"
 export XDG_CACHE_HOME
@@ -60,16 +60,18 @@ engine() {
 rules=$(cat "$root/plugin/standing-rules.md")
 rules_and_line="$rules
 
-Bonsai's engine is not installed or is out of date, so its guard is off: Bonsai does not ask before a git command destroys uncommitted work."
+Bonsai's engine is not installed, is out of date or cannot be run, so its guard is off: Bonsai does not ask before a git command destroys work."
 rules_and_nothing="$rules_and_line
 This copy of the plugin has no engine to install on this machine."
 rules_and_variable="$rules_and_line
 BONSAI_ENGINE names the engine to run, so the user must correct it or unset it."
 rules_and_beside="$rules_and_line
 The engine to run is '$plugin/bonsai', so the user must rebuild it or remove it."
+rules_and_setting="$rules
+
+Bonsai's guard is turned off by its setting: Bonsai does not ask before a git command destroys work. Before you run one that could, look at what would be lost, and ask first as the rules above say. Do not change the setting unless the user asks you to."
 
 [ -x "$root/plugin/launcher" ] || fail "the launcher is not executable"
-[ "$(wc -c <"$root/plugin/standing-rules.md")" -lt 4000 ] || fail "the standing rules are over their budget"
 # The launcher escapes only what a line of Markdown needs, and JSON allows no raw control character.
 if LC_ALL=C grep -q '[[:cntrl:]]' "$root/plugin/standing-rules.md"; then
   fail "the standing rules hold a tab or another control character"
@@ -314,6 +316,32 @@ guard "corrupt engine" ''
 rm "$BONSAI_ENGINE"
 guard "missing engine" ''
 
+# Everywhere else in this test the option is unset, as it is until the user sets it, and the guard is on.
+# The engine leaves a mark whenever it runs, also when it is only asked for its version.
+engine "$BONSAI_ENGINE" <<EOF
+#!/bin/sh
+: >"$tmp/mark"
+[ "\$*" != health ] || { echo "bonsai 7.8.9 fixture"; exit; }
+cat
+EOF
+export CLAUDE_PLUGIN_OPTION_GUARD
+for CLAUDE_PLUGIN_OPTION_GUARD in '' true False 0 'false '; do
+  guard "guard option '$CLAUDE_PLUGIN_OPTION_GUARD'" "$guard_input$newline"
+  check "guard option '$CLAUDE_PLUGIN_OPTION_GUARD'" "$rules"
+done
+rm -f "$tmp/mark"
+CLAUDE_PLUGIN_OPTION_GUARD=false
+guard "guard turned off" '' 4
+check "guard turned off" "$rules_and_setting"
+[ ! -e "$tmp/mark" ] || fail "guard turned off: the engine was run"
+rm "$BONSAI_ENGINE"
+BONSAI_ENGINE=''
+guard "guard turned off, missing engine" ''
+check "guard turned off, missing engine" "$rules_and_setting"
+CLAUDE_PLUGIN_OPTION_GUARD=true
+check "guard turned on, missing engine" "$rules_and_nothing"
+unset CLAUDE_PLUGIN_OPTION_GUARD
+
 # Characters that JSON escapes.
 cat >"$plugin/standing-rules.md" <<'EOF'
 Say "yes" to \n and C:\.
@@ -520,6 +548,82 @@ printf '7.8.9\n7.8.9 bonsai-macos-aarch64 %s' "$good_sum" >"$plugin/engine-pin"
 check "no newline at the end of the pin" "$rules"
 cp "$tmp/pin" "$plugin/engine-pin"
 
+# An update of the plugin brings no engine, so the newest earlier one that the pin still names stays at work.
+mv "$XDG_CACHE_HOME/bonsai/7.8.9" "$tmp/current"
+for version in 7.7.0 7.8.8 7.8.10; do
+  mkdir "$XDG_CACHE_HOME/bonsai/$version"
+  engine "$XDG_CACHE_HOME/bonsai/$version/bonsai" <<EOF
+#!/bin/sh
+[ "\$1" = health ] || echo ran >>"$tmp/mark"
+echo "bonsai $version fixture"
+EOF
+done
+sum_of() {
+  shasum -a 256 <"$XDG_CACHE_HOME/bonsai/$1/bonsai" | cut -d ' ' -f 1
+}
+cat >"$plugin/engine-pin" <<EOF
+7.8.9
+7.7.0 bonsai-macos-aarch64 $(sum_of 7.7.0)
+7.8.8 bonsai-macos-aarch64 $(sum_of 7.8.8)
+7.8.8 bonsai-linux-x86_64 $other_sum
+7.8.9 bonsai-macos-aarch64 $good_sum
+EOF
+rules_and_earlier="$rules
+
+This version of Bonsai needs engine 7.8.9, which is not installed. Until it is, Bonsai's guard runs engine 7.8.8, and may miss a git command that 7.8.9 asks about."
+check "earlier engine" "$rules_and_earlier
+If the user agrees, install it with: '$plugin/launcher' install"
+guard "earlier engine" "bonsai 7.8.8 fixture$newline"
+CLAUDE_PLUGIN_OPTION_GUARD=false
+export CLAUDE_PLUGIN_OPTION_GUARD
+check "earlier engine, guard turned off" "$rules_and_setting"
+guard "earlier engine, guard turned off" ''
+unset CLAUDE_PLUGIN_OPTION_GUARD
+echo 'Linux x86_64' >"$tmp/machine"
+check "earlier engine of another machine" "$rules_and_nothing"
+guard "earlier engine of another machine" ''
+echo 'Darwin arm64' >"$tmp/machine"
+
+cp "$plugin/engine-pin" "$tmp/earlier-pin"
+grep -v '^7.8.9 ' "$tmp/earlier-pin" >"$plugin/engine-pin"
+check "earlier engine, none to install" "$rules_and_earlier
+This copy of the plugin has no engine to install on this machine."
+# A version whose lines have left the pin must not run any more.
+grep -v '^7.8.8 ' "$tmp/earlier-pin" >"$plugin/engine-pin"
+guard "earlier engine taken out of the pin" "bonsai 7.7.0 fixture$newline"
+cp "$tmp/earlier-pin" "$plugin/engine-pin"
+
+# An altered one is not run, whichever version it is, and hashing a second one would take time that the hook lacks.
+rm -f "$tmp/mark"
+echo 'echo altered' >>"$XDG_CACHE_HOME/bonsai/7.8.8/bonsai"
+check "altered earlier engine" "$rules_and_install"
+guard "altered earlier engine" ''
+[ ! -e "$tmp/mark" ] || fail "the altered earlier engine was run"
+rm -r "$XDG_CACHE_HOME/bonsai/7.8.8"
+check "earliest engine" "$(printf '%s\n' "$rules_and_earlier" | sed 's/7\.8\.8/7.7.0/')
+If the user agrees, install it with: '$plugin/launcher' install"
+# An engine that the user chose has to be of the pin's version, also when it is the one that would run from the cache.
+cp "$XDG_CACHE_HOME/bonsai/7.7.0/bonsai" "$plugin/bonsai"
+check "earlier engine, and the same beside the launcher" "$rules_and_beside"
+guard "earlier engine, and the same beside the launcher" ''
+rm "$plugin/bonsai"
+BONSAI_ENGINE="$XDG_CACHE_HOME/bonsai/7.7.0/bonsai"
+export BONSAI_ENGINE
+check "earlier engine, and BONSAI_ENGINE names it" "$rules_and_variable"
+guard "earlier engine, and BONSAI_ENGINE names it" ''
+unset BONSAI_ENGINE
+mkdir "$XDG_CACHE_HOME/bonsai/7.8.9"
+echo altered >"$XDG_CACHE_HOME/bonsai/7.8.9/bonsai"
+check "earlier engine, and an altered new one" "$rules_and_install"
+guard "earlier engine, and an altered new one" ''
+install "over an earlier engine" 0
+check "over an earlier engine" "$rules"
+guard "over an earlier engine" "bonsai 7.8.9 fixture$newline"
+rm -r "$XDG_CACHE_HOME/bonsai"
+mkdir "$XDG_CACHE_HOME/bonsai"
+mv "$tmp/current" "$XDG_CACHE_HOME/bonsai/7.8.9"
+cp "$tmp/pin" "$plugin/engine-pin"
+
 # Hashing 30 GB takes far longer than the hook has.
 dd if=/dev/zero of="$XDG_CACHE_HOME/bonsai/7.8.9/bonsai" bs=1048576 seek=30000 count=1 2>/dev/null
 check "engine too large to hash in time" "$rules_and_install"
@@ -598,9 +702,14 @@ hook() {
 hook SessionStart session-start
 hook SubagentStart subagent-start
 hook PreToolUse guard 'Bash|PowerShell'
+# The option's name gives the variable its name. The default is what `/config` shows until the user sets the option.
+case $(tr -d ' \n' <"$root/plugin/.claude-plugin/plugin.json") in
+  *'"userConfig":{"guard":{"type":"boolean",'*',"default":true}}'*) ;;
+  *) fail "the manifest does not declare the guard option, on by default" ;;
+esac
 # Any other variable could change the address, or what runs.
 # shellcheck disable=SC2016 # `tr` takes the characters themselves.
 [ "$(grep -oE '\$\{?[A-Z_]+' "$root/plugin/launcher" | tr -d '${' | sort -u | tr '\n' ' ')" = \
-  'BONSAI_ENGINE HOME XDG_CACHE_HOME ' ] || fail "the launcher reads another environment variable"
+  'BONSAI_ENGINE CLAUDE_PLUGIN_OPTION_GUARD HOME XDG_CACHE_HOME ' ] || fail "the launcher reads another environment variable"
 
 [ "$failures" -eq 0 ]

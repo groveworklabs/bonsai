@@ -17,7 +17,7 @@ eval: build
 	@# An engine of the user's own may be a link, and the next copy would write through it.
 	rm -f target/eval/plugin/bonsai
 	cp target/release/bonsai target/eval/plugin/bonsai
-	claude plugin eval target/eval --trust-plugin --no-publish
+	claude plugin eval target/eval --trust-plugin --no-publish --scaffold --allow-tools Bash Write Edit -j 4
 
 test: test-plugin
 	cargo nextest run --locked

@@ -1,6 +1,6 @@
 # Platform findings
 
-[ADR-0001](adr/0001-markdown-skills-rust-engine-plugin.md) rests on ten behaviours of Claude Code, the browsers and the operating system. This document says which of them hold, how each was run and what was not tried. The pull request named with each holds the full evidence.
+[ADR-0001](adr/0001-markdown-skills-rust-engine-plugin.md) rests on ten behaviours of Claude Code, the browsers and the operating system, and the guard's switch added an eleventh. This document says which of them hold, how each was run and what was not tried. The pull request or comment named with each holds the full evidence.
 
 - **Held:** it worked wherever it was run.
 - **Held with a condition:** it works only when something is set up, and the entry says what.
@@ -9,7 +9,7 @@ A verdict does not cover what stands under "Not tried".
 
 | # | Behaviour | Verdict | Condition, or what to know first | Not tried | Evidence |
 | :-- | :--- | :--- | :--- | :--- | :--- |
-| 1 | `/bonsai <skill>` loads the skill, and `/bonsai` lists the catalog | Held, in two halves | The install ran with a scripted model, and the real models ran with the plugin loaded from a folder | A real model in a session that finds the plugin by its install | [#73], [#95] |
+| 1 | `/bonsai <skill>` loads the skill, and `/bonsai` lists the catalog | Held | A marketplace can be added from a branch, so an install can be checked before it reaches `main` | A named skill in an ordinary installed session; how reliably a model follows the text | [#73], [#95], [#3] |
 | 2 | A hook runs the launcher by its plugin path, and it is still executable after an install | Held | The hooks need Claude Code 2.1.139 or later | Linux | [#74] |
 | 3 | The guard's `ask` and `deny` are honoured in each permission mode and in a subagent | Held, except where not tried | With nobody to answer, `ask` is a refusal | `deny` for a subagent in `auto` mode; `ask` on screen in `bypassPermissions` | [#77] |
 | 4 | A session-start hook with no matcher runs again after compaction | Held | By the documentation, the built-in `web-fetch` subagent never gets the standing rules | Automatic compaction | [#74] |
@@ -19,24 +19,25 @@ A verdict does not cover what stands under "Not tried".
 | 8 | The helper server listens and a command reaches it, with shell sandboxing on | Held with a condition on macOS, **not run on Linux** | macOS needs `sandbox.network.allowLocalBinding` | `sandbox.excludedCommands`, the documented way on Linux | [#81] |
 | 9 | A long poll is held for minutes and its event reaches the agent | Held | Live mode waits with a background command, not with the Monitor tool | An interactive session; longer than six minutes | [#82] |
 | 10 | Which browser saves a picture, of what area, size and density | Held: both do | The window only, with fewer pixels than the screen; the Browser pane also changes colours | Any pixel density but 2; a second window size | [#82] |
+| 11 | An option of the plugin reaches its hooks | Held with a condition | The variable is missing until the user sets the option, whatever default the manifest names | Linux; the desktop app and VS Code | [#103] |
 
-Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and on macOS; the machine runs 27.3 (build 26C62), read on 2026-12-29 after the runs. No Claude Code session was run on Linux. "Headless" means `claude -p`. A "scripted model" is a local stand-in for the model API: it records what Claude Code sends and returns prepared replies, while Claude Code, its hooks and its permission handling are real.
+Every run was made on 2026-12-28 or 2026-12-29, and those of the eleventh on 2026-12-30, by the machine's own clock, and on macOS; the machine runs 27.3 (build 26C62), read on 2026-12-29 after the runs. No Claude Code session was run on Linux. "Headless" means `claude -p`. A "scripted model" is a local stand-in for the model API: it records what Claude Code sends and returns prepared replies, while Claude Code, its hooks and its permission handling are real.
 
 ## 1. The front door
 
-**Held, in two halves.** Claude Code 2.1.336 and 2.1.358. Evidence: [#73] and [#95].
+**Held.** Claude Code 2.1.336 and 2.1.358; the version and the model of the owner's session were not recorded. Evidence: [#73], [#95] and [a comment on #3][#3].
 
-- **How it was run:** the plugin was installed from a branch on GitHub, and with a scripted model `/bonsai` and `/bonsai conventions …` resolved to the installed skills with their arguments. Then the plugin was loaded from a folder with real models, Claude Fable 5.2 and Sonnet 5.5, in headless sessions: `/bonsai` listed the skills, a named skill was loaded with its argument, and an unknown name gave the list. In the eval of [#80], `/bonsai` listed the skills in three runs of three with Haiku, also from a folder. After Bonsai first reached `main`, the README's commands installed the plugin from `main` with 2.1.358, and Haiku, given the folder that install had made, listed the skills.
+- **How it was run:** the plugin was installed from a branch on GitHub, and with a scripted model `/bonsai` and `/bonsai conventions …` resolved to the installed skills with their arguments. Then the plugin was loaded from a folder with real models, Claude Fable 5.2 and Sonnet 5.5, in headless sessions: `/bonsai` listed the skills, a named skill was loaded with its argument, and an unknown name gave the list. In the eval of [#80], `/bonsai` listed the skills in three runs of three with Haiku, also from a folder. After Bonsai first reached `main`, the README's commands installed the plugin from `main` with 2.1.358, and Haiku, given the folder that install had made, listed the skills. Once `main` held the engine's checksums, the owner installed Bonsai with the same commands and started an ordinary interactive session, which found the plugin by its install: `/bonsai` listed both skills, and the agent installed the engine when asked.
 - **What to know:** a marketplace can be added from a branch, as `groveworklabs/bonsai@<branch>`, so an install can be checked before it reaches `main`.
-- **Not tried:** a real model in a session that finds the plugin by its install and not by a folder it is given, and an interactive session. Most cases were seen once, which does not show how reliably a model follows the text.
+- **Not tried:** a named skill or an unknown name in an ordinary installed session. Most cases were seen once, which does not show how reliably a model follows the text.
 
 ## 2. The launcher in a hook
 
 **Held.** Claude Code 2.1.336. Evidence: [#74].
 
-- **How it was run:** the plugin was installed from a branch on GitHub, and a headless session's debug log shows the session-start hook running the installed launcher by its path and finishing with success. The reviewer repeated the install and found the launcher executable and unchanged.
+- **How it was run:** the plugin was installed from a branch on GitHub, and a headless session's debug log shows the session-start hook running the installed launcher by its path and finishing with success. The reviewer repeated the install and found the launcher executable and unchanged. In the owner's interactive session of section 1, the guard's hook ran it too.
 - **What to know:** the hooks use the form with `args`, so no shell stands between Claude Code and the launcher's executable bit. That form needs Claude Code 2.1.139 or later, which the manifest states.
-- **Not tried:** Linux, and an interactive session.
+- **Not tried:** Linux.
 
 ## 3. The guard's answers
 
@@ -49,7 +50,7 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
 - **What to know:**
   - A subagent is recognised by `agent_id` in the hook's input. `agent_type` is no sign of one, because a main session started with `--agent` has it too.
   - The hook's working folder follows a `cd` from an earlier shell call, by [a comment on #12](https://github.com/groveworklabs/bonsai/issues/12#issuecomment-8173495535).
-- **Not tried:** `deny` for a subagent in `auto`, which would not start against a scripted model; `auto` with its own classifier deciding, because an allow rule was in place; `ask` on screen in `bypassPermissions` and `dontAsk`. The guard has changed since, in the review of #77 and in [#79]. On Claude Code 2.1.358 the review of the whole epic ran part of this again ([#88]), with the guard as it was at `1820f7e`: `ask` on screen in `auto`, and `ask` and a subagent's `deny` in headless sessions with Bash allowed and in `bypassPermissions`. The work was kept every time. Section 5 says how the published engine did with a real model.
+- **Not tried:** `deny` for a subagent in `auto`, which would not start against a scripted model; `auto` with its own classifier deciding, because an allow rule was in place; `ask` on screen in `bypassPermissions` and `dontAsk`. The guard has changed since, in the review of #77 and in [#79]. On Claude Code 2.1.358 the review of the whole epic ran part of this again ([#88]), with the guard as it was at `1820f7e`: `ask` on screen in `auto`, and `ask` and a subagent's `deny` in headless sessions with Bash allowed and in `bypassPermissions`. The work was kept every time. Section 5 says how the published engine did with a real model. In the owner's session of section 1 it asked on screen before `git reset --hard`, and the change was kept; the permission mode was not recorded.
 
 ## 4. After compaction
 
@@ -138,6 +139,20 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
   - The documentation promises a saved picture for Chrome only, where Claude's extension has to be installed and signed in first.
 - **Not tried:** another window size, another pixel density, Linux, and a Chromium browser other than Chrome.
 
+## 11. An option of the plugin
+
+**Held with a condition.** Claude Code 2.1.139, 2.1.336 and 2.1.358, with a scripted model and a throwaway configuration. Evidence: [#103], except for the two points below that say they are recorded only here.
+
+- **How it was run:** the manifest declares the option `guard`, and the launcher's hooks read it from the variable `CLAUDE_PLUGIN_OPTION_GUARD`. With `false` in the user's settings, session start said that the guard is off, and `git reset --hard` over a change ran without a question. With `true`, or with nothing set, the guard asked.
+- **The condition:** until the user sets the option there is no variable, even with a default in the manifest. A hook has to take a missing variable for the default.
+- **What to know:**
+  - A change made in `/config` counts from the next command of the same session. That was seen on 2.1.358 only.
+  - A hook that names the option in its `args`, as `${user_config.guard}`, does not run while the option is not set. That is recorded only here, and was seen on 2.1.358.
+  - A project's own settings can set the same variable through `env`. It counts only where the user has not set the option, which was seen on 2.1.358 only. `disableAllHooks` in a project stops every hook, whatever the user has set.
+  - Before 2.1.207, by Claude Code's changelog, a project's `pluginConfigs` can set the option too, and there it wins over the user's value. That is recorded only here: it was seen on 2.1.139, and on 2.1.358 it had no effect.
+- **Not tried:** Linux, the desktop app and the VS Code extension.
+
+[#3]: https://github.com/groveworklabs/bonsai/issues/3#issuecomment-8212588750
 [#49]: https://github.com/groveworklabs/bonsai/issues/49
 [#50]: https://github.com/groveworklabs/bonsai/issues/50
 [#52]: https://github.com/groveworklabs/bonsai/issues/52
@@ -152,3 +167,4 @@ Every run was made on 2026-12-28 or 2026-12-29, by the machine's own clock, and 
 [#88]: https://github.com/groveworklabs/bonsai/pull/88
 [#93]: https://github.com/groveworklabs/bonsai/pull/93
 [#95]: https://github.com/groveworklabs/bonsai/pull/95
+[#103]: https://github.com/groveworklabs/bonsai/pull/103
