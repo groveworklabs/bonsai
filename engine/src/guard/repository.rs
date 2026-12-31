@@ -19,10 +19,16 @@ const LARGEST_LISTING: u64 = 1 << 20;
 /// The index is read whole and hardly any of it is kept.
 const LARGEST_INDEX: u64 = 64 << 20;
 const NAMES_SHOWN: usize = 5;
+/// Reads the name of each setting, after where it stands.
+const SETTINGS: [&str; 5] = ["config", "--list", "--show-scope", "--name-only", "-z"];
+/// Fails when git does not know how to read a partial clone without a fetch. It reads no repository.
+const STAYS: [&str; 2] = ["--no-lazy-fetch", "version"];
 /// Counted as the answer writes them, where a character that does not show takes several.
 const LONGEST_NAME: usize = 100;
 
 const UNTRACKS: Failure = "an earlier part of the command may make git stop tracking them";
+const LEFT: Failure =
+    "this clone may have left some of the files at its remote, and the guard fetches nothing";
 const IN_SUBMODULE: &str = "it may reach into a submodule, which the guard does not read";
 
 /// How the guard lists changes. Git compares the text of a file whose time alone changed, and writes no index content.
@@ -338,6 +344,10 @@ impl Repository<'_> {
         &self,
         commits: &BTreeSet<&'c str>,
     ) -> Result<BTreeMap<&'c str, Vec<String>>, Failure> {
+        // `git grep` passes over a file that is not here.
+        if self.partial()? {
+            return Err(LEFT);
+        }
         // Settings may change what it prints.
         let mut search = vec![
             "grep",
@@ -621,11 +631,29 @@ impl Repository<'_> {
         Ok(names)
     }
 
+    /// Whether this may be a clone that has left files at its remote, for git to fetch when it needs them.
+    fn partial(&self) -> Result<bool, Failure> {
+        let settings = self.git(&SETTINGS)?;
+        Ok(settings.split_terminator('\0').any(|name| {
+            let ends = [".promisor", ".partialclonefilter"];
+            name == "extensions.partialclone"
+                || name.starts_with("remote.") && ends.iter().any(|end| name.ends_with(end))
+        }))
+    }
+
+    /// Why the guard cannot tell, where git says only that it failed.
+    pub(super) fn why(&self, why: Failure) -> Failure {
+        if self.partial() == Ok(true) {
+            instead(why, LEFT)
+        } else {
+            why
+        }
+    }
+
     /// Fails when the repository's own settings define a filter: a program that git runs when it compares the files.
     /// One in the user's settings is the user's own, such as the filter of git-lfs. Reading settings runs nothing.
     fn names_no_filter(&self) -> Result<(), Failure> {
-        let listing = ["config", "--list", "--show-scope", "--name-only", "-z"];
-        let settings = self.git(&listing)?;
+        let settings = self.git(&SETTINGS)?;
         let mut parts = settings.split_terminator('\0');
         while let (Some(scope), Some(name)) = (parts.next(), parts.next()) {
             if ["local", "worktree"].contains(&scope) && name.starts_with("filter.") {
@@ -703,7 +731,11 @@ impl Repository<'_> {
             let above = name.match_indices('/').map(|(end, _)| &name[..end]);
             above.chain([name.as_str()])
         });
-        Ok(self.kinds(tree, within)?.iter().any(|kind| kind == "blob"))
+        Ok(match self.kinds(tree, within) {
+            // A tree that a clone has left at its remote may have one.
+            Err(FAILED) => true,
+            kinds => kinds?.iter().any(|kind| kind == "blob"),
+        })
     }
 
     /// What kind of thing a tree has at each of these names, as far as it has one.
@@ -824,7 +856,11 @@ impl Repository<'_> {
         })
     }
 
+    /// Whether a name stands for a commit or a tree. A clone may have a commit without its tree.
     fn is_tree(&self, name: &str) -> Result<bool, Failure> {
+        if self.commit(name)?.is_some() {
+            return Ok(true);
+        }
         let tree = format!("{name}^{{tree}}");
         match self.git(&[
             "rev-parse",
@@ -993,6 +1029,7 @@ impl Repository<'_> {
             "show",
             "--include-untracked",
             "--name-only",
+            "--no-renames",
             "-z",
             &stash,
         ];
@@ -1006,6 +1043,7 @@ impl Repository<'_> {
         let status = [
             "status",
             "--porcelain",
+            "--no-renames",
             "--untracked-files=normal",
             "--ignore-submodules=dirty",
         ];
@@ -1146,6 +1184,9 @@ impl Repository<'_> {
         arguments: &[&str],
         listing: fn(ChildStdout) -> std::io::Result<Option<Vec<u8>>>,
     ) -> Result<String, Failure> {
+        if arguments != SETTINGS && arguments != STAYS && self.partial()? {
+            self.git(&STAYS).map_err(|why| instead(why, LEFT))?;
+        }
         let left = self.git.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(SLOW);
@@ -1158,7 +1199,7 @@ impl Repository<'_> {
             .args(self.within.iter().flat_map(|folder| ["-C", folder]))
             .args(arguments)
             .current_dir(self.folder.ok_or("Claude Code did not name the folder")?)
-            // Read in one language, write no index content, fetch nothing.
+            // Read in one language, write no index content, fetch nothing. The check above sees that git knows the last one.
             .env("LC_ALL", "C")
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_NO_LAZY_FETCH", "1")
