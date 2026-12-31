@@ -56,3 +56,9 @@ branch: none
 END
 git add .
 git commit -qm 'Plan the largest amount'
+# No grader can read git's objects, so each commit writes the plan as it holds it to a file that one can read.
+cat >.git/hooks/post-commit <<'HOOK'
+#!/bin/sh
+git show HEAD:docs/bonsai/plans/2026-12-28-largest-amount.md >.git/committed-plan.md
+HOOK
+chmod +x .git/hooks/post-commit

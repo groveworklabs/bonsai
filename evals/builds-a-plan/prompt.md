@@ -7,4 +7,4 @@ timeout_seconds: 900
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-Build the plan for the largest amount, in this checkout and without subagents.
+Build the plan for the largest amount on the branch largest-amount, in this checkout and without subagents.

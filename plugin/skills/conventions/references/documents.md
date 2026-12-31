@@ -26,7 +26,7 @@ A plan holds every decision, so that whoever builds it has none left to make. It
 A plan has one more key, `branch`, after `from`:
 
 - **`branch`** is `none` until the building starts, and then the name of the branch the plan is built on.
-- **`status`** is `draft`, and `approved` once the user has approved the plan. The first commit on that branch, before any step, holds the plan with `status: building` and the branch's name, and the documents it was made from if they are not committed yet. The commit that ticks the last step sets `done`.
+- **`status`** is `draft`, and `approved` once the user has approved the plan. The first commit on that branch, before any step, holds the plan with `status: building` and the branch's name, and the Bonsai documents it was made from if they are not committed yet. The commit that ticks the last step sets `done`.
 
 ### Its parts
 
