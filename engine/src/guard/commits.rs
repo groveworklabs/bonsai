@@ -2,7 +2,9 @@
 //! form rests on.
 
 use super::Fetched;
-use super::forms::{Call, Destroys, Form, Given, Push, Rebase, branch, hides_word, is, split};
+use super::forms::{
+    Call, Destroys, Form, Given, Push, Rebase, Takes, branch, hides_word, is, split,
+};
 use crate::shell::UNKNOWN;
 
 /// Options of `git rebase` with which it still leaves a branch alone that stands on its upstream.
@@ -146,6 +148,60 @@ fn stash<'a>(arguments: &[&'a str]) -> Given<'a> {
         given.words.extend(after.unwrap_or_default());
     }
     given
+}
+
+/// What a `git add`, `git commit` or `git stash` takes of the work in the folder, besides what is staged. Nothing when it
+/// takes some files only.
+pub(super) fn takes(call: &Call) -> Option<Takes> {
+    let (before, after) = split(&call.arguments);
+    let paths = after.unwrap_or_default();
+    let (everything, takes) = match call.subcommand {
+        "add" | "stage" => {
+            let given = Given::new(&before, "", &[]);
+            let mut words = given.words.iter().chain(&paths).peekable();
+            let everything = if words.peek().is_none() {
+                given.has("A", "--all") || given.has("u", "--update")
+            } else {
+                words.any(|word| *word == ".")
+            };
+            let takes = if given.has("u", "--update") {
+                Takes::Changes
+            } else if given.has("f", "--force") {
+                Takes::Ignored
+            } else {
+                Takes::Untracked
+            };
+            let stages = !given.dry() && !given.has("N", "--intent-to-add");
+            (everything && stages, takes)
+        }
+        "commit" => {
+            let given = commit(&call.arguments);
+            let takes = if given.has("a", "--all") {
+                Takes::Changes
+            } else {
+                Takes::Nothing
+            };
+            (given.words.is_empty() && paths.is_empty(), takes)
+        }
+        "stash" => {
+            let given = stash(&call.arguments);
+            let everything = match given.words.split_first() {
+                None => paths.is_empty(),
+                Some((&"push", names)) => names.is_empty(),
+                Some((word, _)) => *word == "save",
+            };
+            let takes = if given.has("a", "--all") {
+                Takes::Ignored
+            } else if given.has("u", "--include-untracked") {
+                Takes::Untracked
+            } else {
+                Takes::Changes
+            };
+            (everything && !given.has("S", "--staged"), takes)
+        }
+        _ => return None,
+    };
+    everything.then_some(takes)
 }
 
 fn commit<'a>(arguments: &[&'a str]) -> Given<'a> {

@@ -754,11 +754,17 @@ fn the_question_names_what_would_be_destroyed() {
 fn the_question_says_what_an_earlier_part_may_have_saved() {
     let folder = Folder::new("saved");
     repository(&folder.0, "new file staged");
+    fs::write(folder.0.join(".git/info/exclude"), "wt\n").unwrap();
+    git(&folder.0, "worktree add -q wt other");
     let question = |command| ask(&folder.0, command).unwrap().1;
     let work = "destroy uncommitted changes to \"draft.txt\"";
     for command in [
         "git add -A && git commit -qm wip && git checkout main && git reset --hard main",
         "git stash && git reset --hard",
+        "git stash save wip && git reset --hard",
+        "git add -u && git commit -qm wip && git reset --hard",
+        "git add -A && git commit -qm wip && git branch backup && git stash list && git reset --hard",
+        "git -C sub commit -qam wip && git -C sub reset --hard",
     ] {
         let expected = format!(
             "Bonsai's guard cannot tell whether this would {work}: an earlier part of the command may commit or stash \
@@ -766,11 +772,24 @@ fn the_question_says_what_an_earlier_part_may_have_saved() {
         );
         assert_eq!(question(command), expected, "{command}");
     }
-    // This one saves nothing.
-    assert_eq!(
-        question("git stash list && git reset --hard"),
-        format!("`git reset --hard` would {work}.")
-    );
+    // None of these saves all the changes in this work tree.
+    for command in [
+        "git stash list && git reset --hard",
+        "git stash push b.txt && git reset --hard",
+        "git stash -- b.txt && git reset --hard",
+        "git stash --staged && git reset --hard",
+        "git -C wt stash && git reset --hard",
+        "git add b.txt && git commit -qm wip && git reset --hard",
+        "git add --dry-run . && git commit -qm wip && git reset --hard",
+        "git add -N . && git commit -qm wip && git reset --hard",
+        "git commit -qm wip && git reset --hard",
+        "git add -A && git commit -qm wip b.txt && git reset --hard",
+        "git add -A && git commit -qm wip -- b.txt && git reset --hard",
+        "git add -A && git reset --hard",
+    ] {
+        let expected = format!("`git reset --hard` would {work}.");
+        assert_eq!(question(command), expected, "{command}");
+    }
     // Nor does `git clean` take a file that git still tracks.
     assert_eq!(
         question("git reset && git clean -fd"),
@@ -779,6 +798,76 @@ fn the_question_says_what_an_earlier_part_may_have_saved() {
              tracking them."
         )
     );
+}
+
+#[test]
+fn the_question_says_which_new_files_an_earlier_part_may_have_saved() {
+    let folder = Folder::new("spared");
+    repository(&folder.0, "clean");
+    let write = |name, text| fs::write(folder.0.join(name), text).unwrap();
+    git(&folder.0, "checkout -q -b log");
+    write("x.log", "theirs\n");
+    git(&folder.0, "add -f x.log");
+    git(&folder.0, "commit -qm log");
+    git(&folder.0, "checkout -q main");
+    fs::create_dir(folder.0.join("notes")).unwrap();
+    write("notes/a.txt", "work\n");
+    write("x.log", "work\n");
+    let question = |command| ask(&folder.0, command).unwrap().1;
+    let lost = |names| format!("destroy files git does not track: {names}");
+    let sure = |names| format!("`git clean` would {}.", lost(names));
+    let may = |names| {
+        format!(
+            "Bonsai's guard cannot tell whether this would {}: an earlier part of the command may commit or stash them \
+             first.",
+            lost(names)
+        )
+    };
+    let (notes, log, both) = ("\"notes/\"", "\"x.log\"", "\"notes/\", \"x.log\"");
+    // A stash takes new files only when it is told to, and ignored ones only with `--all`.
+    for (command, expected) in [
+        ("git stash && git clean -fd", sure(notes)),
+        ("git commit -qam wip && git clean -fd", sure(notes)),
+        (
+            "git add -u && git commit -qm wip && git clean -fd",
+            sure(notes),
+        ),
+        (
+            "git add -A && git commit -qm wip && git clean -fd",
+            may(notes),
+        ),
+        ("git add . && git stash && git clean -fd", may(notes)),
+        (
+            "git add -A && git add -u && git commit -qm wip && git clean -fd",
+            may(notes),
+        ),
+        ("git stash -u && git clean -fd", may(notes)),
+        (
+            "git stash -u && git commit -qm wip && git clean -fd",
+            may(notes),
+        ),
+        ("git stash && git clean -fdx", sure(both)),
+        ("git stash -a && git clean -fdx", may(both)),
+        (
+            "git add -f . && git commit -qm wip && git clean -fdx",
+            may(both),
+        ),
+        ("git stash -u && git clean -fdX", sure(log)),
+        (
+            "git stash push -u && git clean -fdx",
+            format!("{} {}", sure(log), may(notes)),
+        ),
+        (
+            "git add -A && git stash && git reset --hard",
+            may("\"notes/a.txt\""),
+        ),
+        (
+            "git stash -u && git reset --hard log",
+            format!("`git reset --hard` would {}.", lost(log)),
+        ),
+    ] {
+        assert_eq!(question(command), expected, "{command}");
+    }
 }
 
 #[test]

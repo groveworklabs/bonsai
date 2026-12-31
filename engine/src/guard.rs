@@ -6,6 +6,7 @@ mod forms;
 mod history;
 mod repository;
 
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -13,8 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::shell::{self, MOST_STEPS, PREFIXES, PRINTERS, UNKNOWN};
-use commits::Act;
-use forms::{CLEAN, Call, Destroys, Form, Loses, Overwrite, dashed, hides_exclusion};
+use forms::{CLEAN, Call, Destroys, Form, Loses, Overwrite, Takes, dashed, hides_exclusion};
 use history::Step;
 use repository::{Failure, Git, Repository};
 
@@ -183,6 +183,8 @@ struct Listed {
     /// It tells git to go into submodules, or holds a word before any `--` that only the shell knows and that may.
     recurses: bool,
     before: Before,
+    /// What earlier parts have committed or stashed in the same folder.
+    saved: Takes,
     /// The folders git is told to go to, one after the other, when the command says which repository it runs in.
     within: Option<Vec<String>>,
     /// How many of the steps stand before it.
@@ -243,8 +245,6 @@ struct Before {
     ignored: bool,
     /// Taken files out of the index that stay in the folder.
     untracks: bool,
-    /// Committed or stashed what a form would destroy without them.
-    saves: bool,
     fetched: Fetched,
 }
 
@@ -272,6 +272,8 @@ fn find(command: &str, folder: Option<&str>) -> Option<(Vec<Listed>, Vec<Step>)>
     let mut before = Before::default();
     let mut configured = false;
     let mut unstashed = false;
+    // What the parts before have staged, and what they have saved, by the folder they ran in.
+    let mut taken: BTreeMap<_, (Takes, Takes)> = BTreeMap::new();
     let mut steps = 0;
     if let Some(doubt) = reading.doubt {
         found.push(unnamed(doubt));
@@ -382,6 +384,7 @@ fn find(command: &str, folder: Option<&str>) -> Option<(Vec<Listed>, Vec<Step>)>
         let within =
             within.map(|within| start.map(str::to_owned).into_iter().chain(within).collect());
         let steps = acts.len();
+        let (staged, saved) = taken.entry(within.clone()).or_default();
         for form in forms {
             let of_files = matches!(
                 form.destroys,
@@ -415,16 +418,21 @@ fn find(command: &str, folder: Option<&str>) -> Option<(Vec<Listed>, Vec<Step>)>
                 unclear,
                 recurses: call.recurses() || call.subcommand == "rm",
                 before: earlier,
+                saved: *saved,
                 within: within.clone(),
                 steps,
                 chain: command.chain,
             });
             before.changed |= moves || restages;
         }
-        let done = commits::acts(&call);
-        before.saves |= call.subcommand == "commit"
-            || done.iter().any(|act| matches!(act, Act::Stashes { .. }));
-        acts.extend(done.into_iter().map(|act| Step {
+        match commits::takes(&call) {
+            Some(takes) if ["add", "stage"].contains(&call.subcommand) => {
+                *staged = takes.max(*staged);
+            }
+            Some(takes) => *saved = takes.max(*staged).max(*saved),
+            None => {}
+        }
+        acts.extend(commits::acts(&call).into_iter().map(|act| Step {
             act,
             within: within.clone(),
             chain: command.chain,
@@ -452,6 +460,7 @@ fn unnamed(why: &'static str) -> Listed {
         unclear: Some(why),
         recurses: false,
         before: Before::default(),
+        saved: Takes::Nothing,
         within: None,
         steps: 0,
         chain: None,

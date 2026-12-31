@@ -15,7 +15,6 @@ const MOVED: Failure = "an earlier part of the command may move the branch";
 const EARLIER: Failure = "an earlier part of the command may change which branches there are";
 const FAILS: Failure = "an earlier part of the command may fail";
 const UNDOES: Failure = "an earlier part of the command turns it into changes";
-const SAVES: Failure = "an earlier part of the command may commit or stash them first";
 pub(super) const FETCHES: Failure = "an earlier part of the command fetches commits";
 const PUSHES: Failure = "an earlier part of the command pushes";
 const ELSEWHERE: Failure =
@@ -315,9 +314,6 @@ impl<'a> History<'a> {
             Destroys::Changes(_) | Destroys::Untracked { .. } => {
                 let repository = self.repository;
                 let mut losses = repository.at_risk(listed, self)?;
-                for loss in &mut losses {
-                    loss.unsure = loss.unsure.or(listed.before.saves.then_some(SAVES));
-                }
                 if !self.undone.is_empty() {
                     let place = self.place.clone();
                     let head = self.stands(repository, &place)?;
