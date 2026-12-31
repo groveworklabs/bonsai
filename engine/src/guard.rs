@@ -211,9 +211,11 @@ impl Listed {
             }
             _ => "",
         };
-        match self.losses(&self.repository(folder, git), &steps[..self.steps]) {
+        let repository = self.repository(folder, git);
+        match self.losses(&repository, &steps[..self.steps]) {
             Err(why) => vec![format!(
-                "Bonsai's guard cannot tell what `{form}` would destroy here: {why}."
+                "Bonsai's guard cannot tell what `{form}` would destroy here: {}.",
+                repository.why(why)
             )],
             Ok(losses) => losses
                 .into_iter()

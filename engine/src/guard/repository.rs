@@ -641,6 +641,15 @@ impl Repository<'_> {
         }))
     }
 
+    /// Why the guard cannot tell, where git says only that it failed.
+    pub(super) fn why(&self, why: Failure) -> Failure {
+        if self.partial() == Ok(true) {
+            instead(why, LEFT)
+        } else {
+            why
+        }
+    }
+
     /// Fails when the repository's own settings define a filter: a program that git runs when it compares the files.
     /// One in the user's settings is the user's own, such as the filter of git-lfs. Reading settings runs nothing.
     fn names_no_filter(&self) -> Result<(), Failure> {
@@ -722,7 +731,11 @@ impl Repository<'_> {
             let above = name.match_indices('/').map(|(end, _)| &name[..end]);
             above.chain([name.as_str()])
         });
-        Ok(self.kinds(tree, within)?.iter().any(|kind| kind == "blob"))
+        Ok(match self.kinds(tree, within) {
+            // A tree that a clone has left at its remote may have one.
+            Err(FAILED) => true,
+            kinds => kinds?.iter().any(|kind| kind == "blob"),
+        })
     }
 
     /// What kind of thing a tree has at each of these names, as far as it has one.
@@ -843,7 +856,11 @@ impl Repository<'_> {
         })
     }
 
+    /// Whether a name stands for a commit or a tree. A clone may have a commit without its tree.
     fn is_tree(&self, name: &str) -> Result<bool, Failure> {
+        if self.commit(name)?.is_some() {
+            return Ok(true);
+        }
         let tree = format!("{name}^{{tree}}");
         match self.git(&[
             "rev-parse",

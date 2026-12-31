@@ -82,12 +82,12 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - **A repository that defines a filter.** Its own configuration has a `filter.*` setting. Comparing files would run that program, so the guard asks without reading the files. A filter in the user's own configuration, such as that of git-lfs, still runs.
 - **A submodule.** The guard never looks inside one, because git would run what the submodule's own configuration names. Where one is checked out, it asks when the command may reach into it, put something else in its place, or remove a worktree that has one. Any other listed command leaves the files in a submodule alone, so a change to them is no reason to ask.
 - **A push with a lease that it cannot place.** A setting such as `push.default=matching` or `remote.<name>.push`, a `*`, or `--all` may send any branch. The commit that the lease names may be hidden from the guard, or not be in this clone.
-- **A partial clone,** as `git clone --filter=blob:none` makes it. It leaves files at its remote until git needs them, and the guard fetches nothing. So it does not know what another commit ignores, and asks about a `git clean` after a part that puts the files of one in the folder. With an older git, which cannot be told to fetch nothing, it asks about every form that it would look into.
+- **A partial clone,** as `git clone --filter=blob:none` makes it. It leaves files at its remote until git needs them, and the guard fetches nothing. So it does not know what another commit ignores, and asks about a `git clean` without `-x` after a part that puts the files of one in the folder. A clone made with `--filter=tree:0` does not know which files another commit has either, so there the guard also asks about the forms that take files from one, and about a switch while a submodule is checked out. With an older git, which cannot be told to fetch nothing, it asks about every form that it would look into.
 - **A name that is not in UTF-8.** Git lists one where the guard reads names, and the guard would look for another file.
 - **A long listing.** Git lists more than 1 MiB of names, so the guard would not see them all.
 - **A branch of more than one remote.** The command switches with force to a branch that is not here yet and that several remotes have. A setting may say which one git takes.
 - **A long command.** It is over 64 KiB, nests too deep or takes too long to follow.
-- **An old git.** The guard needs git 2.28 or later. With an older one it also asks about forms that take files from another commit, when nothing would be lost.
+- **An old git.** The guard needs git 2.28 or later. With an older one it also asks when nothing would be lost, and often cannot say what would be.
 
 ## What it does not promise
 
