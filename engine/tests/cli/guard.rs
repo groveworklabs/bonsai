@@ -60,6 +60,11 @@ fn git(folder: &Path, arguments: &str) -> String {
 /// Puts a new repository in a folder into a state of the list, and gives the folder the command runs in.
 fn repository(folder: &Path, state: &str) -> PathBuf {
     let write = |name: &str, text: &str| fs::write(folder.join(name), text).unwrap();
+    if state == "no commit" {
+        git(folder, "init -q -b main");
+        write("a.txt", "work\n");
+        return folder.to_owned();
+    }
     if state == "outside" {
         // The same, because outside a repository `git diff` compares two files.
         write("a.txt", "work\n");
@@ -127,12 +132,20 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
             git(folder, "add draft.txt");
             fs::remove_file(folder.join("draft.txt")).unwrap();
         }
+        "new file staged" => {
+            write("draft.txt", "work\n");
+            git(folder, "add draft.txt");
+        }
         "untracked" => write("new.txt", "work\n"),
         "untracked in a clone" => {
             write("new.txt", "work\n");
             leave_to_remote(folder, "other");
         }
         "unrelated untracked" => write("notes.txt", "work\n"),
+        "untracked and not shown" => {
+            git(folder, "config status.showUntrackedFiles no");
+            write("new.txt", "work\n");
+        }
         "clone" | "clone with notes" => {
             git(folder, "remote add origin .");
             git(folder, "update-ref refs/remotes/origin/main HEAD");
@@ -165,7 +178,27 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
         | "overtaken" => {
             pushed(folder, state);
         }
+        "pushed to a fork" | "branch pushed to a fork" => {
+            pushed(folder, "pushed");
+            git(folder, "init -q --bare .git/fork.git");
+            git(folder, "remote add fork ./.git/fork.git");
+            git(folder, "checkout -q --detach");
+            commit(folder, "theirs");
+            git(folder, "push -q fork HEAD:refs/heads/topic");
+            git(folder, "checkout -q topic");
+            let setting = if state == "pushed to a fork" {
+                "remote.pushDefault"
+            } else {
+                "branch.topic.pushRemote"
+            };
+            git(folder, &format!("config {setting} fork"));
+        }
         "worktrees" => worktrees(folder),
+        "one worktree" => {
+            write(".git/info/exclude", "/wt/\n");
+            git(folder, "worktree add -q wt/both");
+            write("wt/both/a.txt", "work\n");
+        }
         "untracked folder" => {
             fs::create_dir(folder.join("fresh")).unwrap();
             write("fresh/d.txt", "work\n");
@@ -215,9 +248,12 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
             write("pkg/notes.txt", "work\n");
             remote(folder, &["main", "app"]);
         }
-        "stash" => {
+        "stash" | "stash and a change" => {
             write("a.txt", "work\n");
             git(folder, "stash -q");
+            if state == "stash and a change" {
+                write("b.txt", "work\n");
+            }
         }
         "broken" => write(".git/HEAD", "nothing git knows\n"),
         "long listing" => {
@@ -625,7 +661,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1883);
+    assert_eq!(rows.len(), 1959);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -715,7 +751,70 @@ fn the_question_names_what_would_be_destroyed() {
     assert!(sure.starts_with("`git reset --hard` would"), "{sure}");
     // Only the command's own paths, also after a command that may change what is at risk.
     let own = question("git stash && git checkout -- b.txt");
-    assert!(own.ends_with(r#"uncommitted changes to "b.txt"."#), "{own}");
+    assert!(
+        own.contains(r#"uncommitted changes to "b.txt", unless"#),
+        "{own}"
+    );
+}
+
+#[test]
+fn the_question_leaves_open_what_an_earlier_part_saves() {
+    let folder = Folder::new("saved");
+    repository(&folder.0, "unstaged");
+    fs::write(folder.0.join("notes.txt"), "work\n").unwrap();
+    let question = |command| ask(&folder.0, command).unwrap().1;
+    let change = "destroy uncommitted changes to \"a.txt\"";
+    let file = "destroy files git does not track: \"notes.txt\"";
+    let unless = ", unless an earlier part of the command saves them first";
+    // Some of these save it and some do not.
+    for (command, form, lost) in [
+        ("git stash && git reset --hard", "git reset --hard", change),
+        ("git stash -u && git clean -fd", "git clean", file),
+        ("git stash && git clean -fd", "git clean", file),
+        (
+            "git commit -qam wip && git restore a.txt",
+            "git restore",
+            change,
+        ),
+        (
+            "git commit --dry-run -a; git restore a.txt",
+            "git restore",
+            change,
+        ),
+        (
+            "git add . && git restore --staged a.txt && git commit -qm wip && git restore a.txt",
+            "git restore",
+            change,
+        ),
+        (
+            "git add . ':!a.txt' && git commit -qm wip && git restore a.txt",
+            "git restore",
+            change,
+        ),
+        (
+            "git add -A && git reset -- notes.txt && git commit -qm wip && git clean -fd notes.txt",
+            "git clean",
+            file,
+        ),
+    ] {
+        let question = question(command);
+        let expected = format!("`{form}` would {lost}{unless}.");
+        assert!(question.starts_with(&expected), "{command}: {question}");
+    }
+    // These save nothing.
+    for command in [
+        "git stash list && git reset --hard",
+        "git add -A && git reset --hard",
+    ] {
+        assert!(!question(command).contains(unless), "{command}");
+    }
+    // Nor does `git clean` take a file that git still tracks.
+    let question = question("git reset && git clean -fd");
+    let expected = format!(
+        "Bonsai's guard cannot tell whether this would {change}: an earlier part of the command may make git stop \
+         tracking them."
+    );
+    assert!(question.ends_with(&expected), "{question}");
 }
 
 #[test]
@@ -1019,12 +1118,33 @@ fn the_question_says_what_an_earlier_part_leaves_open() {
     repository(&folder.0, "stash");
     let reason = |command: &str| ask(&folder.0, command).unwrap().1;
     let stash = reason("git stash && git stash drop");
-    let start = "Bonsai's guard cannot tell whether this would destroy the stash \"WIP on main:";
-    assert!(stash.starts_with(start), "{stash}");
+    let start = "Bonsai's guard cannot tell whether this would destroy the ";
+    let older = format!("{start}stash \"WIP on main:");
+    assert!(stash.starts_with(&older), "{stash}");
     assert!(
         stash.ends_with(": an earlier part of the command changes the stashes."),
         "{stash}"
     );
+    // With a change, that is what goes.
+    fs::write(folder.0.join("b.txt"), "work\n").unwrap();
+    let new = format!("{start}changes that are not committed: ");
+    for command in [
+        "git stash && git stash drop",
+        "git stash && git stash clear",
+        "git stash apply && git stash && git stash drop",
+    ] {
+        let stash = reason(command);
+        assert!(stash.starts_with(&new), "{stash}");
+        assert!(stash.contains(&older), "{stash}");
+    }
+    for command in [
+        "git stash && git stash drop 1",
+        "git stash && git stash pop && git stash drop",
+        "git stash && git stash apply && git stash clear",
+    ] {
+        let stash = reason(command);
+        assert!(stash.starts_with(&older), "{stash}");
+    }
     let push = reason("git push --force-with-lease \"$REMOTE\"");
     assert!(push.contains("is in a variable"), "{push}");
     let push = reason("git rebase --abort; git push --force-with-lease");
@@ -1032,6 +1152,23 @@ fn the_question_says_what_an_earlier_part_leaves_open() {
         push.contains("may change which branch `HEAD` is on"),
         "{push}"
     );
+    // Without a change, it is what the commit held.
+    let ahead = Folder::new("ahead");
+    repository(&ahead.0, "pushed and ahead");
+    for command in [
+        "git reset HEAD~1 && git stash && git stash drop",
+        "git rm --cached second.txt && git commit --amend --no-edit && git clean -fd",
+    ] {
+        let (_, reason) = ask(&ahead.0, command).unwrap();
+        let start =
+            "Bonsai's guard cannot tell whether this would lose 1 commit that no other branch";
+        let end =
+            " second\": an earlier part of the command may leave what it holds only in the folder.";
+        assert!(
+            reason.starts_with(start) && reason.ends_with(end),
+            "{reason}"
+        );
+    }
 }
 
 #[test]
@@ -1858,6 +1995,49 @@ fn the_question_names_the_commits_stashes_and_worktrees_that_would_go() {
         "git push --delete origin topic && git branch -D topic",
     );
     assert!(nowhere.contains("`git branch -D` would lose"), "{nowhere}");
+    // What the remote had is the last copy but one.
+    let last = "`git branch -D` would lose 1 commit of \"shared\"";
+    for command in [
+        "git push origin --delete shared && git branch -D shared",
+        "git push origin :shared && git branch -D shared",
+        "git push origin +:refs/heads/shared && git branch -D shared",
+    ] {
+        let both = question(&folder, command);
+        assert!(both.contains("would delete \"shared\""), "{both}");
+        assert!(both.contains(last), "{both}");
+    }
+    let hidden = question(
+        &folder,
+        "git push origin --delete \"$BRANCH\" && git branch -D shared",
+    );
+    assert!(
+        hidden.contains("may change which branches there are"),
+        "{hidden}"
+    );
+    let another = question(
+        &folder,
+        "git push origin --delete main && git branch -D shared",
+    );
+    assert!(!another.contains("git branch -D"), "{another}");
+    // It may be merged into the branch that the command goes back to.
+    for (command, unsure) in [
+        (
+            "git checkout -b wip && git commit -m wip && git switch - && git merge wip && git branch -D wip",
+            true,
+        ),
+        (
+            "git checkout topic && git switch - && git merge topic && git branch -D topic",
+            true,
+        ),
+        (
+            "git checkout -b wip && git commit -m wip && git switch - && git branch -D wip",
+            false,
+        ),
+    ] {
+        let loses = question(&folder, command);
+        let why = "may change which branch `HEAD` is on";
+        assert_eq!(loses.contains(why), unsure, "{loses}");
+    }
 
     let folder = Folder::new("rewritten named");
     repository(&folder.0, "rewritten");

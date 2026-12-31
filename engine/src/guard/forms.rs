@@ -1,6 +1,6 @@
 //! The listed forms: what a call of git says, and which form it is. Those that lose anything but files are in `commits`.
 
-use super::{Fetched, commits};
+use super::{Fetched, MOVERS, commits};
 use crate::shell::{self, UNKNOWN, Word};
 
 pub(super) const CLEAN: &str = "git clean";
@@ -407,6 +407,22 @@ impl<'a> Call<'a> {
                     // A pattern may match a file that is named like the option.
                     short || is(word, "--force") || word.starts_with(UNKNOWN) || written.rewritten
                 }))
+    }
+
+    /// Whether it may take a file out of the index and leave it in the folder, where `git clean` then takes it. This is
+    /// for a call that is no form on files.
+    pub(super) fn untracks(&self) -> bool {
+        let given = Given::new(&split(&self.arguments).0, "", &[]);
+        match self.subcommand {
+            "clean" | "mv" => false,
+            // Where a file with a change stands in the way, these stop, or keep it as a conflict or in a stash.
+            subcommand if MOVERS.contains(&subcommand) => false,
+            // It can take back a file that was added.
+            "add" | "stage" => given.has("i", "--interactive"),
+            "rm" => given.has("", "--cached") || given.words.iter().any(|word| hides_word(word)),
+            "reset" => !given.has("", "--soft"),
+            _ => true,
+        }
     }
 
     /// Whether it is `git restore` without a source. With one, `--staged` can stage a path that git did not track.
