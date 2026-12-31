@@ -1884,6 +1884,11 @@ fn the_guard_fetches_nothing() {
     // A stash whose files git would have to ask for.
     git(&folder.0, "update-ref --create-reflog refs/stash other");
     fs::remove_file(folder.0.join(".git/objects").join(start).join(end)).unwrap();
+    // Stands for a git before 2.45, which does not know the variable.
+    let older = Folder::new("older");
+    let path = std::env::var("PATH").unwrap();
+    let forgets = format!("unset GIT_NO_LAZY_FETCH\nPATH='{path}' exec git \"$@\"\n");
+    program(&older.0, &forgets);
 
     for command in [
         "git reset --hard other",
@@ -1897,6 +1902,12 @@ fn the_guard_fetches_nothing() {
     ] {
         assert!(ask(&folder.0, command).is_some(), "{command}");
         assert!(!mark.exists(), "{command} fetched");
+        let input = input(command, &folder.0, false).to_string();
+        let output = guard_on(&input, |engine| {
+            engine.env("PATH", format!("{}:{path}", older.0.display()));
+        });
+        assert!(answer(&output).is_some(), "{command}, with an older git");
+        assert!(!mark.exists(), "{command} fetched, with an older git");
     }
     let mut diff = Command::new("git");
     diff.args(["diff", "--cached", "--name-only", "other"])

@@ -1162,6 +1162,8 @@ impl Repository<'_> {
             .env("LC_ALL", "C")
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_NO_LAZY_FETCH", "1")
+            // Git before 2.45 does not know that one, but reaches no remote when it may use no protocol.
+            .env("GIT_ALLOW_PROTOCOL", "")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
