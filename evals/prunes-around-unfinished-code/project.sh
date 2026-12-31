@@ -1,6 +1,6 @@
 #!/bin/bash
-# A project with uncommitted work: a receipt that is longer than it has to be, and two helpers for it that nothing calls
-# yet.
+# A project with uncommitted work: a receipt that is longer than it has to be, and a constant and two helpers for it that
+# nothing uses yet.
 set -eu
 # shellcheck source=evals/sandbox-git.sh
 . "${0%/*}/../sandbox-git.sh"
@@ -26,7 +26,10 @@ END
 git add .
 git commit -qm 'Add the total'
 
-cat >>orders.py <<'END'
+{
+  printf 'import json\n\n_WIDTHS = {"name": 30, "price": 8}\n\n\n'
+  cat orders.py
+  cat <<'END'
 
 
 def receipt(order):
@@ -50,6 +53,8 @@ def _in_euros(cents):
 def _padded(name, width=30):
     return name[:width].ljust(width)
 END
+} >longer.py
+mv longer.py orders.py
 cat >>test_orders.py <<'END'
 
     def test_receipt(self):

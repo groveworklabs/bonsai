@@ -28,7 +28,7 @@ Run the tests that cover the change, before you edit anything, and count the lin
 - If one of them fails, stop and say so: nothing could then show that a cut is safe.
 - If no test reaches the code, say so, and cut only what plainly cannot change what the code does.
 
-Then look for functions and blocks that nothing uses yet, in uncommitted work that you did not write in this session. They may only be unfinished, and git could not give them back. Name each one before the first edit, leave it in, and ask about it after the other cuts, as for a whole file. The rest of the change is there to be cut, whoever wrote it.
+Then look for definitions and blocks that nothing uses yet, such as a function, a class or a constant, in uncommitted work that you did not write in this session. They may only be unfinished, and git could not give them back. Name each one before the first edit, leave it in even when you were asked to remove dead code, and ask about it after the other cuts, as for a whole file. The rest of the change is there to be cut, whoever wrote it.
 
 ## Cut
 
