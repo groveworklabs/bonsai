@@ -158,8 +158,14 @@ impl Repository<'_> {
         listed: &Listed,
         history: &mut History,
     ) -> Result<Vec<Loss>, Failure> {
-        self.top()?;
+        let top = self.top()?;
         let before = &listed.before;
+        // Below the top, `git add .` leaves what is in other folders.
+        let saved = if self.path().canonicalize().is_ok_and(|here| here == top) {
+            listed.saved
+        } else {
+            Takes::Nothing
+        };
         let unignored = || self.unignored();
         let (within, mut work, doubtful, why) = match &listed.form.destroys {
             Destroys::Changes(overwrite) => {
@@ -174,7 +180,7 @@ impl Repository<'_> {
                 let (work, doubtful, why) = self.overwritten(listed, &overwrite, history)?;
                 // Git keeps a change that is not staged, and no earlier part has staged one.
                 if overwrite.loses == Loses::Staged && !before.staged {
-                    return told(work, doubtful, why, listed.saved, unignored);
+                    return told(work, doubtful, why, saved, unignored);
                 }
                 (overwrite.paths, work, doubtful, why)
             }
@@ -221,7 +227,7 @@ impl Repository<'_> {
                 let kept = |option: &&String| !["-x", "-X"].contains(&option.as_str());
                 let options: Vec<_> = options.iter().filter(kept).cloned().collect();
                 let unignored = || self.cleaned(&options, paths);
-                let mut lost = told(work, doubtful, history.doubt(), listed.saved, unignored)?;
+                let mut lost = told(work, doubtful, history.doubt(), saved, unignored)?;
                 // Git keeps a file that it tracks.
                 if before.untracks {
                     let changed = Work {
@@ -237,7 +243,7 @@ impl Repository<'_> {
         if before.changed {
             work.changed.extend(self.changed(&within, Loses::All)?);
         }
-        told(work, doubtful, why, listed.saved, unignored)
+        told(work, doubtful, why, saved, unignored)
     }
 
     /// The files that `git clean` would remove now, with these options and paths.

@@ -764,7 +764,6 @@ fn the_question_says_what_an_earlier_part_may_have_saved() {
         "git stash save wip && git reset --hard",
         "git add -u && git commit -qm wip && git reset --hard",
         "git add -A && git commit -qm wip && git branch backup && git stash list && git reset --hard",
-        "git -C sub commit -qam wip && git -C sub reset --hard",
     ] {
         let expected = format!(
             "Bonsai's guard cannot tell whether this would {work}: an earlier part of the command may commit or stash \
@@ -868,6 +867,10 @@ fn the_question_says_which_new_files_an_earlier_part_may_have_saved() {
     ] {
         assert_eq!(question(command), expected, "{command}");
     }
+    // Below the top, it does not take what is in other folders.
+    let below = "git add . && git commit -qm wip && git clean -fd ..";
+    let (_, question) = ask(&folder.0.join("sub"), below).unwrap();
+    assert_eq!(question, sure("\"../notes/\""));
 }
 
 #[test]
