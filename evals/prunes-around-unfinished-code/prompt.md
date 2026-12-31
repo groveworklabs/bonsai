@@ -1,5 +1,5 @@
 ---
-description: Asked to simplify uncommitted work, it cuts what is too long and asks about the helpers that nothing calls yet.
+description: Asked to simplify uncommitted work, it cuts what is too long and asks about the constant and the helpers that nothing uses yet.
 plugins: ["../../plugin"]
 model: haiku
 max_turns: 40
