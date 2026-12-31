@@ -1,6 +1,6 @@
 {
   "name": "bonsai",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "One coherent set of skills, hooks and tools for a coding agent, across the whole development lifecycle.",
   "author": {
     "name": "Grovework Labs",

@@ -17,7 +17,7 @@ claude plugin install bonsai@bonsai
 
 Then start a new Claude Code session. `/bonsai` lists the skills, and `/bonsai <skill>` starts one.
 
-**Install the engine too: without it there is no guard,** and Bonsai does not ask before a git command destroys uncommitted work. In the new session, ask the agent to install Bonsai's engine. Bonsai has told it the command, which downloads one file from this repository's releases and checks it against a checksum in the plugin. There is an engine for Macs with Apple silicon and for Linux.
+**Install the engine too: without it there is no guard,** and Bonsai does not ask before a git command destroys work. In the new session, ask the agent to install Bonsai's engine. Bonsai has told it the command, which downloads one file from this repository's releases and checks it against a checksum in the plugin. There is an engine for Macs with Apple silicon and for Linux.
 
 **After an update of the plugin,** a newer engine may be needed. Until you install it, the guard runs the one you have, which may miss a git command that the new one asks about. The next session says so: ask the agent to install the engine, in the same way.
 
@@ -72,7 +72,7 @@ Of these, the front door, which lists the skills there are, `grow`, the seven te
 - **Four loops:** `seed` will take an idea to a product brief, `sprout` an idea to a spec and a detailed plan, `grow` a plan to tested and committed code, and `bloom` and `tend` will release software and keep it healthy.
 - **Stage and technique skills:** 33 skills in all will cover research, specs, architecture, plans, reviews, security audits, commits, debugging, testing first, and proving that work is done.
 - **Design:** `style` will carry 22 commands for shaping, critiquing and refining an interface, with a catalog of visual directions to start from.
-- **A guard:** the engine will have Claude Code ask before a destructive command would lose work, and refuse one from a subagent.
+- **A guard:** the engine has Claude Code ask before a destructive git command would lose work, and refuses it from a subagent.
 - **Design checks without a model:** the engine will flag mechanical defects such as contrast failures as the agent edits, and will measure a build against a mock the user approved.
 - **Live mode:** a user will select an element in their running app, compare three variants in place and accept one.
 

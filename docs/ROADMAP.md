@@ -59,6 +59,7 @@ flowchart LR
 - [#87](https://github.com/groveworklabs/bonsai/issues/87) — Refuse a pin with no checksums on the way to `main`
 - [#97](https://github.com/groveworklabs/bonsai/issues/97) — Publish engine 0.2.0 and move the pin to it
 - [#113](https://github.com/groveworklabs/bonsai/issues/113) — Keep the guard on after an update until the new engine is installed
+- [#115](https://github.com/groveworklabs/bonsai/issues/115) — Correct the guard's needless questions and untrue messages before 0.2.0
 
 ### Exit Criteria
 - In a test project, `/bonsai grow` carries a three-step plan to committed code on its own branch, and a new session resumes from the progress recorded in the plan.
