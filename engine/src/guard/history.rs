@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::commits::{Act, EVERY, full};
+use super::commits::{Act, EVERY, full, is_no};
 use super::forms::{Destroys, Loses, Push, Rebase, hides_word};
 use super::repository::{FAILED, Failure, Repository, first_few, instead, named, quoted};
 use super::{IN_VARIABLE, Listed, Loss};
@@ -502,6 +502,41 @@ impl<'a> History<'a> {
                 tip.fresh.push(number);
                 self.put(&place, tip);
             }
+            Act::Pulls { rebases, onto } => {
+                let mut tip = self.stands(there, &place)?;
+                let rebases = match rebases {
+                    Some(rebases) => *rebases,
+                    None => self.pulls_rebase(there, &place)?,
+                };
+                if rebases {
+                    let onto = self.resolve(there, &place, onto)?.unwrap_or_default();
+                    let own = match (tip.exact(), &onto.commit) {
+                        (Some(commit), Some(onto)) => {
+                            let own = ["--max-count=1", commit];
+                            let own = there.commits(&own, std::slice::from_ref(onto))?;
+                            !own.is_empty()
+                        }
+                        _ => true,
+                    };
+                    // With no commit of its own, it only goes forward.
+                    if own {
+                        tip = onto;
+                        tip.fresh.push(number);
+                    }
+                }
+                (tip.above, tip.made, tip.fetched) = (None, false, false);
+                self.put(&place, tip);
+            }
+            Act::Resumes => {
+                if let Some((name, onto)) = Repository::rebasing(&place) {
+                    let tip = Tip {
+                        commit: Some(onto),
+                        fresh: vec![number],
+                        ..Tip::default()
+                    };
+                    self.refs.insert(name, Some(tip));
+                }
+            }
             Act::Brings(names) => {
                 let mut tips = Vec::new();
                 for name in names {
@@ -573,8 +608,7 @@ impl<'a> History<'a> {
                 }
                 self.pruned |= self.repository.settings()?.iter().any(|(name, value)| {
                     let prunes = name.starts_with("remote.") && name.ends_with(".prune");
-                    let no = ["false", "no", "off", "0"].contains(&value.as_str());
-                    (name == "fetch.prune" || prunes) && !no
+                    (name == "fetch.prune" || prunes) && !is_no(value)
                 });
             }
             Act::Forgets { tags: true } => self.untagged = true,
@@ -675,6 +709,18 @@ impl<'a> History<'a> {
             let pushes = name.starts_with("remote.") && name.ends_with(".push");
             pushes || (name == "push.default" && value == "matching")
         }))
+    }
+
+    /// Whether a setting makes a pull rebase the branch that `HEAD` is on.
+    fn pulls_rebase(&mut self, there: &Repository, place: &str) -> Result<bool, Failure> {
+        let own = match self.head(there, place)? {
+            Head::On(name) => format!("branch.{}.rebase", short(&name)),
+            _ => String::new(),
+        };
+        let settings = there.settings()?;
+        let set = |wanted: &str| settings.iter().rev().find(|(name, _)| name == wanted);
+        let set = set(&own).or_else(|| set("pull.rebase"));
+        Ok(set.is_some_and(|(_, value)| !is_no(value)))
     }
 
     /// Every branch, and where the steps put it. One that they delete stays.

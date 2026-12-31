@@ -454,6 +454,13 @@ pub(super) enum Act {
     },
     /// Puts new commits in the place of those of `HEAD`'s branch.
     Rebases(Rebase),
+    /// Brings `HEAD`'s branch on, or rebases it onto the commit of this name. With no answer here, a setting says which.
+    Pulls {
+        rebases: Option<bool>,
+        onto: String,
+    },
+    /// Goes on with a rebase, which moves its branch when it ends.
+    Resumes,
     /// Puts `HEAD`, and the branch it is on, at a commit. When it `keeps` what it leaves, that is a change in the folder.
     Resets {
         to: String,
@@ -518,6 +525,11 @@ impl Act {
     pub(super) fn changes_files(&self) -> bool {
         self.lays_files() || matches!(self, Self::Brings(_) | Self::Rebases(_))
     }
+}
+
+/// Whether a setting with this value is off.
+pub(super) fn is_no(value: &str) -> bool {
+    ["false", "no", "off", "0"].contains(&value)
 }
 
 /// The name of a branch in full.
@@ -613,15 +625,7 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
                 },
             ]
         }
-        "pull" => {
-            let mut acts = fetches(call, &before);
-            acts.push(Act::Advances {
-                branch: None,
-                holds: Vec::new(),
-            });
-            acts
-        }
-        "fetch" => fetches(call, &before),
+        "fetch" | "pull" => fetches(call, &before),
         "remote" => match before.first() {
             Some(&("remove" | "rm" | "prune")) => vec![Act::Forgets { tags: false }],
             // Alone, it only names the remote.
@@ -635,6 +639,7 @@ pub(super) fn acts(call: &Call) -> Vec<Act> {
             _ => Vec::new(),
         },
         "rebase" => match rebase(&call.arguments) {
+            None if has(&["--continue", "--skip"]) => vec![Act::Resumes, Act::Strays],
             None => vec![Act::Strays],
             Some(rebase) => {
                 let switch = rebase.branch.clone().map(|to| Act::Switches {
@@ -839,7 +844,22 @@ fn fetches(call: &Call, before: &[&str]) -> Vec<Act> {
         acts.push(Act::Forgets { tags: true });
     }
     if call.subcommand == "pull" {
+        // The last one counts.
+        let says = given.options.iter().rev().find_map(|(name, value)| {
+            if *name == "r" || is(name, "--rebase") {
+                Some(!value.is_some_and(is_no))
+            } else {
+                is(name, "--no-rebase").then_some(false)
+            }
+        });
+        // It then rebases nothing, whatever the settings say.
+        let forward = given.has("", "--ff-only").then_some(false);
+        let onto = brings.first().cloned();
         acts.push(Act::Brings(brings));
+        acts.push(Act::Pulls {
+            rebases: forward.or(says).or(call.settings.then_some(true)),
+            onto: onto.unwrap_or_else(|| UNKNOWN.to_string()),
+        });
     }
     acts
 }

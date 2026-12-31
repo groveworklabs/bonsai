@@ -1153,6 +1153,19 @@ impl Repository<'_> {
         operations.find_map(|(file, name)| place.join(file).exists().then_some(name))
     }
 
+    /// The full name of the branch that a rebase under way in that work tree is for, and the commit it goes on top of.
+    pub(super) fn rebasing(place: &str) -> Option<(String, String)> {
+        let place = Path::new(place.trim_end_matches('\n'));
+        let read = |folder: &str, name: &str| {
+            let mut text = String::new();
+            let file = std::fs::File::open(place.join(folder).join(name)).ok()?;
+            file.take(LARGEST_LISTING).read_to_string(&mut text).ok()?;
+            Some(text.trim_end().to_owned())
+        };
+        let mut folders = ["rebase-merge", "rebase-apply"].into_iter();
+        folders.find_map(|folder| Some((read(folder, "head-name")?, read(folder, "onto")?)))
+    }
+
     /// What a git command prints. A listing longer than the guard reads is a failure, because what is cut off may matter.
     pub(super) fn git(&self, arguments: &[&str]) -> Result<String, Failure> {
         let answer = self.search(arguments);

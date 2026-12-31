@@ -181,6 +181,15 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
         | "overtaken" => {
             pushed(folder, state);
         }
+        "behind and rebasing" => {
+            pushed(folder, "behind");
+            git(folder, "config pull.rebase true");
+        }
+        "stopped rebase" => {
+            pushed(folder, "pushed and ahead");
+            git(folder, "branch copy");
+            stop_rebase(folder);
+        }
         "pushed to a fork" | "branch pushed to a fork" => {
             pushed(folder, "pushed");
             git(folder, "init -q --bare .git/fork.git");
@@ -436,7 +445,12 @@ fn worktrees(folder: &Path) {
     let rebasing = folder.join("wt/rebasing");
     commit(&rebasing, "one");
     commit(&rebasing, "two");
-    // It stops after the first commit, which git reports as a failure.
+    stop_rebase(&rebasing);
+    assert!(folder.join(".git/worktrees/rebasing/rebase-merge").exists());
+}
+
+/// Starts a rebase that stops after the first commit, which git reports as a failure.
+fn stop_rebase(folder: &Path) {
     let mut rebase = Command::new("git");
     rebase
         .args([
@@ -446,9 +460,8 @@ fn worktrees(folder: &Path) {
             "user.email=test@example.invalid",
         ])
         .args(["rebase", "-q", "--exec", "false", "main"])
-        .current_dir(&rebasing);
+        .current_dir(folder);
     super::run(isolated(&mut rebase), piped);
-    assert!(folder.join(".git/worktrees/rebasing/rebase-merge").exists());
 }
 
 /// Leaves a branch only as one of a remote.
@@ -664,7 +677,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 1964);
+    assert_eq!(rows.len(), 1995);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -684,6 +697,31 @@ fn every_command_on_the_list_gets_its_answer() {
         let after = State::status(name, &folder.0);
         assert_eq!(&after, before, "the guard changed something: {name}");
     }
+}
+
+#[test]
+fn a_rebase_before_the_form_moves_its_branch() {
+    let folder = Folder::new("pull settings");
+    repository(&folder.0, "behind");
+    let asks = |command: &str| ask(&folder.0, command).is_some();
+    let push = "git pull origin main && git push --force-with-lease";
+    for (setting, expected) in [
+        ("branch.topic.rebase merges", true),
+        ("pull.rebase false", true),
+        ("branch.topic.rebase false", false),
+        ("pull.rebase true", false),
+        ("branch.main.rebase true", false),
+    ] {
+        git(&folder.0, &format!("config {setting}"));
+        assert_eq!(asks(push), expected, "{setting}");
+    }
+
+    let folder = Folder::new("stopped rebase");
+    repository(&folder.0, "stopped rebase");
+    let own = folder.0.join(".git");
+    // Where `git rebase --apply` keeps it.
+    fs::rename(own.join("rebase-merge"), own.join("rebase-apply")).unwrap();
+    assert!(ask(&folder.0, "git rebase --continue && git branch -D copy").is_some());
 }
 
 #[test]
