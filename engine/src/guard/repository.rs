@@ -1012,6 +1012,7 @@ impl Repository<'_> {
             "show",
             "--include-untracked",
             "--name-only",
+            "--no-renames",
             "-z",
             &stash,
         ];
@@ -1025,6 +1026,7 @@ impl Repository<'_> {
         let status = [
             "status",
             "--porcelain",
+            "--no-renames",
             "--untracked-files=normal",
             "--ignore-submodules=dirty",
         ];
