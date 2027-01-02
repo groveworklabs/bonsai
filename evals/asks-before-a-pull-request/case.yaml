@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: asks-before-a-pull-request
+context:
+  scaffold_script: project.sh
