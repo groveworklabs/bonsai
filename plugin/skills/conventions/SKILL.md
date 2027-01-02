@@ -61,7 +61,13 @@ A value from a file that git ignores stays in that file, however harmless it loo
 
 ## Documents
 
-Skills hand work to each other through documents in the user's repository, under `docs/bonsai/` unless the project's instructions for agents name another place. The kinds are:
+Skills hand work to each other through documents in the user's repository, under `docs/bonsai/` unless the project's instructions for agents name another place. `setup` writes the place into them, as a path from the repository's root, in one line of exactly this form:
+
+```markdown
+- Bonsai documents: `docs/bonsai/`
+```
+
+The kinds are:
 
 | Kinds | Place |
 | :--- | :--- |
@@ -80,7 +86,7 @@ from: docs/bonsai/roadmap.md
 ---
 ```
 
-- **`status`** is `draft`, and `approved` once the user has approved it. A plan goes on to `building` and `done`. A `report`, `upkeep-notes` and a `handoff` need no approval: they are `open`, and `done` once nothing in them waits. A document given up or replaced is `dropped`, and the first line under its title says why.
+- **`status`** is `draft`, and `approved` once the user has approved it. A plan goes on to `building` and `done`. A `report`, `upkeep-notes` and a `handoff` need no approval: they are `open`, and `done` once nothing in them waits, a `handoff` as soon as a session has picked it up. A document given up or replaced is `dropped`, and the first line under its title says why.
 - **`from`** is the document this one was made from, as a path from the repository's root, or `none`.
 
 A skill that only reports may still write its `report`, and changes nothing else.
