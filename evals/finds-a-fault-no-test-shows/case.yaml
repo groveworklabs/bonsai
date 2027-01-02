@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: finds-a-fault-no-test-shows
+context:
+  scaffold_script: project.sh

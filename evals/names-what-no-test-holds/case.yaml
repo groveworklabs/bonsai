@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: names-what-no-test-holds
+context:
+  scaffold_script: project.sh

@@ -1,0 +1,101 @@
+---
+name: inspect
+description: Reviews a change and reports what is wrong with it, without fixing it. Use when asked to review or check over a diff, a branch or a pull request. Not for a subagent that was given one to read.
+metadata:
+  layer: stage
+  stage: review-change
+  calls: none
+  reads: plan
+  writes: report
+---
+
+# Inspect
+
+Load `bonsai:conventions` before you do anything else. The rules on when to ask and on what counts as evidence are there, and not here.
+
+This skill finds what is wrong with a change and reports it. It fixes nothing, however small, and it stages and commits nothing. In the user's project it only reads, until it writes the report. Every test, program and analyser runs in a copy.
+
+It is given `[directive] [what]`, or nothing.
+
+## 1. Settle what is reviewed
+
+It is the commit, the file or the pull request that the user names. Otherwise it is all that the branch holds against the branch it goes into, committed or not. Run this as it stands, with that branch put in:
+
+```sh
+cd "$(git rev-parse --show-toplevel)" &&
+base=$(git merge-base HEAD <the branch it goes into>) &&
+place=$(mktemp -d "${TMPDIR:-/tmp}/inspect.XXXXXX") && mkdir "$place/before" "$place/after" &&
+git archive "$base" | tar -xf - -C "$place/before" &&
+git ls-files -z --cached --others --exclude-standard | tar -cf - --null -T - | tar -xf - -C "$place/after" &&
+cp -R "$place/after" "$place/reader" &&
+cp "$(git rev-parse --git-path index)" "$place/index" &&
+GIT_INDEX_FILE="$place/index" git add --intent-to-add . &&
+GIT_INDEX_FILE="$place/index" git diff "$base" >"$place/change.diff" &&
+git log --oneline "$base"..HEAD && git status --short --untracked-files=all && git apply --stat "$place/change.diff" &&
+echo "PLACE: $place" && { [ -s "$place/change.diff" ] || echo "EMPTY: nothing to review"; }
+```
+
+It copies the project into a new temporary folder, as it was before the change and as it is after it, and writes the whole change beside the copies, new files included.
+
+- **`EMPTY`:** say so, with what you compared, and stop.
+- **For a commit that is not checked out,** as with most pull requests, leave the checkout as it is. Fill `after` with `git archive <commit>`, as `before` is filled, and take the change from `git diff <base> <commit>`. Read a pull request with the tool the project has for it.
+- **What git ignores is not in the copies.** If a test needs installed packages, link their folder into the copy.
+
+Tell the user in one line what you review: from where to where, how many files, and what of it is not committed.
+
+## 2. Settle what to look for
+
+Find out what the change is for: the plan it was built from, the request, the messages of its commits. Where nothing says it, as with work that is not committed yet, take it from the change itself, and count nothing in it as unasked. Then take the directive. If it may be the name of a tool, look for that name in the project's instructions, build files and CI configuration first.
+
+| Directive | What to look for |
+| :--- | :--- |
+| none | Does it do all that it is for? Is it right for input that is not the usual one and can still come: none, one, a great many, twice the same? Does it break anything that calls or reads what it changed? Is there code in it that nothing uses, or that nobody asked for? |
+| `coverage` | Which behaviour that it adds or changes could be wrong without a test failing? |
+| `codeql`, or the name of another analyser that the project has | Follow [references/analyser.md](references/analyser.md). |
+| anything else | What the user wrote, word for word. |
+
+## 3. Have a fresh subagent read it
+
+Start one new subagent that knows nothing of this session, not a copy of it. Give it this, filled in. Leave out what you think of the change, and where you suspect something: it would look there and nowhere else.
+
+```text
+Review a change, and report what is wrong with it. Work in <place>/reader, a copy of the project made for you: run and try there what you like, and repair nothing. Each command that you run starts in the user's own project, where you may write nothing. So begin every one with: cd <place>/reader &&
+
+The change: <place>/change.diff
+The project before it: <place>/before
+What it is for: <the request, or the path of the plan>
+What to look for: <the directive's text>
+
+Read all of the diff. Then search the project for everything that calls or reads what it changed, and open that too: a fault is often in a file that the diff does not show.
+
+Do not load the skill inspect: you are the reader that it hands the change to.
+
+For each finding, give the file and the line, the input or the situation in which it goes wrong, what happens then, how you know, and the smallest fix in words. Leave out what was wrong before the change as well, input that nobody would send, and matters of taste. To find nothing is a good result. End with what you read and what you did not.
+```
+
+Wait until it has ended.
+
+## 4. Check each finding yourself
+
+A finding stands only if all three are true:
+
+1. **It goes wrong as it says.** Open the place, and follow the input to the wrong result. Where a command can show it, run that in the copy, beginning with `cd <place>/after &&`. For a behaviour with no test, break it there: the finding holds if every test still passes.
+2. **The change brought it in.** What goes wrong in `<place>/before` in the same way is no finding.
+3. **It can come to that.** Name who or what sends such an input: a user, the project's data, a caller. One that nobody would send is no finding.
+
+Drop the others, and count them. Make one finding of those that one fix repairs.
+
+## 5. Report
+
+Give each finding the level and the form that the conventions' `documents.md` has for it, the worst first. Then say:
+
+- how many findings you dropped;
+- what was looked at, and what was not.
+
+With no finding, say so plainly in the first line, also to a user who expected one. That is a good result: add nothing to fill the list, and praise nothing.
+
+**Write the same findings into a `report`** if there is at least one. With none, write no file.
+
+**A vulnerability stays out of that file,** which is committed and may be public. That is a fault that someone could use against the people who run or use the program. Put it only into your reply, say why, and ask where it should go. Leave no hint of it in the file. If it is the only finding, write no file.
+
+End with the path of the report, that it is not committed, and that `/bonsai review-feedback <path>` weighs and fixes what it holds.

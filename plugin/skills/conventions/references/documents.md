@@ -13,9 +13,32 @@ After its header, every document has a title and a few lines that say what it is
 | `plan` | See below. |
 | `design-notes` | The visual decisions that last, such as colours, type and spacing, with their values. Then one section for each screen. |
 | `mock` | The picture's file, which lies beside the document under the same name. The screen it shows, the width it was approved for, who approved it and when, and what was measured against it. |
-| `report` | What was looked at, at which commit, and how. Each finding with its place, its evidence, how much it matters and what was done about it: `open`, `fixed`, `deferred` or `declined`, with the reason. Where the report settles a question, the question, the answer and the evidence instead of findings. What was not checked. |
+| `report` | What was looked at, at which commit, and how. Its findings, each in the form below. Where the report settles a question, the question, the answer and the evidence instead of findings. What was not checked. |
 | `upkeep-notes` | Three lists: shortcuts put off, with the file and the limit of each; things to remove; and what a look back decided. |
 | `handoff` | The goal, what is done, what is not, and the next action. The branch, the worktree and the uncommitted files that hold the work. The questions still open. |
+
+## The findings of a report
+
+Each finding has a section of its own, the worst first:
+
+```markdown
+## 1. An order without an address stops the export
+
+- Level: must
+- Place: `src/csv.ts:41`
+- What goes wrong: with an order that has no address, `toCsv` throws, and the user gets no file.
+- Shown by: `node export.js orders/no-address.json` ends with `TypeError: Cannot read properties of undefined`.
+- Fix: leave the column empty when the order has no address.
+- State: open
+```
+
+**Level** says what happens if nobody acts:
+
+- `must`: someone who uses it gets a wrong result, a crash or a loss, or it does not do what was asked for. It is dealt with before the change is merged.
+- `should`: nothing goes wrong for them now, but it will once the code changes again, such as a behaviour that no test holds.
+- `could`: nobody would notice, such as code that could go.
+
+**State** is `open`, `fixed`, `deferred` or `declined`. After the last three comes a colon and the reason: what was changed, why it waits, or what shows that it does not hold.
 
 ## The plan
 

@@ -57,7 +57,7 @@ A value from a file that git ignores stays in that file, however harmless it loo
 - Give the user the command and the output lines that decide it, without private values. Report a failure as a failure.
 - A subagent's report is a claim, and so is your own look. Run the command yourself. Where no command can show it, tell the user what to look at: their word is the proof.
 - Name what you did not check, and say "not checked" and why.
-- To try something out by breaking or changing what works, such as a line that a test should cover, change a copy of the project in a temporary folder, without its `.git`, and not the user's files. Where it shows only in the project, first save the file outside it and tell the user where. Afterwards undo your own edit, not with git, which would also take back changes that are not committed yet, and compare the file with the one you saved.
+- To try something out by breaking or changing what works, such as a line that a test should cover, change a copy of the project in a temporary folder, without its `.git`, and not the user's files. Begin with `copy=$(mktemp -d "${TMPDIR:-/tmp}/copy.XXXXXX") &&`: a plain `mktemp -d` fails in a Mac's sandbox, and the rest then runs in the project. Where it shows only in the project, first save the file outside it and tell the user where. Afterwards undo your own edit, not with git, which would also take back changes that are not committed yet, and compare the file with the one you saved.
 
 ## Documents
 
