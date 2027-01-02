@@ -4,7 +4,9 @@ Every piece of work has its documents, and their headers say how far it is. You 
 
 ## 1. Look
 
-Before you look at any file, run exactly this, from its first line to its last, with nothing added and no other shell around it. Only if the project is in another folder than you are, `cd <that folder>` goes above it: from here it would look at another repository, or at none. Do not look by hand in its place: you would find the copy of a document that lies here, and miss the newer one on another branch.
+Before you look at any file, run exactly this, from its first line to its last, with nothing added and no other shell around it. There is one exception: if the user's project is in a folder below or beside the one you are in, the first line is `cd <that folder>`. Without it the look is at another repository, or at none.
+
+Do not look by hand in its place: you would find the copy of a document that lies here, and miss the newer one on another branch.
 
 ```sh
 root=$(git rev-parse --show-toplevel) && cd "$root" || exit
