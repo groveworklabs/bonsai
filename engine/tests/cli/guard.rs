@@ -1514,14 +1514,6 @@ fn what_the_guard_cannot_read_is_asked_about() {
     let long = input(&harmless((64 << 10) + 1), &folder.0, true);
     assert_eq!(decision(&long.to_string()).0, "deny");
 
-    // Each form goes through all the parts before it, in every way they may go.
-    let parts = "git merge x; ".repeat(5)
-        + &"git commit -m x && git branch -f a && ".repeat(1_500)
-        + "git status";
-    let (answer, reason) = within(Duration::from_millis(1950), || ask(&folder.0, &parts)).unwrap();
-    assert_eq!(answer, "ask");
-    assert!(reason.contains("takes too long to follow"), "{reason}");
-
     // Text under the cap that nests, or that costs more to follow the longer it gets.
     let doubled: Vec<_> = (0..60).map(|n| format!("A{}=$A{n}$A{n}", n + 1)).collect();
     let doubled = format!("A0=xxxxxxxx;{}", doubled.join(";"));
@@ -1553,6 +1545,19 @@ fn what_the_guard_cannot_read_is_asked_about() {
     assert_eq!(decision(no_folder).0, "ask");
     let gone = input("git reset --hard", &folder.0.join("gone"), false);
     assert_eq!(decision(&gone.to_string()).0, "ask");
+}
+
+#[test]
+fn a_command_that_takes_too_long_to_follow_is_asked_about_in_time() {
+    let folder = Folder::new("long");
+    repository(&folder.0, "clean");
+    // Each form goes through all the parts before it, in every way they may go.
+    let parts = "git merge x; ".repeat(5)
+        + &"git commit -m x && git branch -f a && ".repeat(1_500)
+        + "git status";
+    let (answer, reason) = within(Duration::from_millis(1950), || ask(&folder.0, &parts)).unwrap();
+    assert_eq!(answer, "ask");
+    assert!(reason.contains("takes too long to follow"), "{reason}");
 }
 
 #[test]
