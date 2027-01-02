@@ -17,11 +17,11 @@ claude plugin install bonsai@bonsai
 
 Then start a new Claude Code session. `/bonsai` lists the skills, and `/bonsai <skill>` starts one.
 
-**Install the engine too: without it there is no guard,** and Bonsai does not ask before a git command destroys work. In the new session, ask the agent to install Bonsai's engine. Bonsai has told it the command, which downloads one file from this repository's releases and checks it against a checksum in the plugin. There is an engine for Macs with Apple silicon and for Linux.
+**Install the engine too: without it there is no guard,** and Bonsai does not ask before a git command destroys work. In the new session, type `/bonsai setup`. Once you agree, it downloads one file from this repository's releases and checks it against a checksum in the plugin. It also looks at the project, and offers to note in its instructions for agents where Bonsai's documents go. There is an engine for Macs with Apple silicon and for Linux.
 
-**After an update of the plugin,** a newer engine may be needed. Until you install it, the guard runs the one you have, which may miss a git command that the new one asks about. The next session says so: ask the agent to install the engine, in the same way.
+**After an update of the plugin,** a newer engine may be needed. Until you install it, the guard runs the one you have, which may miss a git command that the new one asks about. The next session says so: type `/bonsai setup` again.
 
-If the agent says on one of these machines that this copy of the plugin has no engine to install, the copy is older than the first engine. Run `claude plugin marketplace update bonsai`, uninstall the plugin and install it again, because an update of the plugin does not bring the engine. Then start a new session and ask again.
+If `/bonsai setup` says on one of these machines that this copy of the plugin has no engine to install, the copy is older than the first engine. Run `claude plugin marketplace update bonsai`, uninstall the plugin and install it again, because an update of the plugin does not bring the engine. Then start a new session and type it again.
 
 **To turn the guard off,** run `/config`, find `Guard` and switch it off; the same row switches it on again. It counts from the next command on, and the next session tells the agent. While it is off, nothing asks before a git command destroys work, and a subagent is no longer refused. After you switch it on, start a new session: it says so if the engine is missing. The guard is on until you turn it off, so the note about an option that is not set yet, which the install prints, needs nothing from you.
 
@@ -46,7 +46,7 @@ Bonsai is one system for the same ground and the stages the three leave out, fro
 
 ## Architecture
 
-Bonsai is a catalog of skills written as Markdown, five hooks, and one engine program that the hooks and the design skill call. It runs no service, and keeps its documents in the user's own repository.
+Bonsai is a catalog of skills written as Markdown, five hooks, and one engine program that the hooks, `setup` and the design skill call. It runs no service, and keeps its documents in the user's own repository.
 
 ```mermaid
 flowchart LR
@@ -66,7 +66,7 @@ The skills are text the agent reads. The engine does the work a model should not
 
 ## Core Capabilities (`v1.0.0` Scope)
 
-Of these, the front door, which lists the skills there are, `grow`, `spec`, `architecture`, the seven technique skills and the guard for git commands exist so far. At `v1.0.0`:
+Of these, the front door, which lists the skills there are, `grow`, `spec`, `architecture`, the seven technique skills, `setup` and `handoff`, and the guard for git commands exist so far. At `v1.0.0`:
 
 - **One front door:** `/bonsai` will list the catalog and say which skill fits the project's current state, and `/bonsai <skill>` will start one.
 - **Four loops:** `seed` will take an idea to a product brief, `sprout` an idea to a spec and a detailed plan, `grow` a plan to tested and committed code, and `bloom` and `tend` will release software and keep it healthy.

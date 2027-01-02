@@ -2,7 +2,7 @@
 # Prints the standing rules for a hook, says when the engine cannot be run or an earlier one is at work, and hands a
 # hook's input to the engine's guard. A hook never fails a session, so all three hooks exit with success whatever
 # happened.
-# `install` downloads the engine. Nothing else here may touch the network.
+# `health` says whether the engine runs. `install` downloads it, and nothing else here may touch the network.
 
 dir=$(dirname "$0")
 
@@ -148,6 +148,32 @@ quoted() {
   printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
+# Says whether the pin's engine runs, and if not, what is wrong and what helps. Succeeds only when it runs.
+engine_state() {
+  if ! { find_engine && right_version; }; then
+    echo "Bonsai's engine is not installed, is out of date or cannot be run, so its guard is off: Bonsai does not ask before a git command destroys work."
+  elif [ "$running" != "$version" ]; then
+    printf '%s\n' "This version of Bonsai needs engine $version, which is not installed. Until it is, Bonsai's guard runs engine $running, and may miss a git command that $version asks about."
+  else
+    printf '%s\n' "Bonsai's engine $version runs."
+    return 0
+  fi
+  # Installing helps only when the installed engine is the one that would run.
+  case $source in
+    variable) echo "BONSAI_ENGINE names the engine to run, so the user must correct it or unset it." ;;
+    beside) printf '%s\n' "The engine to run is $(quoted "$dir/bonsai"), so the user must rebuild it or remove it." ;;
+    cache)
+      if [ -z "$pinned" ]; then
+        echo "This copy of the plugin has no engine to install on this machine."
+      elif [ -n "$cache" ]; then
+        # shellcheck disable=SC2016 # The backquotes mark what the user can type.
+        echo 'If the user agrees, install it with `/bonsai setup`.'
+      fi
+      ;;
+  esac
+  return 1
+}
+
 case $1 in
   session-start)
     cat "$dir/standing-rules.md"
@@ -155,25 +181,7 @@ case $1 in
     if guard_off; then
       printf '\n%s\n' "Bonsai's guard is turned off by its setting: Bonsai does not ask before a git command destroys work. Before you run one that could, look at what would be lost, and ask first as the rules above say. Do not change the setting unless the user asks you to."
     else
-      if ! { find_engine && right_version; }; then
-        printf '\n%s\n' "Bonsai's engine is not installed, is out of date or cannot be run, so its guard is off: Bonsai does not ask before a git command destroys work."
-      elif [ "$running" != "$version" ]; then
-        printf '\n%s\n' "This version of Bonsai needs engine $version, which is not installed. Until it is, Bonsai's guard runs engine $running, and may miss a git command that $version asks about."
-      else
-        source=''
-      fi
-      # Installing helps only when the installed engine is the one that would run.
-      case $source in
-        variable) echo "BONSAI_ENGINE names the engine to run, so the user must correct it or unset it." ;;
-        beside) printf '%s\n' "The engine to run is $(quoted "$dir/bonsai"), so the user must rebuild it or remove it." ;;
-        cache)
-          if [ -z "$pinned" ]; then
-            echo "This copy of the plugin has no engine to install on this machine."
-          elif [ -n "$cache" ]; then
-            printf '%s\n' "If the user agrees, install it with: $(quoted "$0") install"
-          fi
-          ;;
-      esac
+      state=$(engine_state) || printf '\n%s\n' "$state"
     fi
     exit 0
     ;;
@@ -193,6 +201,10 @@ case $1 in
       [ -z "$decision" ] || printf '%s\n' "$decision"
     fi
     exit 0
+    ;;
+  health)
+    engine_state
+    exit
     ;;
   install)
     read_pin
@@ -224,7 +236,7 @@ case $1 in
     echo "Bonsai's engine $version is installed in $cache."
     ;;
   *)
-    echo "usage: launcher session-start | subagent-start | guard | install" >&2
+    echo "usage: launcher session-start | subagent-start | guard | health | install" >&2
     # Not 2, which tells Claude Code to block what the hook runs before.
     exit 1
     ;;
