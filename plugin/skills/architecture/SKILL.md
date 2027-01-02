@@ -33,7 +33,7 @@ Find out what tells the ways apart, in this order, because an early answer can r
 3. **What it has to fit into:** where it runs, who looks after it, and what may be added: a dependency, a service, money.
 4. **What is likely to change,** and what would then be hard to undo.
 
-After each answer, go through them again. Where only trying something out settles a point, load `bonsai:prototype`.
+After each answer, go through them again. Where only trying something out settles a point, load `bonsai:prototype`. When nothing is open, go on to section 3, also when the answers seem to leave one way: the user has not seen the ways yet.
 
 ## 3. Show the ways
 
@@ -50,6 +50,8 @@ Recommend one, with the reason from the user's own answers. Then ask, and wait, 
 If the user had decided before this skill started, show no ways. Say what the decision breaks, if it does, and go on.
 
 ## 4. Write the draft
+
+Start here only once the user has chosen from the ways that you showed, or if they had decided before.
 
 ```markdown
 # Where the thumbnails are made
@@ -83,7 +85,7 @@ More than one picture a second is uploaded.
 
 **Where the project keeps records of its own,** the new one goes there, in the project's form and under its next number, below the header that the conventions ask for. If its instructions for agents do not name that place, ask, and recommend it: nobody looks in two places for a decision.
 
-The draft is finished when nothing in it is open. A loop skill that loaded this one may do something with it here, such as have it reviewed. Otherwise go straight on.
+Ask now about whatever is still open: a finished draft has no open point. A loop skill that loaded this one may do something with it here, such as have it reviewed. Otherwise go straight on.
 
 ## 5. Ask for approval
 

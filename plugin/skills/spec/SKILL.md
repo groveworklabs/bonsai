@@ -23,11 +23,11 @@ A spec says what must be true once one change is made, so that whoever plans or 
 
 Begin your first message with what you found that the user may not know, each with its place: what exists already, a limit, and above all what the request contradicts.
 
-**One spec holds one change.** If the request holds several that could each stand alone, name each in a line, say which you would take first and why, and ask which comes first. Ask nothing about the others yet.
+**One spec holds one change.** If the request holds several that could each stand alone, name each in a line, say which you would take first and why, and ask which comes first. End there: every other question waits for that answer, also those about the one that you would take.
 
 ## 2. Ask
 
-Go through these in this order, because an early answer can make the later ones needless. Leave out what is settled and what this change does not have.
+Go through these in this order, because an early answer can make the later ones needless. Leave out what is settled and what this change does not have. Ask nothing about how it is built, such as tables, files and functions: that is decided after the spec.
 
 1. **What it is for:** who needs it, what they do today and what is wrong with that.
 2. **What it does:** the usual case from its start to its end, with real values: what goes in, what comes out, who sees it and where.
@@ -84,5 +84,7 @@ Commit nothing and build nothing.
 
 1. Edit that file, and write no second one. What it settles stays settled: ask only about what is new, and about what goes against it.
 2. Set `status: draft` in the same edit.
-3. Look for a plan that was made from it: its `from` names the spec. Leave the plan as it is.
-4. Show each line that changed, as it was and as it is. Name the plan, and say which of its steps are wrong now. Then go on with the end of section 3, and with section 4.
+3. Look for a plan that was made from it: its `from` names the spec. Change nothing in the plan, and do not offer to.
+4. Put this before the whole text in section 4, or before your questions if there are any:
+   - each line that changed, as it was and as it is now, the lines that are gone among them;
+   - the plan, and which of its steps are wrong now.
