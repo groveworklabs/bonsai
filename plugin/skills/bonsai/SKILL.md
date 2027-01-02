@@ -1,27 +1,29 @@
 ---
 name: bonsai
-description: Lists Bonsai's skills, or loads the one that is named. Use when the user types /bonsai, names a Bonsai skill to start, or asks which Bonsai skills there are.
+description: Says where the project stands and what comes next, lists Bonsai's skills, or loads the one named. Use on /bonsai, and when asked where we were, what is next, what to do now or which skills there are.
 metadata:
   layer: front-door
   stage: none
   calls: any
-  reads: none
+  reads: spec decision-record plan report handoff
   writes: none
 ---
 
 # Bonsai
 
-This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists the skills, and does no other work itself. A leading `/` or `bonsai:` on the first word is not part of the skill's name.
+This skill is given `<skill> [argument]`, or nothing. It loads a skill, or says what comes next and lists the skills. It does no other work itself. A leading `/` or `bonsai:` on the first word is not part of the skill's name.
 
-**When the first word is a skill in the table below,** load that skill, under its full name `bonsai:<skill>`. Give it everything after the first word as its argument, word for word, and follow it. When the word is `bonsai`, list the skills instead.
+**When the first word is a skill in the table below,** load that skill, under its full name `bonsai:<skill>`, before you look at anything. Give it everything after the first word as its argument, word for word, and follow it. When the word is `bonsai`, take it as nothing given.
 
-**When nothing was given,** list the skills: show each layer in the order of the table, with its skills and their one line each, and say that `/bonsai <skill> [argument]` starts one. Then stop.
+**When nothing was given,** read [references/what-comes-next.md](references/what-comes-next.md), and say what comes next as it says there. Below that, list the skills: show each layer in the order of the table, with its skills and their one line each, and say that `/bonsai <skill> [argument]` starts one. Then stop: the user starts the next skill.
 
-**When the first word is not in the table,** say that Bonsai has no skill of that name, and list the skills in the same way. Do not pick another skill in its place.
+**When the user asked what comes next or where they were,** in whatever words, do the same without the list, and say that `/bonsai` shows it.
+
+**When the first word is neither,** say that Bonsai has no skill of that name, and list the skills in the same way. Do not pick another skill in its place.
 
 | Layer | Skill | What it does |
 | :--- | :--- | :--- |
-| front-door | `bonsai` | Lists the skills, or loads the one you name. |
+| front-door | `bonsai` | Says what comes next and lists the skills, or loads the one you name. |
 | conventions | `conventions` | States how a Bonsai skill asks, stops, proves its work and writes documents. |
 | loop | `grow` | Builds an approved plan step by step, to tested and committed code. |
 | stage | `spec` | Writes what one change must do, or refines a spec that exists. |

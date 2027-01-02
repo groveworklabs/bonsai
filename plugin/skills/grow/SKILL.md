@@ -5,7 +5,7 @@ metadata:
   layer: loop
   stage: implement
   calls: worktree test-first prune prove commit diagnose
-  reads: plan
+  reads: plan spec
   writes: plan
 ---
 
@@ -17,9 +17,10 @@ Build the plan on a branch of its own. It has made the decisions, and what it le
 
 ## 1. Find the plan
 
-It is the one you were given, or else the one whose status is `approved` or `building`. If there are several, ask which. Look for its latest copy on every branch, as `documents.md` says, and read all of it.
+It is the one you were given, or else the one whose status is `approved` or `building`. If there are several, ask which. Look for its latest copy on every branch, as `documents.md` says, and read all of it. If no branch has a plan, say so, name `/bonsai sprout`, and stop.
 
 - **A `draft` is not built,** also when the user asks for it: they may not know that it is one. Ask for their approval in section 3.
+- **A spec, or an idea without steps, is no plan,** and you write none for it: the user has not seen how it would be built. Say that `/bonsai sprout <file>` makes the plan, and stop.
 - **A plan in another format,** such as the user's own list, you first write anew in Bonsai's, as a `draft` whose `from` names the original. Leave the original as it is, and out of every commit. Ask for its approval in section 3, as `documents.md` says.
 - **`done` or `dropped`:** say so, and stop.
 
@@ -29,6 +30,7 @@ If that copy is `building`, first switch to its branch as `documents.md` says. T
 
 Go through every step with no tick. Open each file it names and all that its proof runs, and note all that does not fit:
 
+- a `draft` of the spec that `from` names: it was changed after the plan, or never approved. They can settle it first with `/bonsai spec <file>`, or have the plan built as it stands;
 - a file that is `changed` or `removed` and is not there, or `new` and is there already;
 - a name that something else has already, or a step whose change is there already;
 - a step that needs a later one, or a file or a decision that it does not name;
@@ -85,5 +87,13 @@ Merge nothing, push nothing, leave the checkout on the branch, and tell the user
 
 - the branch, and that it is neither merged nor pushed;
 - each step with its commit, and what its proof printed;
-- what was not checked, and that nobody but you has reviewed the code;
-- if you made a worktree: its path, and that they can ask you to remove it once the branch is merged. Leave it there, and ask nothing. If you copied the plan or another document into it, say too that each old copy in the other checkout stops the merge there until they move it away.
+- what was not checked;
+- if you made a worktree: its path. Leave it there, and ask nothing.
+
+Then name what comes next, as the last lines:
+
+```markdown
+**Next:** `/bonsai inspect feat/csv-export`, because nobody but this session has seen the code: a fresh reader looks for what is wrong with it.
+
+After that, `/bonsai finish feat/csv-export` merges the branch, opens a pull request, keeps it or discards it. It also asks about the worktree, and about old copies of the plan that are in the way.
+```

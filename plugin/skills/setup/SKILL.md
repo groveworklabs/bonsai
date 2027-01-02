@@ -85,4 +85,4 @@ Then run `health` again and show what it says. If the install fails, show what i
 
 Write the section as you showed it, and leave the rest of the file as it is.
 
-End with what you changed, and what the user said no to and what that leaves off. Make no commit, and say so.
+End with what you changed, and what the user said no to and what that leaves off. Make no commit, and say so. Then say that `/bonsai` shows what comes next.
