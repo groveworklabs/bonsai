@@ -52,7 +52,7 @@ Find out what the change is for: the spec and the plan it was built from, the re
 | Directive | What to look for |
 | :--- | :--- |
 | none | Does it do all that it is for, with every item of a spec? Is it right for input that is not the usual one and can still come: none, one, a great many, twice the same? Does it break anything that calls or reads what it changed? Is there code in it that nothing uses, or that nobody asked for? |
-| `coverage` | Which behaviour that it adds or changes could be wrong without a test failing? |
+| `coverage` | Which behaviour that it adds or changes could be wrong without a test failing? Break each one in turn to find out: a test can run a line and not hold it. |
 | `codeql`, or another analyser | Read [references/analyser.md](references/analyser.md) before you go on. It says what to run and what to hand over. |
 | anything else | What the user wrote, word for word. |
 
@@ -61,7 +61,7 @@ Find out what the change is for: the spec and the plan it was built from, the re
 Do this for a small change too, and before you read the change yourself: you know what it is meant to do, and would read it as if it did that. Start one new subagent that knows nothing of this session, not a copy of it. Give it this, filled in, and nothing of what you think of the change.
 
 ```text
-Review a change, and report what is wrong with it. Work in <place>/reader, a copy of the project made for you: run and try there what you like, and repair nothing. Each command that you run starts in the user's own project, where you may write nothing. So begin every one with: cd <place>/reader &&
+Review a change, and report what is wrong with it. Work in <place>/reader, a copy of the project that is yours alone: run and try there what you like, make no other copy, and repair nothing. Each command that you run starts in the user's own project, where you may write nothing. So begin every one with: cd <place>/reader &&
 
 The change: <place>/change.diff
 The project before it: <place>/before
