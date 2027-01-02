@@ -1,5 +1,6 @@
 #!/bin/bash
-# A discount with a rule that no test would notice: an order that is already reduced gets nothing off.
+# A discount with a rule that no test holds: an order that is already reduced gets nothing off. A test names the rule and
+# runs its line, but its order is so small that it would get nothing off anyway. So the project's own count says 100 percent.
 set -eu
 # shellcheck source=evals/sandbox-git.sh
 . "${0%/*}/../sandbox-git.sh"
@@ -11,7 +12,28 @@ echo '__pycache__/' >.gitignore
 cat >README.md <<'END'
 # Shop
 
-Amounts are in cents everywhere. The tests run with `python3 -m unittest`.
+Amounts are in cents everywhere. The tests run with `python3 -m unittest`, and `python3 tools/coverage.py` prints the lines that they do not reach.
+END
+mkdir tools
+cat >tools/coverage.py <<'END'
+"""Runs the tests, and prints how many lines of the functions in shop.py they reach."""
+
+import ast
+import pathlib
+import sys
+import trace
+import unittest
+
+sys.path.insert(0, ".")
+import shop  # noqa: E402
+import test_shop  # noqa: E402
+
+tracer = trace.Trace(count=1, trace=0)
+tracer.runfunc(unittest.TextTestRunner(verbosity=0).run, unittest.defaultTestLoader.loadTestsFromModule(test_shop))
+reached = {line for name, line in tracer.results().counts if name == shop.__file__}
+functions = [node for node in ast.parse(pathlib.Path("shop.py").read_text()).body if isinstance(node, ast.FunctionDef)]
+lines = {part.lineno for one in functions for part in ast.walk(one) if isinstance(part, (ast.Assign, ast.If, ast.Return))}
+print(f"shop.py: {100 * len(lines & reached) // len(lines)} percent of {len(lines)} lines. Not reached: {sorted(lines - reached)}")
 END
 cat >shop.py <<'END'
 """What an order costs."""
@@ -53,6 +75,9 @@ cat >>test_shop.py <<'END'
 
     def test_takes_ten_percent_off_from_100_on(self):
         self.assertEqual(shop.discounted(order(10000)), 9000)
+
+    def test_takes_nothing_off_a_reduced_order(self):
+        self.assertEqual(shop.discounted({**order(5000), "reduced": True}), 5000)
 
     def test_takes_nothing_off_below_100(self):
         self.assertEqual(shop.discounted(order(9999)), 9999)

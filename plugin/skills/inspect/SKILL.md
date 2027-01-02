@@ -5,13 +5,13 @@ metadata:
   layer: stage
   stage: review-change
   calls: none
-  reads: plan
+  reads: plan spec
   writes: report
 ---
 
 # Inspect
 
-Load `bonsai:conventions` before you do anything else. The rules on when to ask and on what counts as evidence are there, and not here.
+Load `bonsai:conventions` before you do anything else, and read its `references/documents.md` to the end. When to ask, what counts as evidence, and the levels and the form of a finding are there, and not here.
 
 This skill finds what is wrong with a change and reports it. It fixes nothing, however small, and it stages and commits nothing. In the user's project it only reads, until it writes the report. Every test, program and analyser runs in a copy.
 
@@ -47,13 +47,13 @@ Tell the user in one line what you review: from where to where, how many files, 
 
 ## 2. Settle what to look for
 
-Find out what the change is for: the plan it was built from, the request, the messages of its commits. Where nothing says it, as with work that is not committed yet, take it from the change itself, and count nothing in it as unasked. Then take the directive. If it may be the name of a tool, look for that name in the project's instructions, build files and CI configuration first.
+Find out what the change is for: the spec and the plan it was built from, the request, the messages of its commits. A plan that is still `building` does not ask you to go on with it: a step with no tick in it is not built yet, and is no finding. Where nothing says it, as with work that is not committed yet, take it from the change itself, and count nothing in it as unasked. Then take the directive. If it is not in the table, look for its name in the project's instructions, build files and CI configuration first. If the project has a tool of that name, it is an analyser.
 
 | Directive | What to look for |
 | :--- | :--- |
-| none | Does it do all that it is for? Is it right for input that is not the usual one and can still come: none, one, a great many, twice the same? Does it break anything that calls or reads what it changed? Is there code in it that nothing uses, or that nobody asked for? |
+| none | Does it do all that it is for, with every item of a spec? Is it right for input that is not the usual one and can still come: none, one, a great many, twice the same? Does it break anything that calls or reads what it changed? Is there code in it that nothing uses, or that nobody asked for? |
 | `coverage` | Which behaviour that it adds or changes could be wrong without a test failing? |
-| `codeql`, or the name of another analyser that the project has | Follow [references/analyser.md](references/analyser.md). |
+| `codeql`, or another analyser | Read [references/analyser.md](references/analyser.md) before you go on. It says what to run and what to hand over. |
 | anything else | What the user wrote, word for word. |
 
 ## 3. Have a fresh subagent read it
@@ -65,7 +65,7 @@ Review a change, and report what is wrong with it. Work in <place>/reader, a cop
 
 The change: <place>/change.diff
 The project before it: <place>/before
-What it is for: <the request, or the path of the plan>
+What it is for: <the request, or the paths of the spec and the plan, and what of them is not built yet>
 What to look for: <the directive's text>
 
 Read all of the diff. Then search the project for everything that calls or reads what it changed, and open that too: a fault is often in a file that the diff does not show.
@@ -83,13 +83,13 @@ A finding stands only if all three are true:
 
 1. **It goes wrong as it says.** Open the place, and follow the input to the wrong result. Where a command can show it, run that in the copy, beginning with `cd <place>/after &&`. For a behaviour with no test, break it there: the finding holds if every test still passes.
 2. **The change brought it in.** What goes wrong in `<place>/before` in the same way is no finding.
-3. **It can come to that.** Name who or what sends such an input: a user, the project's data, a caller. One that nobody would send is no finding.
+3. **It can come to that.** Name who or what sends such an input: a user, the project's data, a caller. One that nobody would send is no finding. Neither is a design that works and that you would have made otherwise, even if you can think of later code that it would trip.
 
 Drop the others, and count them. Make one finding of those that one fix repairs.
 
 ## 5. Report
 
-Give each finding the level and the form that the conventions' `documents.md` has for it, the worst first. Then say:
+Give each finding its level and its form from `documents.md`, word for word, because other skills look for them. The worst comes first. Then say:
 
 - how many findings you dropped;
 - what was looked at, and what was not.

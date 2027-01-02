@@ -56,7 +56,7 @@ Each finding has a section of its own, the worst first:
 **Level** says what happens if nobody acts:
 
 - `must`: someone who uses it gets a wrong result, a crash or a loss, or it does not do what was asked for. It is dealt with before the change is merged.
-- `should`: nothing goes wrong for them now, but it will once the code changes again, such as a behaviour that no test holds.
+- `should`: something is wrong, but nobody meets it yet, such as a wrong result for a call that nothing makes so far, or a behaviour that no test holds.
 - `could`: nobody would notice, such as code that could go.
 
 **State** is `open`, `fixed`, `deferred` or `declined`. After the last three comes a colon and the reason: what was changed, why it waits, or what shows that it does not hold.
