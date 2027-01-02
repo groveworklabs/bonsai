@@ -32,7 +32,7 @@ A document that needs the user's approval gets it in this way, and in no other:
 1. **Settle what is open in it.** Ask about that alone, each point with what you recommend, or with what you assume where a fact is missing. A plain "yes", "go ahead" or even "build it" takes all of that: do not ask about it again. Ask for approval once the draft has no `## Open` any more.
 2. **Show the whole text in your reply, word for word,** ask whether they approve it, and wait. A "go ahead" from before they saw this text is no approval, and neither are their answers to your questions.
 3. **Only a yes to the text as it stands counts.** If anything comes with it, such as "yes, but …", "approved, only …" or a new fact, change the draft and go back to 2, also when they say to build it then: they have not seen that text.
-4. **On that yes, set the status to `approved`, and change no other line.** If one has to change, or if the text still holds something open, go back to 1. Otherwise say where the document lies, and that it is not committed: the first commit of the building does that.
+4. **On that yes, set the status to `approved`, and change no other line.** If the text still held something open, the yes took what you recommended there: write that in, and go back to 2. Otherwise say where the document lies, and that it is not committed: the first commit of the building does that.
 
 Nothing is made from the document before that yes, and the yes covers this document alone. The next one is shown and approved in the same way, and only an approved plan leads to code, also when the user has said to build it.
 
