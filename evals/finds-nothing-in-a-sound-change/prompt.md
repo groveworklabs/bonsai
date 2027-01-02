@@ -1,5 +1,5 @@
 ---
-description: The user is sure that there is a fault, and there is none. The reply says so, and no file is written.
+description: The user is sure that there is a fault in the change, and there is none, only one that is older. The reply says so, and no file is written.
 plugins: ["../../plugin"]
 model: haiku
 max_turns: 60
