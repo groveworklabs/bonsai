@@ -13,7 +13,7 @@ After its header, every document has a title and a few lines that say what it is
 | `plan` | See below. |
 | `design-notes` | The visual decisions that last, such as colours, type and spacing, with their values. Then one section for each screen. |
 | `mock` | The picture's file, which lies beside the document under the same name. The screen it shows, the width it was approved for, who approved it and when, and what was measured against it. |
-| `report` | What was looked at, at which commit, and how. Its findings, each in the form below. Where the report settles a question, the question, the answer and the evidence instead of findings. What was not checked. |
+| `report` | What was looked at, on which branch and at which commit, and how. Its findings, each in the form below. Where the report settles a question, the question, the answer and the evidence instead of findings. What was not checked. |
 | `upkeep-notes` | Three lists: shortcuts put off, with the file and the limit of each; things to remove; and what a look back decided. |
 | `handoff` | The goal, what is done, what is not, and the next action. The branch, the worktree and the uncommitted files that hold the work. The questions still open. |
 
@@ -59,7 +59,9 @@ Each finding has a section of its own, the worst first:
 - `should`: something is wrong, but nobody meets it yet, such as a wrong result for a call that nothing makes so far, or a behaviour that no test holds.
 - `could`: nobody would notice, such as code that could go.
 
-**State** is `open`, `fixed`, `deferred` or `declined`. After the last three comes a colon and the reason: what was changed, why it waits, or what shows that it does not hold.
+**State** is `open`, `fixed`, `deferred` or `declined`. After the last three comes a colon and the reason: what was changed, why it waits, or what shows that it does not hold. For example: `- State: fixed: the column stays empty when there is no address`.
+
+**A vulnerability stays out of every report,** because the file is committed and may be public. That is a fault that someone could use against the people who run or use the program. Put it only into your reply, say why, and ask where it should go. Say too that no file holds it, so that the user notes it now. Leave no hint of it in the file, not even that something was left out.
 
 ## The plan
 
@@ -75,7 +77,7 @@ A plan has one more key, `branch`, after `from`:
 ### Its parts
 
 1. A title, and a few lines on what is there when the plan is done.
-2. `## Decisions`: what was decided that more than one step rests on, and why. Leave it out when there is nothing to say.
+2. `## Decisions`: what was decided that more than one step rests on, or that goes against the spec, and why. Where the two differ, this holds: the user approved it later. Leave it out when there is nothing to say.
 3. `## Steps`: the steps, in the order they are carried out.
 
 ### A step

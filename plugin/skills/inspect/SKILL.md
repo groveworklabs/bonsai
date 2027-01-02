@@ -22,26 +22,25 @@ It is given `[directive] [what]`, or nothing.
 It is the commit, the file or the pull request that the user names. Otherwise it is all that the checked-out branch holds against the branch it goes into, committed or not. Run this as it stands, with that branch put in:
 
 ```sh
-cd "$(git rev-parse --show-toplevel)" &&
-base=$(git merge-base HEAD <the branch it goes into>) &&
-place=$(mktemp -d "${TMPDIR:-/tmp}/inspect.XXXXXX") && mkdir "$place/before" "$place/after" &&
-git archive "$base" | tar -xf - -C "$place/before" &&
-git ls-files -z --cached --others --exclude-standard | tar -cf - --null -T - | tar -xf - -C "$place/after" &&
-cp -R "$place/after" "$place/reader" &&
+cd "$(git rev-parse --show-toplevel)" && into=<the branch it goes into> &&
+base=$(git merge-base HEAD $(git rev-parse --verify --quiet "$into^{commit}"; git for-each-ref --format='%(objectname)' "refs/remotes/*/$into")) &&
+echo "FROM: $base" && git log --oneline "$base..HEAD" && git status --short --untracked-files=all &&
+place=$(mktemp -d "${TMPDIR:-/tmp}/inspect.XXXXXX") && echo "PLACE: $place" && mkdir "$place/objects" &&
 cp "$(git rev-parse --git-path index)" "$place/index" &&
-GIT_INDEX_FILE="$place/index" git add --intent-to-add . &&
-GIT_INDEX_FILE="$place/index" git diff "$base" >"$place/change.diff" &&
-GIT_INDEX_FILE="$place/index" git diff --stat "$base" &&
-git log --oneline "$base"..HEAD && git status --short --untracked-files=all &&
-echo "PLACE: $place" &&
+export GIT_ALTERNATE_OBJECT_DIRECTORIES="$(cd "$(git rev-parse --git-path objects)" && pwd)" &&
+export GIT_OBJECT_DIRECTORY="$place/objects" GIT_INDEX_FILE="$place/index" &&
+git ls-files -z --cached --others --exclude-standard | git update-index -z --add --remove --stdin &&
+after=$(git write-tree) && git checkout-index --all --prefix="$place/after/" && git checkout-index --all --prefix="$place/reader/" &&
+git read-tree "$base" && git checkout-index --all --prefix="$place/before/" &&
+git diff --no-ext-diff "$base" "$after" >"$place/change.diff" && git diff --stat "$base" "$after" &&
 if [ -s "$place/change.diff" ]; then echo "NEXT: have a fresh subagent read it, before you do"; else echo "EMPTY: nothing to review"; fi
 ```
 
-It copies the project into a new temporary folder, as it was before the change and as it is after it, and writes the whole change beside the copies, new files included.
+The folder in the `PLACE` line is `<place>` from here on. It holds the project as it was `before` the change and as it is `after` it, a second copy of that for the `reader`, and the whole change, new files included.
 
-- **`EMPTY`:** say so, with what you compared, and stop.
-- **For a commit that is not checked out,** as with most pull requests, leave the checkout as it is. Fill `after` with `git archive <commit>`, as `before` is filled, and take the change from `git diff <base> <commit>`. Read a pull request with the tool the project has for it.
-- **What git ignores is not in the copies.** If a test needs installed packages, link their folder into the copy.
+- **`EMPTY`:** delete `<place>`, say with what you compared, and stop.
+- **For a commit that is not checked out,** as with most pull requests, run the block in [references/not-checked-out.md](references/not-checked-out.md) instead. It leaves the checkout as it is.
+- **Not in the copies** is what git ignores, and what a submodule or another repository inside the project holds. The text in section 3 says how installed packages come in.
 
 Tell the user in one line what you review: from where to where, how many files, and what of it is not committed.
 
@@ -61,7 +60,7 @@ Find out what the change is for: the spec and the plan it was built from, the re
 Do this for a small change too, and before you read the change yourself: you know what it is meant to do, and would read it as if it did that. Start one new subagent that knows nothing of this session, not a copy of it. Give it this, filled in, and nothing of what you think of the change.
 
 ```text
-Review a change, and report what is wrong with it. Work in <place>/reader, a copy of the project that is yours alone: run and try there what you like, make no other copy, and repair nothing. Each command that you run starts in the user's own project, where you may write nothing. So begin every one with: cd <place>/reader &&
+Review a change, and report what is wrong with it. Work in <place>/reader, a copy of the project that is yours alone: run and try there what you like, make no other copy, and repair nothing. Installed packages are not in it. If a run needs them, copy their folder in from the user's project: do not link it, install them anew or write one yourself. Each command that you run starts in the user's own project, where you may write nothing. So begin every one with: cd <place>/reader &&
 
 The change: <place>/change.diff
 The project before it: <place>/before
@@ -98,6 +97,8 @@ With no finding, say so plainly in the first line, also to a user who expected o
 
 **Write the same findings into a `report`** if there is at least one. With none, write no file.
 
-**A vulnerability stays out of that file,** which is committed and may be public. That is a fault that someone could use against the people who run or use the program. Put it only into your reply, say why, and ask where it should go. Leave no hint of it in the file, not even that something was left out. If it is the only finding, write no file.
+A vulnerability stays out of it, as `documents.md` says. If it is the only finding, write no file.
+
+Then delete the folder of each `PLACE` line, and every other copy you made, by its path.
 
 End with the path of the report, that it is not committed, and that `/bonsai review-feedback <path>` weighs and fixes what it holds.
