@@ -17,7 +17,7 @@ Bonsai is one Claude Code plugin: a layered catalog of Markdown skills, five hoo
 What each part owns:
 
 - **`plugin/`** holds everything a user installs: the manifest, the skills, the hooks file, the launcher, the standing rules, the direction catalog and the engine pin. `.claude-plugin/marketplace.json` at the repository root points at it. Nothing outside `plugin/` reaches a user except the engine binary.
-- **Skills** are Markdown, one per catalog entry, in layers: loop, stage and technique, with the project skills and `style` beside them. `style` keeps its commands as reference files. The `bonsai` skill only dispatches and lists. The `conventions` skill holds the rules every skill follows.
+- **Skills** are Markdown, one per catalog entry, in layers: loop, stage and technique, with the project skills and `style` beside them. `style` keeps its commands as reference files. The `bonsai` skill only dispatches, lists and says what comes next. The `conventions` skill holds the rules every skill follows.
 - **The launcher** is one POSIX shell script. It prints the standing rules, and it finds, verifies and runs the engine. At session start, one call tells it whether the engine runs and what is in progress. Its `health` command says whether the engine runs, in the words of session start. Its `install` command is the only thing that downloads.
 - **The engine** is a Rust workspace outside `plugin/` that builds one binary with a verb for each job: the guard, the design detector, the direction catalog, mock measurement, live mode and its own health.
 - **The helper server, the overlay and the collector** belong to the engine. The overlay and the collector are plain JavaScript embedded in the binary, and are the only code of Bonsai's that runs in a page.

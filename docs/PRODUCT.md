@@ -234,7 +234,7 @@ flowchart LR
 
 ### Components
 
-- **Front-door skill.** Named `bonsai`. Given a skill name and an optional argument, it has the agent load that skill. Given nothing, it lists the catalog and says which skill fits the project. It owns the list and nothing else.
+- **Front-door skill.** Named `bonsai`. Given a skill name and an optional argument, it has the agent load that skill. Given nothing, it says what is in progress, by the headers of the project's documents on every branch, and which skill goes on with it, and it lists the catalog. It changes and starts nothing. It owns the list and which skill fits which state, and nothing else.
 - **Catalog skills.** One per entry in the catalog above; `style` holds its commands as reference files. The small jobs a skill needs, such as which files a diff touches or which shortcuts are marked in the code, are a line of git or a search in the skill, not engine work. Each owns its instructions and keeps long or rarely needed material in reference files read at the step that needs them (guarantee 3).
 - **Conventions skill.** The rules every skill follows: when to stop and ask, what counts as evidence, the document formats, where documents are written (guarantees 1, 4 and 5).
 - **Engine.** One program with a verb for each job listed under "The engine in `v1.0.0`", and one that reports its own health and, at session start, what is in progress. It reads the project and the hook's input, and prints text or findings. It writes the page of directions, the record of picks and its measurements of a mock, and during a live session it runs the helper server and records each wrap it makes in the source.
