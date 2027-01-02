@@ -82,6 +82,7 @@ flowchart LR
 - [#26](https://github.com/groveworklabs/bonsai/issues/26) — Write the `inspect` and `review-feedback` skills
 - [#27](https://github.com/groveworklabs/bonsai/issues/27) — Write the `finish` skill
 - [#28](https://github.com/groveworklabs/bonsai/issues/28) — Have `/bonsai` say which skill comes next
+- [#127](https://github.com/groveworklabs/bonsai/issues/127) — Publish engine 0.3.0 and move the pin to it
 
 ### Exit Criteria
 - In a test project, `/bonsai sprout` turns a one-paragraph idea into a spec and a detailed plan under `docs/bonsai/`, and builds nothing before the user approves the plan.
