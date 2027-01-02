@@ -13,7 +13,7 @@ After its header, every document has a title and a few lines that say what it is
 | `plan` | See below. |
 | `design-notes` | The visual decisions that last, such as colours, type and spacing, with their values. Then one section for each screen. |
 | `mock` | The picture's file, which lies beside the document under the same name. The screen it shows, the width it was approved for, who approved it and when, and what was measured against it. |
-| `report` | What was looked at, at which commit, and how. Each finding with its place, its evidence, how much it matters and what was done about it: `open`, `fixed`, `deferred` or `declined`, with the reason. Where the report settles a question, the question, the answer and the evidence instead of findings. What was not checked. |
+| `report` | What was looked at, on which branch and at which commit, and how. Its findings, each in the form below. Where the report settles a question, the question, the answer and the evidence instead of findings. What was not checked. |
 | `upkeep-notes` | Three lists: shortcuts put off, with the file and the limit of each; things to remove; and what a look back decided. |
 | `handoff` | The goal, what is done, what is not, and the next action. The branch, the worktree and the uncommitted files that hold the work. The questions still open. |
 
@@ -38,6 +38,31 @@ Nothing is made from the document before that yes, and the yes covers this docum
 
 When what an approved spec or decision record says changes, it is a `draft` again from that edit on.
 
+## The findings of a report
+
+Each finding has a section of its own, the worst first:
+
+```markdown
+## 1. An order without an address stops the export
+
+- Level: must
+- Place: `src/csv.ts:41`
+- What goes wrong: with an order that has no address, `toCsv` throws, and the user gets no file.
+- Shown by: `node export.js orders/no-address.json` ends with `TypeError: Cannot read properties of undefined`.
+- Fix: leave the column empty when the order has no address.
+- State: open
+```
+
+**Level** says what happens if nobody acts:
+
+- `must`: someone who uses it gets a wrong result, a crash or a loss, or it does not do what was asked for. It is dealt with before the change is merged.
+- `should`: something is wrong, but nobody meets it yet, such as a wrong result for a call that nothing makes so far, or a behaviour that no test holds.
+- `could`: nobody would notice, such as code that could go.
+
+**State** is `open`, `fixed`, `deferred` or `declined`. After the last three comes a colon and the reason: what was changed, why it waits, or what shows that it does not hold. For example: `- State: fixed: the column stays empty when there is no address`.
+
+**A vulnerability stays out of every report,** because the file is committed and may be public. That is a fault that someone could use against the people who run or use the program. Put it only into your reply. Say there that no file holds it, so that the user has to note it now, and why, and ask where it should go. Leave no hint of it in the file, not even that something was left out.
+
 ## The plan
 
 A plan holds every decision, so that whoever builds it has none left to make. It also holds its own progress, so that a new session can go on from the file alone.
@@ -52,7 +77,7 @@ A plan has one more key, `branch`, after `from`:
 ### Its parts
 
 1. A title, and a few lines on what is there when the plan is done.
-2. `## Decisions`: what was decided that more than one step rests on, and why. Leave it out when there is nothing to say.
+2. `## Decisions`: what was decided that more than one step rests on, or that goes against the spec, and why. Where the two differ, this holds and the spec stays as it is: the user approved it later. Leave it out when there is nothing to say.
 3. `## Steps`: the steps, in the order they are carried out.
 
 ### A step
@@ -104,4 +129,4 @@ The orders page gets a button that downloads the orders on show as a CSV file.
   2. Look at `git status` before you switch to that branch. Changes that are there already are not the step's: leave them out of every commit.
   3. Where `git worktree list` shows the branch in another worktree, work there. Otherwise switch to it, or create it if no copy names one. If git refuses, or if a step has to change a file that holds such changes, stop and ask.
   4. Read the plan again on its branch, and start at the first step with no tick in the committed copy, `git show HEAD:<plan>`, or in the file itself if git ignores it. Uncommitted changes that were already on that branch are probably that step's unfinished work: look at them, and do not discard them.
-- **When the plan has to change,** change it once the user has agreed, and change only steps with no tick. A ticked step stays as it is. A fault in one gets a new step, after the last ticked one, with the next free number.
+- **When the plan has to change,** change it once the user has agreed, and change only steps with no tick. A ticked step stays as it is. A fault in one gets a new step, after the last ticked one, with the next free number. If its repair leaves true all that the plan says, it gets none, and is a commit of its own.

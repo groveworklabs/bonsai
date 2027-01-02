@@ -2,7 +2,7 @@
 
 One coherent set of skills, hooks and tools for a coding agent, across the whole development lifecycle.
 
-> **Status:** pre-release. The foundation and the inner loop are there: `/bonsai grow` builds a plan that you have approved, step by step, with technique skills that also work alone, and an engine asks before [git commands that destroy work](docs/guard-list.md). The skills that write such a plan, review the result and release it are still to come.
+> **Status:** pre-release. The foundation and the inner loop are there: `/bonsai grow` builds a plan that you have approved, step by step, with technique skills that also work alone, `/bonsai inspect` reviews the result, and an engine asks before [git commands that destroy work](docs/guard-list.md). The skills that write such a plan and release the result are still to come.
 
 Bonsai is a plugin for agentic development environments, Claude Code first. It is primarily inspired by [superpowers](https://github.com/obra/superpowers) for development process, [Impeccable](https://github.com/pbakaus/impeccable) for interface design, and [Ponytail](https://github.com/DietrichGebert/ponytail) for writing the least code that works. It is meant to be well-featured in its own right, not a copy of its influences.
 
@@ -66,7 +66,7 @@ The skills are text the agent reads. The engine does the work a model should not
 
 ## Core Capabilities (`v1.0.0` Scope)
 
-Of these, the front door, which lists the skills there are, `grow`, `spec`, `architecture`, `finish`, the seven technique skills, `setup` and `handoff`, the guard for git commands, and a line at session start that names the plan or the spec in progress exist so far. At `v1.0.0`:
+Of these, the front door, which lists the skills there are, `grow`, `spec`, `architecture`, `inspect`, `finish`, `review-feedback`, the seven technique skills, `setup` and `handoff`, the guard for git commands, and a line at session start that names the plan or the spec in progress exist so far. At `v1.0.0`:
 
 - **One front door:** `/bonsai` will list the catalog and say which skill fits the project's current state, and `/bonsai <skill>` will start one.
 - **Four loops:** `seed` will take an idea to a product brief, `sprout` an idea to a spec and a detailed plan, `grow` a plan to tested and committed code, and `bloom` and `tend` will release software and keep it healthy.

@@ -26,7 +26,9 @@ This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists 
 | loop | `grow` | Builds an approved plan step by step, to tested and committed code. |
 | stage | `spec` | Writes what one change must do, or refines a spec that exists. |
 | stage | `architecture` | Weighs the ways to build a system, and records the decision. |
+| stage | `inspect` | Reviews a change and reports what is wrong with it, without fixing it. |
 | stage | `finish` | Merges a branch, opens a pull request, keeps it or discards it, as you choose. |
+| stage | `review-feedback` | Weighs review feedback, fixes what holds up and declines the rest. |
 | technique | `test-first` | Writes the failing test before the code. |
 | technique | `prove` | Checks each claim with a command before it is made. |
 | technique | `diagnose` | Finds the root cause of a failure before anything is fixed. |
