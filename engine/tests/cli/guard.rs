@@ -185,6 +185,17 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
             pushed(folder, "behind");
             git(folder, "config pull.rebase true");
         }
+        "put back" | "put back and pushed" => {
+            commit(folder, "one");
+            commit(folder, "two");
+            git(folder, "checkout -q -b topic --track main");
+            commit(folder, "three");
+            git(folder, "branch -q -f main main~2");
+            if state == "put back and pushed" {
+                remote(folder, &["main", "topic"]);
+                git(folder, "branch -q -u main");
+            }
+        }
         "stacked" | "stacked and updating" => {
             git(folder, "checkout -q -b part");
             commit(folder, "first");
@@ -693,7 +704,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 2081);
+    assert_eq!(rows.len(), 2129);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -798,6 +809,51 @@ fn a_rebase_before_the_form_moves_its_branch() {
     stop_rebase(&folder.0, "false");
     // It leaves no branch that has the commit of `main` too.
     assert!(ask(&folder.0, "git rebase --continue && git branch -D main").is_some());
+}
+
+#[test]
+fn a_rebase_goes_by_where_its_upstream_stood() {
+    let folder = Folder::new("fork point");
+    repository(&folder.0, "put back");
+    let asks = |command: &str| ask(&folder.0, command).is_some();
+    for (setting, expected) in [("false", false), ("true", true)] {
+        git(&folder.0, &format!("config rebase.forkPoint {setting}"));
+        assert_eq!(asks("git rebase"), expected, "{setting}");
+        assert!(asks("git rebase --fork-point main"), "{setting}");
+        assert!(!asks("git rebase main"), "{setting}");
+    }
+    // Git leaves this one where it is, and so it keeps them.
+    git(&folder.0, "branch -q below topic~1");
+    assert!(!asks("git rebase --update-refs"));
+    git(&folder.0, "branch -q -D below");
+    git(&folder.0, "reflog expire --expire=all refs/heads/main");
+    assert!(!asks("git rebase"));
+
+    let folder = Folder::new("fork point of a remote");
+    repository(&folder.0, "clean");
+    commit(&folder.0, "one");
+    remote(&folder.0, &["main"]);
+    git(&folder.0, "checkout -q -b topic --track origin/main");
+    commit(&folder.0, "two");
+    git(&folder.0, "branch -q -f main main~1");
+    assert!(ask(&folder.0, "git rebase").is_none());
+    git(&folder.0, "push -q --force origin main");
+    for command in ["git rebase", "git fetch && git rebase"] {
+        let (_, question) = ask(&folder.0, command).unwrap();
+        assert!(question.contains(" one\""), "{question}");
+        assert!(!question.contains(" two\""), "{question}");
+    }
+
+    let folder = Folder::new("the same change in another commit");
+    repository(&folder.0, "put back and pushed");
+    git(&folder.0, "switch -q main");
+    git(&folder.0, "reset -q --hard topic~1");
+    git(&folder.0, "commit -q --amend -m better");
+    git(&folder.0, "switch -q topic");
+    // The remote's copy is another one after this.
+    assert!(ask(&folder.0, "git rebase --keep-base --fork-point").is_some());
+    git(&folder.0, "update-ref -d refs/remotes/origin/topic");
+    assert!(ask(&folder.0, "git rebase").is_none());
 }
 
 #[test]
