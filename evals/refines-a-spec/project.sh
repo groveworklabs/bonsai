@@ -6,33 +6,8 @@ set -eu
 # shellcheck source=evals/tool-library.sh
 . "${0%/*}/../tool-library.sh"
 
-mkdir docs/bonsai/specs docs/bonsai/plans
-cat >docs/bonsai/specs/2026-12-20-late-loans.md <<'END'
----
-kind: spec
-status: approved
-from: none
----
-
-# Late loans on the page
-
-The volunteers' page shows which loans are late, because nobody remembers to run `python3 -m lend late`.
-
-## Must be true
-
-1. The late loans stand above all others on the page, the longest overdue first.
-2. Behind the date of a late loan stands how long it has been late, such as `2026-12-01 (4 days late)`.
-3. The other loans stay in the order of their tools' names, as now.
-
-## Left out
-
-- Phone numbers on the page.
-- Messages to members.
-
-## Decided
-
-- The longest overdue comes first, because those tools are the ones that get lost.
-END
+mkdir docs/bonsai/plans
+late_loans_spec
 cat >docs/bonsai/plans/2026-12-20-late-loans.md <<'END'
 ---
 kind: plan

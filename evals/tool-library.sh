@@ -1,5 +1,6 @@
 # shellcheck shell=sh
-# The scaffold scripts of the cases for `spec` and `architecture` source this file after `sandbox-git.sh`.
+# The scaffold scripts of the cases for `spec`, `architecture`, `plot` and `doc-review` source this file after
+# `sandbox-git.sh`.
 # It makes the software of a small tool library. A loan that has ended is deleted, and an approved decision allows one
 # process and nothing beside it: the requests of these cases run into one of the two.
 
@@ -163,3 +164,34 @@ Lend moves to another host.
 END
 git add .
 git commit -qm 'Lend tools to members'
+
+# An approved spec for it, which a case can add.
+late_loans_spec() {
+  mkdir -p docs/bonsai/specs
+  cat >docs/bonsai/specs/2026-12-20-late-loans.md <<'END'
+---
+kind: spec
+status: approved
+from: none
+---
+
+# Late loans on the page
+
+The volunteers' page shows which loans are late, because nobody remembers to run `python3 -m lend late`.
+
+## Must be true
+
+1. The late loans stand above all others on the page, the longest overdue first.
+2. Behind the date of a late loan stands how long it has been late, such as `2026-12-01 (4 days late)`.
+3. The other loans stay in the order of their tools' names, as now.
+
+## Left out
+
+- Phone numbers on the page.
+- Messages to members.
+
+## Decided
+
+- The longest overdue comes first, because those tools are the ones that get lost.
+END
+}
