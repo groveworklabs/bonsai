@@ -42,17 +42,18 @@ For a plan, go through these three as well, one after the other, and leave none 
 
 ## 3. Check each finding
 
-Try to show that it is wrong: open the place again, search once more, run the command. Keep it only if it still stands, and if somebody would do something else because of it. Drop:
+Try to show that it is wrong: open the place again, search once more, run the command. Then ask what a careful builder would do who has the document and the code in front of them. Keep the finding only if even they would build something wrong, leave something out or have to stop. Drop:
 
 - what the code, the source or another line of the document settles;
-- what the builder would do in the same way without being told;
+- how a test is set up or a helper is written, if what it has to show is settled;
+- a second way to read a sentence that nobody would take who knows what the change is for;
 - what the user has decided or left out, unless it cannot work;
 - what goes wrong today just the same, and that the document does not set out to mend;
 - matters of taste, of wording and of how much is said.
 
 ## 4. Report
 
-Say in the first line whether somebody can go on with the document as it stands. With no finding, say that nothing in it would stop or mislead them. That is a good result: add nothing to fill the list, and praise nothing.
+The report is your reply, from its first line on. Announce nothing before it: whoever waits may get only the announcement. Say in the first line whether somebody can go on with the document as it stands. With no finding, say that nothing in it would stop or mislead them. That is a good result: add nothing to fill the list, and praise nothing.
 
 Then give each finding in this form, the worst first:
 

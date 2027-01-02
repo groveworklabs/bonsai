@@ -1,6 +1,5 @@
 ---
 type: regex
-# In a finding of its own, with its level and what shows it.
-pattern: '\n#+ [^\n]*\n(?:(?!\n#)[\s\S])*Level:\W*must(?:(?!\n#)[\s\S])*is_overdue(?:(?!\n#)[\s\S])*Shown by'
+pattern: 'is_overdue[\s\S]{0,400}?(?:\b(?:not?|only|missing|nowhere|absent|nothing)\b|n[\u0027\u2019]t\b)'
 flags: i
 ---

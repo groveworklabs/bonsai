@@ -33,7 +33,7 @@ The page shows the late loans first, and how long each has been late.
 - [ ] 2. Show them on the page
   - Files: `lend/page.py` (changed), `tests/test_page.py` (new)
   - Change: `page(rows, today=None)` writes the date of a late loan as `2026-12-01 (4 days late)`, and as `2026-12-01 (1 day late)` after one day. The number is the days from `due_on` to `today`, which is `date.today()` if it is not given. The date of any other loan stays as it is. `do_GET` passes `loans.for_page(db.connect())` to `page` in place of `loans.out(db.connect())`.
-  - Proof: `python3 -m unittest` passes, with a test that `page` with `today` 2026-12-05 writes `2026-12-01 (4 days late)`, `2026-12-04 (1 day late)` and a plain `2026-12-05`, and one that `do_GET`, called on a handler with a stand-in for the socket and for `db.connect`, writes the late loan before one whose tool comes first by its name.
+  - Proof: `python3 -m unittest` passes, with a test that `page` with `today` 2026-12-05 writes `2026-12-01 (4 days late)`, `2026-12-04 (1 day late)` and a plain `2026-12-05`, and one that calls `Handler.do_GET` with a stand-in for the handler whose `wfile` is an `io.BytesIO`, and with `db.connect` patched to give a database in memory: a saw due on 2000-01-01 comes before an axe due on 2999-01-01.
 END
 git add .
 git commit -qm 'Draft the plan for the late loans'

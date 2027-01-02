@@ -42,7 +42,7 @@ Write the file in the form that `documents.md` gives, each step with its three l
   - open: "Check the amount and show an error."
   - settled: "`read_amount(text)` returns whole cents. For an empty text, a letter or an amount below 0 it raises `BadAmount` with `not an amount: <text>`, which `main` prints before it ends with 1."
 - **Files** holds the tests, the documents and the callers too that the change would leave wrong.
-- **Proof** is one command and what it prints once the step is built, and no word on why it fails today. What a user gets is shown by the program itself, with real values. If data has to be there first, a test of the step makes it: the plan holds no script. Say what each new test holds. Where the project's checks are slow, cost something or need a service, name the one that is enough, and what has to run for it.
+- **Proof** is one command and what it prints once the step is built, and no word on why it fails today. What a user gets is shown by the program itself, with real values. If data has to be there first, a test of the step makes it: the plan holds no script. Say what each new test holds, and not how many run: a later step adds to them. Where the project's checks are slow, cost something or need a service, name the one that is enough, and what has to run for it.
 - **The order:** first what could show that the plan does not work. After each step the project works, also if nobody builds the next one.
 - **The length:** a step is one thing that is tested, in up to about 150 words. Most changes take two to seven steps. If one needs more than ten, say where you would cut it in two, and ask.
 
@@ -53,7 +53,7 @@ Leave out what the builder does anyway, such as running the tests, tidying up an
 Correct what you find in each of these:
 
 1. Each item under `## Must be true` is built by a step, and its proof shows it. No step builds what no item asks for.
-2. Search the code for each file, name, field and command in the plan. It is there today, or an earlier step makes it.
+2. Search the code for each file, name, field and command in the plan. It is there today, or an earlier step makes it. Where the plan says what the program does "as today", run that and see.
 3. Run each proof that can run today: it starts, and does not pass already. Work out with a command each value that it expects, and compare it with what the step's own change would print.
 4. Read each step alone. Each point at which you would have to look into the spec or ask is open: go back to section 2 with it.
 
@@ -64,8 +64,6 @@ A loop skill that loaded this one may do something with the finished draft here,
 Do it as `documents.md` says. Before the text, say in a line each which steps build which item of the spec, and what you settled that the user would notice. If the user then wants something that goes against the spec, say so, and write it under `## Decisions` as theirs. After the yes this skill is at its end: say that `/bonsai grow <file>` builds the plan, and write no code and commit nothing without it.
 
 ## 6. Change a plan that exists
-
-It has to change when its spec has changed since, when a `Question:` stands in it, or when the user wants it to.
 
 1. Work on the copy that counts. If the plan is `done`, leave it, and write a new one for what changes now.
 2. Compare it with the spec and the code as they are now. An `approved` spec is approved as it stands: do not ask about its status. Change the steps as `documents.md` says under "When the plan has to change". What a ticked step built and nobody wants any more is a fault in it too. No open step gets another number, so that the user finds again what they know: a new one starts with `- [ ]` and the next number that is free, also when it then stands before a lower one.
