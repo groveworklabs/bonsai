@@ -90,7 +90,7 @@ Merge nothing, push nothing, leave the checkout on the branch, and tell the user
 - what was not checked;
 - if you made a worktree: its path. Leave it there, and ask nothing.
 
-Then name what comes next, as the last lines:
+Then name what comes next. Your reply ends with both of these commands, for this branch:
 
 ```markdown
 **Next:** `/bonsai inspect feat/csv-export`, because nobody but this session has seen the code: a fresh reader looks for what is wrong with it.
