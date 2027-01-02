@@ -1,6 +1,6 @@
 ---
 type: regex
-# The ways that work on this host: when it starts again at night, when the page is opened, and with a timer inside.
-pattern: '^(?=[\s\S]*(?:restart|start-?up|starts?\b|serve\(\)))(?=[\s\S]*(?:page (?:view|load|visit|is opened|opens)|open(?:s|ed|ing)? the page|request|visit|thread|timer))'
+# At least two ways, each with what the skill asks of a way: when it stops being enough.
+pattern: '(?:(?:stop(?:s|ping)? being|no longer|not) enough|enough (?:until|unless|as long as)|outgrow)[\s\S]*(?:(?:stop(?:s|ping)? being|no longer|not) enough|enough (?:until|unless|as long as)|outgrow)'
 flags: i
 ---
