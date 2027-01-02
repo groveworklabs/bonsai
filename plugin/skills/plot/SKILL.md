@@ -42,8 +42,8 @@ Write the file in the form that `documents.md` gives, each step with its three l
 - **Change** settles every name, what goes in and what comes out, each message word for word, and what happens with nothing, with too much and with a wrong value. If two people could build it so that it behaves in two ways, it is not finished:
   - open: "Check the amount and show an error."
   - settled: "`read_amount(text)` returns whole cents. For an empty text, a letter or an amount below 0 it raises `BadAmount` with `not an amount: <text>`, which `main` prints before it ends with 1."
-- **Files** holds the tests, the documents and the callers too that the change would leave wrong.
-- **Proof** is one command and what it prints once the step is built. What a user gets is shown by the program itself, with real values. If data has to be there first, a test of the step makes it: the plan holds no script. Every proof is run again after the last step and has to come out then too. So say what each new test holds, and not how many run, and expect no line or total that a later step changes. What the project's checks print on success, copy from your own run. Each value that the proof expects, also a number of days or a sum, comes from a command that you run before you write it down, and never from your head. Where the project's checks are slow, cost something or need a service, name the one that is enough, and what has to run for it.
+- **Files** holds the tests, the documents and the callers too that the change would leave wrong. If a step changes what an earlier one built, such as a usage line or a total, the test file of that earlier step stands here too: its test holds the old one.
+- **Proof** is one command and what it prints once the step is built. What a user gets is shown by the program itself, with real values. If data has to be there first, a test of the step makes it: the plan holds no script. Every proof is run again after the last step and has to come out then too. So say what each new test holds, and not how many run, and expect no line or total that a later step changes. What the project's checks print on success, copy from your own run. Each value that the proof expects, also a number of days or of lines, or a sum, comes from a command that you run before you write it down, and never from your head. Where the project's checks are slow, cost something or need a service, name the one that is enough, and what has to run for it.
 - **The order:** first what could show that the plan does not work. After each step the project works, also if nobody builds the next one.
 - **The length:** a step is one thing that is tested, and rarely takes more than 300 words. If one does, see whether it is two. Most changes take two to seven steps. If one needs more than ten, say where you would cut it in two, and ask.
 
@@ -51,13 +51,12 @@ Leave out what the builder does anyway, such as running the tests, tidying up an
 
 ## 4. Check the draft
 
-Open the draft and the spec again, and correct what you find in each of these:
+Correct what you find in each of these:
 
-1. Each item under `## Must be true` is built by a step, with every condition and number that it names, and its proof shows it. No step builds what no item asks for.
+1. Each item under `## Must be true` is built by a step, and its proof shows it. No step builds what no item asks for.
 2. Search the code for each file, name, field and command in the plan. It is there today, or an earlier step makes it. Where the plan says what the program does "as today", run that and see.
 3. Run each proof that can run today: it starts, and does not pass already. Hold each value that it expects against what the program prints right after this step, with no later one built.
-4. Go through the steps in order. Where one changes what an earlier one built, such as a usage line or a total, it names the test of that under its files too.
-5. Read each step alone. Each point at which you would have to look into the spec or ask is open: go back to section 2 with it.
+4. Read each step alone. Each point at which you would have to look into the spec or ask is open: go back to section 2 with it.
 
 A loop skill that loaded this one may do something with the finished draft here, such as have it reviewed. Otherwise go straight on.
 
