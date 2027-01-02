@@ -55,7 +55,7 @@ Correct what you find in each of these:
 
 1. Each item under `## Must be true` is built by a step, and its proof shows it. No step builds what no item asks for.
 2. Search the code for each file, name, field and command in the plan. It is there today, or an earlier step makes it. Where the plan says what the program does "as today", run that and see.
-3. Run each proof that can run today: it starts, and does not pass already. Work out with a command each value that it expects, and compare it with what the step's own change would print.
+3. Run each proof that can run today: it starts, and does not pass already. Work out with a command each value that it expects, and compare it with what the program prints right after this step, with no later one built.
 4. Go through the steps in order. Where one changes what an earlier one built, such as a usage line or a total, it names the test of that under its files too.
 5. Read each step alone. Each point at which you would have to look into the spec or ask is open: go back to section 2 with it.
 
