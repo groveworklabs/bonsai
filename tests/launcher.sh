@@ -68,6 +68,34 @@ engine() {
   chmod +x "$1"
 }
 
+# progress <case> <expected session-start output> [<no>]: runs session start with nothing in progress, where it prints
+# that, and with something, where the line about it follows, unless it must not. No other command says anything of it.
+progress() {
+  run "$1, nothing in progress" session-start "$2"
+  "$shell" "$plugin/launcher" health >"$tmp/before"
+  printf '%s\n' "$in_progress" >"$tmp/progress"
+  if [ -z "${3:-}" ]; then
+    run "$1, something in progress" session-start "$2$newline$newline$in_progress"
+  else
+    run "$1, something in progress" session-start "$2"
+  fi
+  run "$1, something in progress" subagent-start "$subagent_rules"
+  "$shell" "$plugin/launcher" health | diff "$tmp/before" - || fail "$1, something in progress: health printed something else"
+  rm "$tmp/progress"
+}
+# shellcheck disable=SC2016 # What the agent reads.
+in_progress='In progress in this checkout: `docs/plans/a.md` is being built, 2 of 5 steps ticked. `/bonsai grow` goes on with it.'
+# busy <file> <version> [<command>]: installs a stand-in engine that says at session start what $tmp/progress holds, and
+# then runs the command.
+busy() {
+  engine "$1" <<EOF
+#!/bin/sh
+[ -z "\$BONSAI_IN_PROGRESS" ] || [ ! -e "$tmp/progress" ] || more=" \$(cat "$tmp/progress")"
+echo "bonsai $2 fixture\$more"
+${3:-}
+EOF
+}
+
 rules=$(cat "$root/plugin/standing-rules.md")
 rules_and_line="$rules
 
@@ -182,6 +210,32 @@ if kill -0 "$(cat "$tmp/pid")" 2>/dev/null; then
   fail "the slow engine is still running"
 fi
 kill -9 "$(cat "$tmp/child")"
+
+# The guard's option changes what session start says of the engine, and never what it says of the work.
+for option in '' false; do
+  without=${option:+"$rules_and_setting"}
+  [ -z "$option" ] || export CLAUDE_PLUGIN_OPTION_GUARD="$option"
+  busy "$BONSAI_ENGINE" 7.8.9
+  progress "right engine, guard option '$option'" "${without:-$rules}"
+  busy "$BONSAI_ENGINE" 7.8.8
+  progress "engine of another version, guard option '$option'" "${without:-$rules_and_variable}" no
+  busy "$BONSAI_ENGINE" 7.8.9 'exit 1'
+  progress "engine that fails, guard option '$option'" "${without:-$rules_and_variable}" no
+done
+busy "$BONSAI_ENGINE" 7.8.9
+for length in 600 601; do
+  line=$(head -c "$length" /dev/zero | tr '\0' x)
+  printf '%s\n' "$line" >"$tmp/progress"
+  expected=$rules_and_setting
+  [ "$length" -gt 600 ] || expected="$expected$newline$newline$line"
+  run "$length characters in progress, guard turned off" session-start "$expected"
+done
+# With the guard turned off, the engine has no more time.
+busy "$BONSAI_ENGINE" 7.8.9 'exec sleep 20'
+printf '%s\n' "$in_progress" >"$tmp/progress"
+run "slow engine with something in progress, guard turned off" session-start "$rules_and_setting"
+rm "$tmp/progress"
+unset CLAUDE_PLUGIN_OPTION_GUARD
 
 # guard <case> <expected output> [<seconds>]: the hook succeeds in time and prints exactly that, and nothing on stderr.
 # Its input stays open for that many seconds more, as it would if Claude Code did not close it.
@@ -341,8 +395,8 @@ done
 rm -f "$tmp/mark"
 CLAUDE_PLUGIN_OPTION_GUARD=false
 guard "guard turned off" '' 4
-check "guard turned off" "$rules_and_setting"
 [ ! -e "$tmp/mark" ] || fail "guard turned off: the engine was run"
+check "guard turned off" "$rules_and_setting"
 rm "$BONSAI_ENGINE"
 BONSAI_ENGINE=''
 guard "guard turned off, missing engine" ''
@@ -521,6 +575,9 @@ guard "installed engine" "bonsai 7.8.9 fixture$newline"
 install "bad download over a good engine" 1
 cache_is "bad download over a good engine" "$installed"
 check "bad download over a good engine" "$rules"
+busy "$plugin/bonsai" 7.8.9
+progress "right engine beside the launcher" "$rules"
+rm "$plugin/bonsai"
 
 # An engine altered after it was installed says the right version, and must not run.
 cp "$tmp/marking" "$XDG_CACHE_HOME/bonsai/7.8.9/bonsai"
@@ -568,6 +625,7 @@ for version in 7.7.0 7.8.8 7.8.10; do
 echo "bonsai $version fixture"
 EOF
 done
+busy "$XDG_CACHE_HOME/bonsai/7.7.0/bonsai" 7.7.0
 sum_of() {
   shasum -a 256 <"$XDG_CACHE_HOME/bonsai/$1/bonsai" | cut -d ' ' -f 1
 }
@@ -610,8 +668,21 @@ check "altered earlier engine" "$rules_and_install"
 guard "altered earlier engine" ''
 [ ! -e "$tmp/mark" ] || fail "the altered earlier engine was run"
 rm -r "$XDG_CACHE_HOME/bonsai/7.8.8"
-check "earliest engine" "$(printf '%s\n' "$rules_and_earlier" | sed 's/7\.8\.8/7.7.0/')
+rules_and_earliest="$(printf '%s\n' "$rules_and_earlier" | sed 's/7\.8\.8/7.7.0/')
 If the user agrees, install it with \`/bonsai setup\`."
+check "earliest engine" "$rules_and_earliest"
+progress "earliest engine" "$rules_and_earliest"
+CLAUDE_PLUGIN_OPTION_GUARD=false
+export CLAUDE_PLUGIN_OPTION_GUARD
+progress "earliest engine, guard turned off" "$rules_and_setting"
+unset CLAUDE_PLUGIN_OPTION_GUARD
+mkdir "$XDG_CACHE_HOME/bonsai/7.8.9"
+busy "$XDG_CACHE_HOME/bonsai/7.8.9/bonsai" 7.8.9
+sed "s/$good_sum/$(sum_of 7.8.9)/" "$tmp/earlier-pin" >"$plugin/engine-pin"
+progress "installed engine" "$rules"
+cp "$tmp/earlier-pin" "$plugin/engine-pin"
+progress "altered engine" "$rules_and_install" no
+rm -r "$XDG_CACHE_HOME/bonsai/7.8.9"
 # An engine that the user chose has to be of the pin's version, also when it is the one that would run from the cache.
 cp "$XDG_CACHE_HOME/bonsai/7.7.0/bonsai" "$plugin/bonsai"
 check "earlier engine, and the same beside the launcher" "$rules_and_beside"
