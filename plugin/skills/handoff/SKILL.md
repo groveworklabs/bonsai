@@ -63,10 +63,10 @@ Change nothing else, and make no commit.
 
    The last line names the newest one that is done. Its session may have broken off, so if that is all there is, show its title and next action, and ask whether to go on with it. If there is none, say so and stop.
 2. **Read it, and every file that it names,** in the worktree and on the branch that it names. If that worktree or that branch is gone, stop and ask: the work may be merged, so do not make them again. There, look at `git log --oneline -10` and `git status --short --untracked-files=all`, and run the commands again whose results the hand-off reports. Change nothing yet, the hand-off included.
-3. **See what is newer than it.** Somebody may have worked there after it was written. A file that fits its description can still have changed, so do not judge by reading. Run this as a command of its own, with every file that `git status` showed there:
+3. **See what is newer than it.** Somebody may have worked there after it was written. A file that fits its description can still have changed, so do not judge by reading. Run this, with every file that `git status` showed there:
 
    ```sh
-   find <those files, with their full paths> -newer <the hand-off>
+   find <those files, with their full paths> -newer <the hand-off> -exec echo CHANGED: {} +
    ```
 
    What it prints counts as changed, even if its time seems to have a harmless reason. It is somebody's work: never take it out because the hand-off does not know it. Tell the user the goal, the next action, and what this printed and each newer commit, or that nothing has changed. The commit that holds the hand-off itself is no change.
