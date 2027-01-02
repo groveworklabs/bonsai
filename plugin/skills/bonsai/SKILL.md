@@ -15,7 +15,7 @@ This skill is given `<skill> [argument]`, or nothing. It loads a skill, or says 
 
 **When the first word is a skill in the table below,** load that skill, under its full name `bonsai:<skill>`, before you look at anything. Give it everything after the first word as its argument, word for word, and follow it. When the word is `bonsai`, take it as nothing given.
 
-**When nothing was given,** read [references/what-comes-next.md](references/what-comes-next.md), and say what comes next as it says there. Below that, list the skills: show each layer in the order of the table, with its skills and their one line each, and say that `/bonsai <skill> [argument]` starts one. Then stop: the user starts the next skill.
+**When nothing was given,** read [references/what-comes-next.md](references/what-comes-next.md), and say what comes next as it says there. Below that, list the skills: show each layer in the order of the table, with its skills and the one line of each as it stands there, and say that `/bonsai <skill> [argument]` starts one. Then stop: the user starts the next skill.
 
 **When the user asked what comes next or where they were,** in whatever words, do the same without the list, and say that `/bonsai` shows it.
 
