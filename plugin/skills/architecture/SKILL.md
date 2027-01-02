@@ -11,45 +11,41 @@ metadata:
 
 # Architecture
 
-Load `bonsai:conventions` before you do anything else, and read its `references/documents.md` to the end. How to ask, where a record lies and what its header holds are there, and not here.
+Load `bonsai:conventions` before you do anything else, and read its `references/documents.md` to the end. How to ask, where a record lies, what its header holds and how it is approved are there, and not here.
 
-You work out the ways to build something, and the user decides between them. This skill ends with an approved record, and changes no code. Until then, "go ahead" and even "build it" mean: go on to the next section here.
+You work out the ways to build something, and the user decides between them. This skill ends with an approved record, and writes no plan and no code.
 
 ## 1. Look first
 
-- Read every decision record, the project's own too, such as in `docs/adr/`, the spec if there is one, and the code that the question touches.
-- If a record answers this question already, a changed detail is changed in that file: set it to `draft` in the same edit, and go to section 5. A different decision gets a record of its own, which replaces the old one.
+- Read every decision record, the project's own too, the spec if there is one, and the code that the question touches.
+- If a record answers this question already, a changed detail is changed in that file: go to section 4 with it. A different decision gets a record of its own, which replaces the old one.
 
 **Then look for the obvious way, before you ask anything.** If the project does a thing of the same kind already, such as keep a similar value or make a similar call, the new one goes the same way. Say so in a few lines, name the place that shows it, and stop: no questions, no ways and no record.
 
 Otherwise write the question down in one line. If the user asks how something works that is not there yet, the question is how it will be built: say that it is missing, and go on. If there are several questions, take the one that the others hang on.
 
-## 2. Ask
+**If the user has decided already,** show no ways. Say what the decision breaks, if it does. Ask what it leaves open of the questions in section 2 and of what section 3 wants of a decision, and which other ways they looked at and why not those. Then go to section 3.
 
-Find out what tells the ways apart, in this order, because an early answer can rule out a way. Leave out what is settled and what would change nothing.
+## 2. Ask, and show the ways
+
+Do both in one message. Ask what tells the ways apart, in this order, and leave out what is settled and what would change nothing:
 
 1. **What it has to do:** how much, how often and how fast, today and as far ahead as the user can see.
 2. **What must not happen:** what it costs when data is lost, when a part stands still, when something is done twice.
 3. **What it has to fit into:** where it runs, who looks after it, and what may be added: a dependency, a service, money.
 4. **What is likely to change,** and what would then be hard to undo.
 
-After each answer, go through them again. Where only trying something out settles a point, load `bonsai:prototype`. When nothing is open, go on to section 3, also when the answers seem to leave one way: the user has not seen the ways yet.
-
-## 3. Show the ways
-
-Show two or three ways that would really work here, among them the simplest that fits. Give for each:
+Below the questions, show two or three ways that would really work here, as far as you can see them now, among them the simplest that fits. Give for each:
 
 - **How it works:** its parts, where they go in this project, and what passes between them.
-- **What it costs here:** what has to be written, added and run, which code has to change, and what it makes harder later.
+- **What it costs here:** what has to be written and run, each new dependency by its name, which code has to change, and what it makes harder later.
 - **When it stops being enough.**
 
-If a way goes against an earlier decision, name that record and what it says, and ask whether it is to be replaced.
+If a way goes against an earlier decision, name that record and what it says, and ask whether it is to be replaced. Recommend one way with the reason, say which answer would change that, and ask which one they choose.
 
-Recommend one, with the reason from the user's own answers. Then ask, and wait, however clear it looks. If they choose something else, work that out in the same way first.
+Then wait, however clear it looks. If their answers change the ways, or if they want something else, show that in the same way and ask again. Where only trying something out settles a point, load `bonsai:prototype`.
 
-If the user had decided before this skill started, show no ways. Say what the decision breaks, if it does, and go on.
-
-## 4. Write the draft
+## 3. Write the draft
 
 Start here only once the user has chosen from the ways that you showed, or if they had decided before. Write the file, and not only your reply.
 
@@ -70,6 +66,10 @@ When and where do we make the thumbnails?
 
 - There are about 20 uploads a day, and one takes 0.3 seconds.
 
+## My choices, not the user's
+
+- The name `<name>.thumb.jpg`, because the two files then lie side by side.
+
 ## Not taken
 
 - A queue with a worker: a second process to run, for a wait that nobody notices.
@@ -81,17 +81,15 @@ More than one picture a second is uploaded.
 ```
 
 - The decision names the parts, what each does, what passes between them and what happens when one fails. Whoever plans from it has no design left to make.
-- The reasons are those that decided, and the user's own. If they left the choice to you, say so there.
 - `from` names the spec, or is `none`. An earlier decision is named in the text.
 - A record that replaces another says again what still holds of the old one, because that one is dropped as a whole.
 
-**Where the project keeps records of its own,** the new one goes there, in the project's form and under its next number, below the header that the conventions ask for. Where that form has a status too, both say the same. If its instructions for agents do not name that place, ask, and recommend it: nobody looks in two places for a decision.
+What is open you ask now, and go on only after the answer. A loop skill that loaded this one may do something with the finished draft here, such as have it reviewed. Otherwise go straight on.
 
-The draft is finished when nothing in it is open. What is open you ask now, and go on only after the answer. A loop skill that loaded this one may do something with it here, such as have it reviewed. Otherwise go straight on.
+## 4. Ask for approval
 
-## 5. Ask for approval
+Do it as `documents.md` says. After the yes, and not before:
 
-1. Copy the whole record into your reply, word for word, and ask whether they approve it. Then wait, also when they chose the way a moment ago: they have not seen this text.
-2. If they want something else, change the draft and ask again in the same way.
-3. On their word, set `status: approved`. If they agreed to replace an earlier record, set that one to `dropped` now and not before, and name the new one in the line that says why. One in the project's own form is marked in the way of that form.
-4. Tell them where the record lies, and that it is not committed: that happens on the branch of the change, once it is built. Commit nothing yourself. If the spec says something else now, name the item, and leave the spec as it is: `/bonsai spec <file>` changes it.
+1. Set an earlier record that they agreed to replace to `dropped`, and name the new one in the line that says why.
+2. If the spec says something else now, name the item, and leave the spec as it is: `/bonsai spec <file>` changes it.
+3. End there, with no plan and no code, also if they have said to build it: say that the next step is the plan, and that they approve it too before anything is built.

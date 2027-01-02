@@ -17,6 +17,27 @@ After its header, every document has a title and a few lines that say what it is
 | `upkeep-notes` | Three lists: shortcuts put off, with the file and the limit of each; things to remove; and what a look back decided. |
 | `handoff` | The goal, what is done, what is not, and the next action. The branch, the worktree and the uncommitted files that hold the work. The questions still open. |
 
+**What you settled yourself** in a `spec` or a `decision-record`, and the user did not, stands in a section of its own, `## My choices, not the user's`, each with its reason: a number, a name, what happens on a failure, an idea of yours. All the rest comes from the user or the project, also what people do today. A new dependency is no such choice: ask.
+
+**Where the project keeps decision records of its own,** such as in `docs/adr/`, a new one goes there, in the project's form alone: with its word for the status, and without the header of Bonsai's. Whoever looks for a record looks there too, and goes by that word: `accepted` is `approved`.
+
+## The copy that counts
+
+Once a change is being built, its documents change on its branch, so the copy in front of you can be old, or missing. Before you go on with one or change it, run `git fetch`, and look on every branch: `git log --all --source --oneline -- <place>`, with the place of the documents, names the branch of each change. Where `git worktree list` shows that branch, work on the copy there. Where it does not, and you only want to change a document, ask before you switch the user's checkout.
+
+## Approval
+
+A document that needs the user's approval gets it in this way, and in no other:
+
+1. **Settle what is open in it.** Ask about that alone, each point with what you recommend, or with what you assume where a fact is missing. A plain "yes", "go ahead" or even "build it" takes all of that: do not ask about it again. Ask for approval once the draft has no `## Open` any more.
+2. **Show the whole text in your reply, word for word,** ask whether they approve it, and wait. A "go ahead" from before they saw this text is no approval, and neither are their answers to your questions.
+3. **Only a yes to the text as it stands counts.** If anything comes with it, such as "yes, but …", "approved, only …" or a new fact, change the draft and go back to 2, also when they say to build it then: they have not seen that text.
+4. **On that yes, set the status to `approved`.** Say where the document lies, and that it is not committed: the first commit of the building does that.
+
+Nothing is made from the document before that yes, and the yes covers this document alone. The next one is shown and approved in the same way, and only an approved plan leads to code, also when the user has said to build it.
+
+When what an approved spec or decision record says changes, it is a `draft` again from that edit on.
+
 ## The plan
 
 A plan holds every decision, so that whoever builds it has none left to make. It also holds its own progress, so that a new session can go on from the file alone.
@@ -79,7 +100,7 @@ The orders page gets a button that downloads the orders on show as a CSV file.
 - **A tick, `- [x]`, means that the step's proof was run and passed, or that the user gave it, and that the step is committed.** Tick the step after the proof has passed, and commit the tick together with the step. A tick that is not committed does not count.
 - **A plan that git ignores is never committed or copied.** Write its status, its branch, the ticks and the questions into the one file there is, where it is, also when the work is in a worktree. Tick a step after its commit.
 - **To start a plan, or to go on with one:**
-  1. Run `git fetch`, and find its latest copy, even when the plan says `branch: none`. A plan changes on its own branch, so the copy in front of you can be old, or missing. `git log --all --source --oneline -- <plan>` names the branch of each change.
+  1. Find the copy that counts, as above, even when the plan says `branch: none`.
   2. Look at `git status` before you switch to that branch. Changes that are there already are not the step's: leave them out of every commit.
   3. Where `git worktree list` shows the branch in another worktree, work there. Otherwise switch to it, or create it if no copy names one. If git refuses, or if a step has to change a file that holds such changes, stop and ask.
   4. Read the plan again on its branch, and start at the first step with no tick in the committed copy, `git show HEAD:<plan>`, or in the file itself if git ignores it. Uncommitted changes that were already on that branch are probably that step's unfinished work: look at them, and do not discard them.

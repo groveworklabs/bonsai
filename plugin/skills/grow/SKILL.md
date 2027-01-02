@@ -11,7 +11,7 @@ metadata:
 
 # Grow
 
-Load `bonsai:conventions` before you do anything else, and read its `references/documents.md` to the end. How a plan is started, resumed, ticked, stopped and changed is there.
+Load `bonsai:conventions` before you do anything else, and read its `references/documents.md` to the end. How a plan is approved, started, resumed, ticked, stopped and changed is there.
 
 Build the plan on a branch of its own. It has made the decisions, and what it leaves open is the user's to decide.
 
@@ -20,7 +20,7 @@ Build the plan on a branch of its own. It has made the decisions, and what it le
 It is the one you were given, or else the one whose status is `approved` or `building`. If there are several, ask which. Look for its latest copy on every branch, as `documents.md` says, and read all of it.
 
 - **A `draft` is not built,** also when the user asks for it: they may not know that it is one. Ask for their approval in section 3.
-- **A plan in another format,** such as the user's own list, you first write anew in Bonsai's, as a `draft` whose `from` names the original. Leave the original as it is, and out of every commit. Copy the whole new plan into your reply, word for word, and ask for approval in section 3. A request to build the list does not approve it.
+- **A plan in another format,** such as the user's own list, you first write anew in Bonsai's, as a `draft` whose `from` names the original. Leave the original as it is, and out of every commit. Ask for its approval in section 3, as `documents.md` says.
 - **`done` or `dropped`:** say so, and stop.
 
 ## 2. Check all of it against the code
@@ -43,11 +43,11 @@ If the plan is `building`, write what does not fit into it as a `Question:` and 
 Write one message, with these points in this order:
 
 1. **What is settled,** and by which of the user's words, such as: You said "here", so I build in this checkout. Go by their own message, not by what this skill was given of it: "here" or "in this checkout" settles where, "yourself" or "with subagents" settles who, whatever the checkout holds. What the plan says or shows in an example is settled too. Do not ask about that, nor recommend something else.
-2. **What does not fit,** all of it, each with its options, the approval if the plan is a `draft`, and any `Question:` still in the plan.
+2. **What does not fit,** all of it, each with its options, and any `Question:` still in the plan. If the plan is a `draft`, show its whole text here and ask for the approval, also while such points are open.
 3. **Where to build,** if point 1 leaves it open and the plan names no branch: in this checkout, or in a worktree. Recommend the worktree if the checkout holds uncommitted changes, and otherwise the checkout. Name the new branch, and the commit it starts from.
 4. **Who builds,** if point 1 leaves it open: you, or a subagent for each step, one after the other. Recommend yourself for up to five steps, and subagents for more, because each starts fresh.
 
-If only point 1 is left, go on. Otherwise end here. Build no step before the answer, not even one that fits, because the answer can change it too. After the answer, change the plan by it.
+If only point 1 is left, go on. Otherwise end here. Build no step before the answer, not even one that fits, because the answer can change it too. After the answer, change the plan by it. What an option that you showed here changes needs no second approval.
 
 ## 4. Start
 
