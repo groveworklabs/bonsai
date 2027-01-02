@@ -64,7 +64,7 @@ main=$(git for-each-ref --format='%(refname)' 'refs/**/main' 'refs/**/master' 'r
   }'
 ```
 
-Below the state of this checkout, it prints a line for each document that somebody has to go on with. `here` is this checkout. Open one only if its line does not settle what comes next, such as one with no status.
+Below the state of this checkout, it prints a line for each document that somebody has to go on with. `here` is this checkout. Open one only if its line does not settle what comes next. Those with no status are of another form than Bonsai's: search all of them for `status` and for their steps at once, to see whether a plan among them has steps left.
 
 If this is no git repository, look at the files alone: `grep -rE '^(status|from|branch): ' docs/bonsai`. Say that most skills need a repository, and that making one is for the user to decide.
 
@@ -82,7 +82,8 @@ This is what goes on with each. What stands higher here is nearer to its end, an
 8. **A `decision-record` that is a `draft`:** `/bonsai architecture <file>`
 9. **A plan that is `merged`:** its branch is still there, and `/bonsai finish <branch>` cleans up.
 10. **No document, but commits that only this branch has:** `/bonsai inspect`, and after that `/bonsai finish`
-11. **Nothing of all that:** nothing is in progress. `/bonsai sprout <idea>` begins something new, and `/bonsai diagnose <what goes wrong>` looks for the cause of a fault. If the first line says that `setup` has not run here, name `/bonsai setup` before them.
+11. **A plan of another form, with steps left:** `/bonsai grow <file>`, which first writes it anew in Bonsai's.
+12. **Nothing of all that:** nothing is in progress. `/bonsai sprout <idea>` begins something new, and `/bonsai diagnose <what goes wrong>` looks for the cause of a fault. If the first line says that `setup` has not run here, name `/bonsai setup` before them.
 
 Begin your reply with what is in progress, each in one line, those in this checkout first. Then recommend the one that comes first in the list above, with one command to type. Name no step before it: the skill itself finds the branch, and commits what has to be committed.
 

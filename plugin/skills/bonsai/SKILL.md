@@ -19,7 +19,7 @@ This skill is given `<skill> [argument]`, or nothing. It loads a skill, or says 
 
 **When the user asked what comes next or where they were,** in whatever words, do the same without the list, and say that `/bonsai` shows it.
 
-**When the first word is neither,** say that Bonsai has no skill of that name, and list the skills in the same way. Do not pick another skill in its place.
+**When the first word is neither,** say that Bonsai has no skill of that name, and list the skills in the same way, without saying what comes next. Do not pick another skill in its place.
 
 | Layer | Skill | What it does |
 | :--- | :--- | :--- |
