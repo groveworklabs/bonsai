@@ -78,3 +78,5 @@ The first line says whether somebody can go on with the document as it stands. W
 What would change neither is no finding. Where only the user can say what is right, end with `Question:` in place of `Fix:`, with what they have to decide and what you would recommend.
 
 End with what you read and what you did not check.
+
+If the user started this skill, and no other skill or agent did, name what comes next as the last line. With a finding, it is the skill that changes the document: `/bonsai spec <file>`, `/bonsai architecture <file>` or `/bonsai plot <file>`. With none, a `draft` still goes to that skill for the user's approval, an approved spec to `/bonsai plot <file>` and an approved plan to `/bonsai grow <file>`.
