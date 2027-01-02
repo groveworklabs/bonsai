@@ -1393,16 +1393,23 @@ impl<'a> History<'a> {
 
     /// The last commit that two branches share.
     fn shared(&self, one: &Tip, other: &Tip) -> Result<Tip, Failure> {
-        let (Some(commit), Some(base)) = (&one.commit, &other.commit) else {
+        if one.commit.is_none() || other.commit.is_none() {
             return Ok(Tip::default());
-        };
-        let base = self.repository.git(&["merge-base", commit, base]);
-        let base = base.map_err(|why| instead(why, "the two branches share no commit"))?;
+        }
+        let mut bases = Vec::new();
+        for commit in other.known() {
+            let mut call = vec!["merge-base", commit];
+            call.extend(one.known().map(String::as_str));
+            let base = self.repository.git(&call);
+            let base = base.map_err(|why| instead(why, "the two branches share no commit"))?;
+            bases.push(base.trim_end().to_owned());
+        }
         let both = other.fresh.iter().filter(|step| one.fresh.contains(step));
         let fresh: Vec<_> = both.copied().collect();
         Ok(Tip {
-            commit: Some(base.trim_end().to_owned()),
+            commit: Some(bases.remove(0)),
             above: one.above.and(other.above).map(|_| fresh.len()),
+            holds: bases,
             fetched: other.fetched,
             fresh,
             ..Tip::default()

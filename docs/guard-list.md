@@ -44,7 +44,7 @@ A long option counts when it is shortened, and so does every other way to write 
 
 **An amend or a rebase** is asked about when it replaces a commit that the remote's copy of the branch has, because the two then part. The copy is the branch of a remote that this one follows, and any of the same name. A commit that only another branch of a remote has stays there as it is, so the guard does not ask about it, nor about a detached `HEAD`. When you pushed the branch under another name and it does not follow that one, the guard asks only about the forced push that comes after.
 
-With `--onto`, it also asks when the branch leaves commits behind that nothing else has. With `--keep-base`, the branch stays on the last commit that it shares with the one it is rebased on, so it does not have that one's later commits afterwards. A rebase that moves nothing is not asked about, as on a branch that stands on its upstream already. With `--update-refs`, or the setting `rebase.updateRefs`, git moves the branches below in a stack too, unless one is checked out in another worktree, for example. The guard does not ask about those before the rebase. For a form that comes after it, the guard allows for both: that git has moved such a branch, and that it has left it. `--continue`, `--skip`, `--abort` and `--quit` go on with a rebase that was agreed to, and are not on the list.
+With `--onto`, it also asks when the branch leaves commits behind that nothing else has. With `--keep-base`, the branch stays on the last commit that it shares with the one it is rebased on, and does not get the later commits of that one. A rebase that moves nothing is not asked about, as on a branch that stands on its upstream already. With `--fork-point`, the guard asks there too, because git then also goes by where the upstream stood before. With `--update-refs`, or the setting `rebase.updateRefs`, git moves the branches below in a stack too, unless one is checked out in another worktree, for example. The guard does not ask about those before the rebase. For a form that comes after it, the guard allows for both: that git has moved such a branch, and that it has left it. `--continue`, `--skip`, `--abort` and `--quit` go on with a rebase that was agreed to, and are not on the list.
 
 ## The answers
 
@@ -1777,6 +1777,15 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git switch main && git commit --allow-empty -m more && git switch topic && git rebase --keep-base main` | pushed | main | nothing |
 | `git switch -c fix && git rebase -i main && git push --force-with-lease origin fix:main` | behind | main | nothing |
 | `git switch -c fix && git rebase -i --keep-base main && git push --force-with-lease origin fix:main` | behind | main | ask |
+| `git rebase --no-keep-base main` | pushed | main | nothing |
+| `git rebase --fork-point main` | pushed | main | ask |
+| `git rebase --keep-base --fork-point main` | behind | main | ask |
+| `git branch -f main topic && git branch -f main main~1 && git rebase --keep-base main` | pushed | main | nothing |
+| `git branch -f main topic && git branch -f main main~1 && git rebase --keep-base --fork-point main` | pushed | main | ask |
+| `git switch twin && git merge topic && git rebase --keep-base topic && git branch -D topic` | branches | main | nothing |
+| `git switch --detach twin && git merge --no-edit topic && git switch -c fix HEAD~1 && git rebase --keep-base topic && git branch -D topic` | branches | main | ask |
+| `git switch -c one && git merge --no-ff --no-edit twin && git switch -c fix twin && git commit --allow-empty -m more && git rebase -i --keep-base one && git branch -D one twin twin-too` | branches | main | nothing |
+| `git fetch origin && git rebase --keep-base origin/main && git clean -fd` | clone with other rules | main | nothing |
 | `git rebase --keep-base main` | behind and merged | main | ask |
 | `git reset --hard HEAD~1` | behind and merged | main | ask |
 | `git push --force-with-lease` | overtaken | main | nothing |

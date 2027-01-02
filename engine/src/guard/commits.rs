@@ -6,7 +6,7 @@ use super::forms::{Call, Destroys, Form, Given, Push, Rebase, branch, hides_word
 use crate::shell::UNKNOWN;
 
 /// Options of `git rebase` with which it still leaves a branch alone that stands on its upstream.
-const QUIET: [&str; 16] = [
+const QUIET: [&str; 15] = [
     "--quiet",
     "--verbose",
     "--stat",
@@ -17,7 +17,6 @@ const QUIET: [&str; 16] = [
     "--no-verify",
     "--merge",
     "--apply",
-    "--fork-point",
     "--no-fork-point",
     "--update-refs",
     "--no-update-refs",
