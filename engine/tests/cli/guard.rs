@@ -185,6 +185,26 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
             pushed(folder, "behind");
             git(folder, "config pull.rebase true");
         }
+        "put back" | "put back and pushed" => {
+            commit(folder, "one");
+            commit(folder, "two");
+            git(folder, "checkout -q -b topic --track main");
+            commit(folder, "three");
+            git(folder, "branch -q -f main main~2");
+            if state == "put back and pushed" {
+                remote(folder, &["main", "topic"]);
+                git(folder, "branch -q -u main");
+            }
+        }
+        "local stack" => {
+            git(folder, "checkout -q -b part --track main");
+            commit(folder, "first");
+            git(folder, "checkout -q -b topic --track part");
+            commit(folder, "second");
+            git(folder, "checkout -q main");
+            commit(folder, "ahead");
+            git(folder, "checkout -q topic");
+        }
         "stacked" | "stacked and updating" => {
             git(folder, "checkout -q -b part");
             commit(folder, "first");
@@ -693,7 +713,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 2081);
+    assert_eq!(rows.len(), 2142);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -798,6 +818,79 @@ fn a_rebase_before_the_form_moves_its_branch() {
     stop_rebase(&folder.0, "false");
     // It leaves no branch that has the commit of `main` too.
     assert!(ask(&folder.0, "git rebase --continue && git branch -D main").is_some());
+}
+
+#[test]
+fn a_rebase_goes_by_where_its_upstream_stood() {
+    let folder = Folder::new("fork point");
+    repository(&folder.0, "put back");
+    let asks = |command: &str| ask(&folder.0, command).is_some();
+    for (setting, expected) in [("false", false), ("true", true)] {
+        git(&folder.0, &format!("config rebase.forkPoint {setting}"));
+        assert_eq!(asks("git rebase"), expected, "{setting}");
+        assert!(asks("git rebase --fork-point main"), "{setting}");
+        assert!(!asks("git rebase main"), "{setting}");
+    }
+    // Git leaves this one where it is, and so it keeps them.
+    git(&folder.0, "branch -q below topic~1");
+    assert!(!asks("git rebase --update-refs"));
+    git(&folder.0, "branch -q -D below");
+    git(&folder.0, "reflog expire --expire=all refs/heads/main");
+    assert!(!asks("git rebase"));
+
+    let folder = Folder::new("fork point of a remote");
+    repository(&folder.0, "clean");
+    commit(&folder.0, "one");
+    remote(&folder.0, &["main"]);
+    git(&folder.0, "checkout -q -b topic --track origin/main");
+    commit(&folder.0, "two");
+    git(&folder.0, "branch -q -f main main~1");
+    assert!(ask(&folder.0, "git rebase").is_none());
+    git(&folder.0, "push -q --force origin main");
+    for command in ["git rebase", "git fetch && git rebase"] {
+        let (_, question) = ask(&folder.0, command).unwrap();
+        assert!(question.contains(" one\""), "{question}");
+        assert!(!question.contains(" two\""), "{question}");
+    }
+
+    let folder = Folder::new("the same change in another commit");
+    repository(&folder.0, "put back and pushed");
+    git(&folder.0, "switch -q main");
+    git(&folder.0, "reset -q --hard topic~1");
+    git(&folder.0, "commit -q --amend -m better");
+    git(&folder.0, "switch -q topic");
+    // The remote's copy is another one after this.
+    let (_, question) = ask(&folder.0, "git rebase --keep-base --fork-point").unwrap();
+    assert!(
+        question.contains("replace or leave out 2 commits"),
+        "{question}"
+    );
+    git(&folder.0, "update-ref -d refs/remotes/origin/topic");
+    assert!(ask(&folder.0, "git rebase").is_none());
+    git(&folder.0, "branch -q base topic~3");
+    let command =
+        "git switch main && git rebase --force-rebase base && git switch topic && git rebase";
+    assert!(ask(&folder.0, command).is_none());
+
+    let folder = Folder::new("a later version of a commit");
+    repository(&folder.0, "local stack");
+    let asks = |command: &str| {
+        git(&folder.0, "switch -q topic");
+        ask(&folder.0, command).is_some()
+    };
+    git(&folder.0, "switch -q part");
+    fs::write(folder.0.join("first.txt"), "better\n").unwrap();
+    git(&folder.0, "commit -q -a --amend --no-edit");
+    assert!(!asks("git rebase"));
+    git(&folder.0, "rebase -q main part");
+    assert!(!asks("git rebase"));
+    // Others, made in the same second.
+    git(&folder.0, "switch -q part");
+    git(&folder.0, "reset -q --hard main");
+    commit(&folder.0, "third");
+    assert!(asks("git rebase"));
+    let amended = "git switch part && git commit --amend --no-edit && git switch topic";
+    assert!(asks(&format!("{amended} && git rebase")));
 }
 
 #[test]
@@ -1421,14 +1514,6 @@ fn what_the_guard_cannot_read_is_asked_about() {
     let long = input(&harmless((64 << 10) + 1), &folder.0, true);
     assert_eq!(decision(&long.to_string()).0, "deny");
 
-    // Each form goes through all the parts before it, in every way they may go.
-    let parts = "git merge x; ".repeat(5)
-        + &"git commit -m x && git branch -f a && ".repeat(1_500)
-        + "git status";
-    let (answer, reason) = within(Duration::from_millis(1950), || ask(&folder.0, &parts)).unwrap();
-    assert_eq!(answer, "ask");
-    assert!(reason.contains("takes too long to follow"), "{reason}");
-
     // Text under the cap that nests, or that costs more to follow the longer it gets.
     let doubled: Vec<_> = (0..60).map(|n| format!("A{}=$A{n}$A{n}", n + 1)).collect();
     let doubled = format!("A0=xxxxxxxx;{}", doubled.join(";"));
@@ -1460,6 +1545,19 @@ fn what_the_guard_cannot_read_is_asked_about() {
     assert_eq!(decision(no_folder).0, "ask");
     let gone = input("git reset --hard", &folder.0.join("gone"), false);
     assert_eq!(decision(&gone.to_string()).0, "ask");
+}
+
+#[test]
+fn a_command_that_takes_too_long_to_follow_is_asked_about_in_time() {
+    let folder = Folder::new("long");
+    repository(&folder.0, "clean");
+    // Each form goes through all the parts before it, in every way they may go.
+    let parts = "git merge x; ".repeat(5)
+        + &"git commit -m x && git branch -f a && ".repeat(1_500)
+        + "git status";
+    let (answer, reason) = within(Duration::from_millis(1950), || ask(&folder.0, &parts)).unwrap();
+    assert_eq!(answer, "ask");
+    assert!(reason.contains("takes too long to follow"), "{reason}");
 }
 
 #[test]
