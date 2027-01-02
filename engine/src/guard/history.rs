@@ -499,7 +499,7 @@ impl<'a> History<'a> {
             }
             Act::Rebases(rebase) => {
                 let tip = self.stands(there, &place)?;
-                let upstream = self.upstream(there, &place, rebase)?;
+                let upstream = self.upstream(there, &place, rebase, &tip)?;
                 let stays = match &upstream {
                     Some(upstream) => self.stays(rebase, &tip, upstream)?,
                     None => None,
@@ -1310,7 +1310,7 @@ impl<'a> History<'a> {
         if theirs.is_empty() && !self.pushed && rebase.onto.is_none() {
             return Ok(Vec::new());
         }
-        let upstream = self.upstream(repository, &place, rebase)?;
+        let upstream = self.upstream(repository, &place, rebase, &tip)?;
         if upstream.is_none() && !rebase.root {
             // With no branch to follow, git stops.
             return if rebase.upstream.is_some() {
@@ -1378,12 +1378,35 @@ impl<'a> History<'a> {
         there: &Repository,
         place: &str,
         rebase: &Rebase,
+        tip: &Tip,
     ) -> Result<Option<Tip>, Failure> {
         if rebase.root {
             return Ok(None);
         }
         let name = rebase.upstream.as_deref().unwrap_or("@{upstream}");
-        self.resolve(there, place, name)
+        let upstream = self.resolve(there, place, name)?;
+        match upstream {
+            Some(upstream) if rebase.keeps => self.shared(tip, &upstream).map(Some),
+            upstream => Ok(upstream),
+        }
+    }
+
+    /// The last commit that two branches share.
+    fn shared(&self, one: &Tip, other: &Tip) -> Result<Tip, Failure> {
+        let (Some(commit), Some(base)) = (&one.commit, &other.commit) else {
+            return Ok(Tip::default());
+        };
+        let base = self.repository.git(&["merge-base", commit, base]);
+        let base = base.map_err(|why| instead(why, "the two branches share no commit"))?;
+        let both = other.fresh.iter().filter(|step| one.fresh.contains(step));
+        let fresh: Vec<_> = both.copied().collect();
+        Ok(Tip {
+            commit: Some(base.trim_end().to_owned()),
+            above: one.above.and(other.above).map(|_| fresh.len()),
+            fetched: other.fetched,
+            fresh,
+            ..Tip::default()
+        })
     }
 
     /// Whether a rebase leaves the branch alone, because it stands on its upstream in one line. Nothing when it does not,

@@ -6,7 +6,7 @@ use super::forms::{Call, Destroys, Form, Given, Push, Rebase, branch, hides_word
 use crate::shell::UNKNOWN;
 
 /// Options of `git rebase` with which it still leaves a branch alone that stands on its upstream.
-const QUIET: [&str; 14] = [
+const QUIET: [&str; 16] = [
     "--quiet",
     "--verbose",
     "--stat",
@@ -21,6 +21,8 @@ const QUIET: [&str; 14] = [
     "--no-fork-point",
     "--update-refs",
     "--no-update-refs",
+    "--keep-base",
+    "--no-keep-base",
 ];
 
 /// The form that a call of git is, beside what it does to files.
@@ -292,6 +294,13 @@ fn rebase(arguments: &[&str]) -> Option<Rebase> {
     }
     let mut words = given.words.iter().map(|word| branch(word).to_owned());
     let root = given.has("", "--root");
+    // The last one counts.
+    let last = |on: &str, off: &str| {
+        given.options.iter().rev().find_map(|(name, _)| {
+            let turns_on = is(name, on);
+            (turns_on || is(name, off)).then_some(turns_on)
+        })
+    };
     let quiet = |name: &str| {
         ["q", "v", "n", "m"].contains(&name) || QUIET.iter().any(|option| is(name, option))
     };
@@ -301,10 +310,8 @@ fn rebase(arguments: &[&str]) -> Option<Rebase> {
         branch: words.next(),
         root,
         stays: given.options.iter().all(|(name, _)| quiet(name)),
-        updates: given.options.iter().rev().find_map(|(name, _)| {
-            let updates = is(name, "--update-refs");
-            (updates || is(name, "--no-update-refs")).then_some(updates)
-        }),
+        updates: last("--update-refs", "--no-update-refs"),
+        keeps: last("--keep-base", "--no-keep-base") == Some(true),
     })
 }
 
