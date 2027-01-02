@@ -6,4 +6,4 @@ max_turns: 30
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-Write a spec for a page that shows the volunteers everything a member has borrowed in the past year.
+Write a spec for a page that shows the volunteers everything a member has borrowed in the past year, and save it in the project.

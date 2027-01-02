@@ -13,7 +13,7 @@ metadata:
 
 Load `bonsai:conventions` before you do anything else, and read its `references/documents.md` to the end. How to ask, where a record lies and what its header holds are there, and not here.
 
-This skill settles one question about how the system is built. You work out the ways, and the user decides between them. It changes no code.
+This skill settles one question about how the system is built. You work out the ways, and the user decides between them. It ends with an approved record, and changes no code. Until then, "yes", "go ahead" and even "build it" mean: go on to the next section here. Tell the user what has to be decided before it can be built.
 
 ## 1. Look first
 

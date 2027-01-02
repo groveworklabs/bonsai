@@ -66,7 +66,7 @@ The skills are text the agent reads. The engine does the work a model should not
 
 ## Core Capabilities (`v1.0.0` Scope)
 
-Of these, the front door, which lists the skills there are, `grow`, the seven technique skills and the guard for git commands exist so far. At `v1.0.0`:
+Of these, the front door, which lists the skills there are, `grow`, `spec`, `architecture`, the seven technique skills and the guard for git commands exist so far. At `v1.0.0`:
 
 - **One front door:** `/bonsai` will list the catalog and say which skill fits the project's current state, and `/bonsai <skill>` will start one.
 - **Four loops:** `seed` will take an idea to a product brief, `sprout` an idea to a spec and a detailed plan, `grow` a plan to tested and committed code, and `bloom` and `tend` will release software and keep it healthy.

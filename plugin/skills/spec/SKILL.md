@@ -13,7 +13,7 @@ metadata:
 
 Load `bonsai:conventions` before you do anything else, and read its `references/documents.md` to the end. How to ask, where a spec lies and what its header holds are there, and not here.
 
-A spec says what must be true once one change is made, so that whoever plans or builds it has nothing to guess. How it is built is no part of it, except where the user has decided that. This skill changes no code.
+A spec says what must be true once one change is made, so that whoever plans or builds it has nothing to guess. How it is built is no part of it, except where the user has decided that. This skill ends with an approved spec, and changes no code. Until then, "go ahead" and even "build it" mean: go on to the next section here.
 
 ## 1. Look first
 
@@ -23,7 +23,7 @@ A spec says what must be true once one change is made, so that whoever plans or 
 
 Begin your first message with what you found that the user may not know, each with its place: what exists already, a limit, and above all what the request contradicts.
 
-**One spec holds one change.** If the request holds several that could each stand alone, name each in a line, say which you would take first and why, and ask which comes first. End there: every other question waits for that answer, also those about the one that you would take.
+**One spec holds one change.** One wish is one change, however many parts it has: do not split it. If the request asks for several things that have nothing to do with each other, name each in a line, say which you would take first and why, and ask which comes first. End there: every other question waits for that answer, also those about the one that you would take.
 
 ## 2. Ask
 
@@ -74,6 +74,8 @@ A loop skill that loaded this one may do something with the finished draft here,
 
 ## 4. Ask for approval
 
+Not while something stands under `## Open`: ask about that alone, and for approval only after the answer.
+
 1. Copy the whole spec into your reply, word for word, and ask whether they approve it. Then wait, also when the user has answered every question: they have not seen this text.
 2. If they want something else, change the draft and ask again in the same way.
 3. On their word, set `status: approved`. Tell them where the spec lies, and that it is not committed: it is committed on the branch of the change when that is built.
@@ -82,8 +84,8 @@ Commit nothing and build nothing.
 
 ## 5. Change a spec that exists
 
-1. Edit that file, and write no second one. What it settles stays settled: ask only about what is new, and about what goes against it.
-2. Set `status: draft` in the same edit.
+1. Edit that file before you ask anything, and write no second one. What the user wants now counts, also against what the spec says: tell them the reason that stood there, and do not ask whether they mean it. All the rest stays settled.
+2. Set `status: draft` in the same edit. A new point that is open goes under `## Open`.
 3. Look for a plan that was made from it: its `from` names the spec. Change nothing in the plan, and do not offer to.
 4. Put this before the whole text in section 4, or before your questions if there are any:
    - each line that changed, as it was and as it is now, the lines that are gone among them;
