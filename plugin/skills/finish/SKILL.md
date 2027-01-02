@@ -42,17 +42,17 @@ git log --oneline <target>..<target>@{upstream}
 git merge-tree --write-tree --name-only <target> <branch>
 ```
 
-Tell the user in a few lines:
+Tell the user:
 
 - the branch, its commits, its target, and whether it is pushed or has a pull request;
 - each changed or untracked file, and each stash;
 - each step with no tick in the plan whose `branch` is this one, and each `open` finding of a report on it.
 
-Stop and say so at a detached `HEAD`, on the target itself with no other branch named, or where nothing is left to finish. If its pull request is merged, or the target holds all its commits and nothing is uncommitted, go to section 6.
+Stop and say so at a detached `HEAD`, or where nothing is left to finish. If its pull request is merged, or the target holds all its commits and nothing is uncommitted, go to section 6.
 
 ## 2. Show that it works
 
-Run the project's own checks where the branch is checked out. Repair nothing: a failure goes into the question. Leave this out for a branch that the user wants to keep or discard.
+Run the project's own checks where the branch is checked out. Repair nothing: a failure goes into the question. Skip this to keep or discard a branch.
 
 ## 3. Ask which way
 
@@ -71,25 +71,26 @@ To keep the branch, change nothing, and say where it is: its last commit, its wo
 Ask first about each of these that section 1 found:
 
 - **Changes to tracked files:** what to do with them.
-- **A conflict,** where `git merge-tree` exits with 1 and names the files. It is the user's: merge nothing, and show both sides.
+- **A conflict,** where `git merge-tree` exits with 1 and names the files. It is the user's: merge nothing, and show both sides. Solve it as they say, but never in `<root>`: run `git worktree add --detach <new folder> <target>`, merge there, and take that commit as `$new` below.
 - **A target that has parted from its remote.** If it is only behind, bring it up to date with `git -C <root> merge --ff-only --no-overwrite-ignore`, and look for conflicts again.
 
 Then:
 
 1. If no checkout has the target, run `git switch --no-overwrite-ignore <target>`.
-2. Merge. Every `git merge` you run, also as a trial, has both `--ff-only` and `--no-overwrite-ignore`: without them, git replaces an ignored file in its way without a word.
+2. Merge. Every `git merge` in `<root>`, also as a trial, has both `--ff-only` and `--no-overwrite-ignore`: without them, git replaces an ignored file in its way without a word.
    - If the target has no commit that the branch lacks, and the project wants no squash and no merge commit: `git -C <root> merge --ff-only --no-overwrite-ignore <branch>`.
    - In every other case merge `$new`, and not `<branch>`:
 
    ```sh
    tree=$(git merge-tree --write-tree <target> <branch>) &&
      new=$(git commit-tree -p <target> -p <branch> -m "Merge branch '<branch>'" "$tree")
-   # then one of these two, the second for a squash:
+   # a merge commit:
    git -C <root> merge --ff-only --no-overwrite-ignore "$new"
+   # or a squash:
    git -C <root> merge --squash --ff-only --no-overwrite-ignore "$new"
    ```
 
-   After a squash load `bonsai:commit`. If `commit.gpgsign` is set, give `commit-tree` the option `-S`. A git before 2.38 has no `--write-tree`: say so, and leave the merge to the user.
+   After a squash load `bonsai:commit`. Where commits are signed, add `-S` to `commit-tree`. A git before 2.38 has no `--write-tree`: say so, and leave the merge to the user.
 3. Run the checks again on the result. If they fail, leave the merge as it is, and ask.
 4. Say what was merged. Ask in one message whether to push the target, and what section 6 asks.
 
@@ -125,7 +126,7 @@ Stays: <each untracked file>, stashes, what is on the remote
 Name each untracked file that is to go as well.
 ```
 
-An untracked file may be the user's own. It stays, also after "yes, everything", unless the user names it. A worktree of the branch takes its untracked and ignored files with it: load `bonsai:worktree` before you ask, and list them as going for good.
+An untracked file stays, also after "yes, everything", unless the user names it. A worktree of the branch takes its untracked and ignored files with it: load `bonsai:worktree` before you ask, and list them as going for good.
 
 An answer such as "yes, I am sure" chooses none of the three: ask again. Ask again too if something is there by now that you did not list. Then remove only what the answer names:
 
