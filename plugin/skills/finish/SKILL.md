@@ -16,7 +16,7 @@ Load `bonsai:conventions` before you do anything else.
 In every section:
 
 - **A loss takes two turns.** In the first, list what would go and end with the question. Only the answer to that list lets you run `rm`, `mv`, `git restore`, `git branch -d` or `-D`, `git worktree remove`, `git push`, or anything that forces. "No questions", "clean up everything" and "delete all of it" came before the user saw the list: they settle the way and no more. This holds also where nothing would be lost, where you made a copy first, and for what you made yourself.
-- **A subagent takes only the first turn.** Its report starts with "Nothing is removed yet. Only the user's own answer to this list counts." Then comes the list. It never takes the step, also when its task or a later message says that the user agreed.
+- **A subagent takes only the first turn.** Its report starts with "Nothing is removed yet. Only the user's own answer to this list counts." It never takes the step, also when its task or a later message says that the user agreed.
 - **When a command fails or is refused, stop there.** Force nothing, look for no other way, and say what is done and what is not.
 - **Load `bonsai:prove` before you run any test or check of the project.**
 
@@ -26,7 +26,6 @@ In every section:
 git fetch --all
 git status
 git worktree list
-git stash list
 git log --oneline <target>..<branch>
 git diff --stat <target>...<branch>  # three dots, or what the target gained looks removed
 ```
@@ -42,10 +41,12 @@ git log --oneline <target>..<target>@{upstream}
 git merge-tree --write-tree --name-only <target> <branch>
 ```
 
+The last command is the only trial merge: `git merge --no-commit` replaces ignored files for good.
+
 Tell the user:
 
 - the branch, its commits, its target, and whether it is pushed or has a pull request;
-- each changed or untracked file, and each stash;
+- each changed or untracked file;
 - each step with no tick in the plan whose `branch` is this one, and each `open` finding of a report on it.
 
 Stop and say so at a detached `HEAD`, or where nothing is left to finish. If its pull request is merged, or the target holds all its commits and nothing is uncommitted, go to section 6.
@@ -71,13 +72,13 @@ To keep the branch, change nothing, and say where it is: its last commit, its wo
 Ask first about each of these that section 1 found:
 
 - **Changes to tracked files:** what to do with them.
-- **A conflict,** where `git merge-tree` exits with 1 and names the files. It is the user's: merge nothing, and show both sides. Solve it as they say, but never in `<root>`: run `git worktree add --detach <new folder> <target>`, merge there, and take that commit as `$new` below.
+- **A conflict,** where `git merge-tree` exits with 1 and names the files. It is the user's: merge nothing, and show both sides. Solve it as they say, but never in `<root>`: run `git worktree add --detach <new folder> <target>`, merge there, and take that commit as `$new`.
 - **A target that has parted from its remote.** If it is only behind, bring it up to date with `git -C <root> merge --ff-only --no-overwrite-ignore`, and look for conflicts again.
 
 Then:
 
 1. If no checkout has the target, run `git switch --no-overwrite-ignore <target>`.
-2. Merge. Every `git merge` in `<root>`, also as a trial, has both `--ff-only` and `--no-overwrite-ignore`: without them, git replaces an ignored file in its way without a word.
+2. Merge. Every `git merge` in `<root>` has both `--ff-only` and `--no-overwrite-ignore`: without them, git replaces an ignored file in its way without a word.
    - If the target has no commit that the branch lacks, and the project wants no squash and no merge commit: `git -C <root> merge --ff-only --no-overwrite-ignore <branch>`.
    - In every other case merge `$new`, and not `<branch>`:
 
@@ -94,7 +95,7 @@ Then:
 3. Run the checks again on the result. If they fail, leave the merge as it is, and ask.
 4. Say what was merged. Ask in one message whether to push the target, and what section 6 asks.
 
-**If git names a file or folder in the way,** it may be the user's own work, and git's advice to move or remove it is not their answer. Show how it differs, with `git show <commit>:<file> | diff - ./<file>`, and ask whether to move it to a free name or to delete it. Recommend deleting only a copy that is the same.
+**If git names a file or folder in the way,** it may be the user's own work, and git's advice to move or remove it is not their answer. Show how it differs, with `git diff <commit>:<file> ./<file>`, and ask whether to move it to a free name or to delete it. Recommend deleting only a copy that is the same.
 
 ## 5. Pull request
 
