@@ -24,6 +24,8 @@ This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists 
 | front-door | `bonsai` | Lists the skills, or loads the one you name. |
 | conventions | `conventions` | States how a Bonsai skill asks, stops, proves its work and writes documents. |
 | loop | `grow` | Builds an approved plan step by step, to tested and committed code. |
+| stage | `spec` | Writes what one change must do, or refines a spec that exists. |
+| stage | `architecture` | Weighs the ways to build a system, and records the decision. |
 | stage | `finish` | Merges a branch, opens a pull request, keeps it or discards it, as you choose. |
 | technique | `test-first` | Writes the failing test before the code. |
 | technique | `prove` | Checks each claim with a command before it is made. |

@@ -32,6 +32,16 @@ printed() {
   BONSAI_ENGINE=$2 XDG_CACHE_HOME="$tmp/nowhere" "$far/launcher" "$1" | characters
 }
 
+# The longest line in which the engine says what is in progress. A test of the engine holds it to that.
+longest=$(sed -n 's/^const LONGEST_LINE: usize = \([0-9]*\);$/\1/p' engine/src/progress.rs)
+
+# busy <file> <version>: writes an engine of that version which says that much.
+busy() {
+  mkdir -p "$(dirname "$1")"
+  printf '#!/bin/sh\necho "bonsai %s fixture %s"\n' "$2" "$(head -c "$longest" /dev/zero | tr '\0' x)" >"$1"
+  chmod +x "$1"
+}
+
 # check <plugin>: prints a line for each rule that the plugin in this folder breaks.
 check() {
   for dir in "$1"/skills/*/; do
@@ -60,21 +70,43 @@ check() {
     grep -vxE "(\"command\":\"\\$\{CLAUDE_PLUGIN_ROOT}/launcher\",\"args\":\[\"($measured|guard)\"])?" |
     sed 's|^|hooks.json: tests/skills.sh has to measure this command, or exempt it with the reason: |'
   # Half of the 10,000 characters that Claude Code passes on whole. Which line follows the rules depends on where the
-  # launcher looked for the engine: in the cache, where BONSAI_ENGINE says, or beside itself.
+  # launcher looked for the engine: in the cache, where BONSAI_ENGINE says, or beside itself. What is in progress follows
+  # when an engine runs, also when its guard is turned off and when it is an earlier one.
+  version=$(head -n 1 "$1/engine-pin")
   for hook in $(echo "$measured" | tr '|' ' '); do
-    rm -f "$far/bonsai"
-    size=$({
+    {
       printed "$hook" ''
       printed "$hook" /nowhere
       : >"$far/bonsai"
       printed "$hook" ''
-    } | sort -n | tail -n 1)
-    [ "$size" -gt "$rules" ] || echo "launcher $hook: prints less than the standing rules"
+    } >"$tmp/sizes"
+    {
+      busy "$far/bonsai" "$version"
+      CLAUDE_PLUGIN_OPTION_GUARD=false
+      export CLAUDE_PLUGIN_OPTION_GUARD
+      printed "$hook" ''
+      unset CLAUDE_PLUGIN_OPTION_GUARD
+      rm "$far/bonsai"
+      busy "$tmp/nowhere/bonsai/0.0.1/bonsai" 0.0.1
+      sum=$(shasum -a 256 <"$tmp/nowhere/bonsai/0.0.1/bonsai")
+      for asset in macos-aarch64 linux-x86_64 linux-aarch64; do
+        echo "0.0.1 bonsai-$asset ${sum%% *}" >>"$far/engine-pin"
+      done
+      printed "$hook" ''
+      rm -r "$tmp/nowhere"
+      cp "$1/engine-pin" "$far/"
+    } >"$tmp/busy"
+    least=$rules
+    [ "$hook" != session-start ] || least=$((rules + longest))
+    [ "$(sort -n "$tmp/busy" | head -n 1)" -gt "$least" ] ||
+      echo "launcher $hook: prints less than the standing rules and what is in progress"
+    size=$(sort -n "$tmp/sizes" "$tmp/busy" | tail -n 1)
     [ "$size" -lt 5000 ] ||
       echo "launcher $hook: prints up to $((size)) characters and has to stay under 5000: shorten its lines or the standing rules"
   done
 }
 
+[ -n "$longest" ] || fail "cannot read from engine/src/progress.rs how long a line may be"
 [ -s "$bundled" ] || fail "$bundled is missing or empty"
 unreadable=$(grep -nvE '^#|^[a-z0-9]+(-[a-z0-9]+)*$' "$bundled" | head -n 3)
 [ -z "$unreadable" ] || fail "$bundled has lines that are neither a comment nor a name:

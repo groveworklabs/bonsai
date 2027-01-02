@@ -11,7 +11,13 @@ fn main() -> ExitCode {
     // `args_os`, because `args` panics on an argument that is not UTF-8.
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
-        [verb] if verb == "health" => print(&bonsai::health()),
+        [verb] if verb == "health" => {
+            // Session start sets a variable, because an earlier engine would stop at a verb or an argument it does not know.
+            let asked = std::env::var_os("BONSAI_IN_PROGRESS").is_some();
+            let progress = asked.then(bonsai::in_progress).flatten();
+            let health = [bonsai::health()].into_iter().chain(progress);
+            print(&health.collect::<Vec<_>>().join(" "))
+        }
         [verb] if verb == "guard" => match bonsai::guard(std::io::stdin()) {
             Some(answer) => print(&answer),
             None => ExitCode::SUCCESS,
