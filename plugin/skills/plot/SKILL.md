@@ -30,7 +30,7 @@ Go through the change as if you built it, and note each point that the spec, the
 - What `documents.md` lets you settle yourself, you settle, in the way the project does the like already.
 - All the rest you ask, in one message and before you write the plan. So too where the spec is wrong about the code, or goes against a record.
 - If two designs would work, differ in what they cost later, and neither is plainly the better here, name both in a line each, name `/bonsai architecture`, and end there.
-- What the user wants or answers can go against the spec. Say so, and plan it all the same: it stands under `## Decisions` as theirs, with what it replaces in the spec. Leave the spec as it is, and its status.
+- What the user wants or answers can go against the spec. Say so, and plan it all the same: it stands under `## Decisions` as theirs, with what it replaces in the spec.
 
 Where only trying something out shows whether a step can work, load `bonsai:prototype`.
 

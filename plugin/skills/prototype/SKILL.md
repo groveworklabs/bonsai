@@ -26,7 +26,7 @@ Then see whether the project, the documentation or a search settles it. If so, g
 
 ## 2. Build it outside the project
 
-- Make a temporary folder with `mktemp -d`, and keep everything in it, installed packages too.
+- Make a temporary folder with `mktemp -d "${TMPDIR:-/tmp}/prototype.XXXXXX"`, and keep everything in it, installed packages too.
 - Build only what the question needs. No tests, no polish, and no handling of cases that the question does not ask about.
 - Make up the values it needs. If it cannot run without a private one, ask the user.
 
