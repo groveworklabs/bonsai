@@ -101,4 +101,4 @@ A vulnerability stays out of it without a trace, as `documents.md` says. If it i
 
 With a file or without, then delete the folder of each `PLACE` line, and every other copy you made, by its path.
 
-End with the path of the report, that it is not committed, and that `/bonsai review-feedback <path>` weighs and fixes what it holds.
+End with the path of the report, that it is not committed, and that `/bonsai review-feedback <path>` weighs and fixes what it holds. If a branch of the user's has no finding, end with `/bonsai finish <branch>`, which merges it or opens its pull request.

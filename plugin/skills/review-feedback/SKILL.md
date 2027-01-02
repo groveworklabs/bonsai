@@ -72,6 +72,6 @@ Delete every copy of the project that you made, by its path.
 
 ## 6. Tell the user
 
-For each point: what was done, with its commit and the line that proves it, or what shows that it does not hold, or why it waits. Then what you were asked to do and left, and that nothing is pushed.
+For each point: what was done, with its commit and the line that proves it, or what shows that it does not hold, or why it waits. Then what you were asked to do and left, and that nothing is pushed. If no point waits for the user, name what comes next: `/bonsai finish <branch>`, which merges it or opens its pull request, or `/bonsai grow <plan>` if the plan still has a step with no tick.
 
 If the feedback came from someone else, add a short answer for them to each point, and ask whether to send it. Mark no comment as resolved, and close none.

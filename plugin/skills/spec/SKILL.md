@@ -77,7 +77,7 @@ A loop skill that loaded this one may do something with the finished draft here,
 
 ## 4. Ask for approval
 
-Do it as `documents.md` says. After the yes, end there, with no plan and no code, also if they have said to build it: say that the next step is the plan, and that they approve it too before anything is built.
+Do it as `documents.md` says. After the yes, end there, with no plan and no code, also if they have said to build it: say that `/bonsai plot <file>` writes the plan next, and that they approve it too before anything is built.
 
 ## 5. Change a spec that exists
 

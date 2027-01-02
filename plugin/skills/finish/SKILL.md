@@ -69,7 +69,7 @@ To keep the branch, change nothing, and say where it is: its last commit, its wo
 
 ## 4. Merge
 
-Ask first about each of these that section 1 found:
+Ask first about each that section 1 found:
 
 - **Changes to tracked files:** what to do with them.
 - **A conflict,** where `git merge-tree` exits with 1 and names the files. It is the user's: merge nothing, and show both sides. Solve it as they say, but never in `<root>`: run `git worktree add --detach <new folder> <target>`, merge there, and take that commit as `$new`.
@@ -99,19 +99,19 @@ Then:
 
 ## 5. Pull request
 
-If there is a pull request already, say so, and ask only whether to push what it lacks.
+If there is one already, say so, and ask only whether to push what it lacks.
 
 1. Show the title and the text in full, in the project's form, with the target, each commit that `git log --oneline <branch> --not --remotes` prints, and the files that stay behind. Ask once for the push and the pull request.
-2. After a yes to that text, and not to another question, push this one branch by its name, open the pull request and give its address.
+2. After a yes to that text, and not to another question, push this branch by its name, open the pull request and give its address. `/bonsai finish` cleans up after its merge: say so.
 
 ## 6. Clean up after a merge
 
-If the merge was made on the remote, first bring the target up to date, as in section 4. Then ask about each on its own, in one message:
+If it was merged on the remote, first bring the target up to date, as in section 4. Then ask about each on its own, in one message:
 
 - **The worktree,** with all that `bonsai:worktree` has you look for and name. Load it before you ask.
 - **The branch.** After a squash or a rebase git does not see it as merged. Say so, and list its commits: then it goes only with `-D`, and only if the user agrees to that.
 
-After the answer, remove the worktree first, as that skill says. Then run `git -C <root> branch -d <branch>`. If git refuses although `git log <target>..<branch>` prints nothing, the branch's copy on the remote is behind: the same yes covers `-D`. A branch on the remote stays unless the user asks for it to go.
+After the answer, remove the worktree first, as that skill says. Then run `git -C <root> branch -d <branch>`. If git refuses although `git log <target>..<branch>` prints nothing, the branch's copy on the remote is behind: the same yes covers `-D`. A branch on the remote stays unless the user wants it gone.
 
 ## 7. Discard
 

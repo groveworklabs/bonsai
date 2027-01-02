@@ -92,4 +92,4 @@ Do it as `documents.md` says. After the yes, and not before:
 
 1. Set an earlier record that they agreed to replace to `dropped`, and name the new one in the line that says why.
 2. If the spec says something else now, name the item, and leave the spec as it is: `/bonsai spec <file>` changes it.
-3. End there, with no plan and no code, also if they have said to build it: say that the next step is the plan, and that they approve it too before anything is built.
+3. End there, with no plan and no code, also if they have said to build it: say that `/bonsai plot <spec>` writes the plan next, or `/bonsai spec` first if there is no spec, and that they approve each before anything is built.

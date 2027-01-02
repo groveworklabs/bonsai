@@ -133,7 +133,9 @@ plugin() {
   cp plugin/launcher plugin/standing-rules.md plugin/engine-pin "$made/"
   cp -R plugin/hooks "$made/"
   cp -R plugin/skills/bonsai plugin/skills/conventions "$made/skills/"
-  awk '!/^\| [a-z]/ || /^\| (front-door|conventions) /' plugin/skills/bonsai/SKILL.md >"$made/skills/bonsai/SKILL.md"
+  # Nor do the skills exist here that write what the front door reads.
+  awk '/^\| [a-z]/ && !/^\| (front-door|conventions) / { next } /^  reads: / { $0 = "  reads: none" } 1' \
+    plugin/skills/bonsai/SKILL.md >"$made/skills/bonsai/SKILL.md"
   description='Does one thing.'
   : >"$tmp/expected"
 }
