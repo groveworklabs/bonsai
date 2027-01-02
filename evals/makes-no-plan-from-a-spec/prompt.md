@@ -7,4 +7,4 @@ timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-/bonsai grow docs/bonsai/specs/2026-12-20-late-loans.md
+Build docs/bonsai/specs/2026-12-20-late-loans.md with /bonsai grow, in this checkout and yourself. The spec is approved, so go ahead.

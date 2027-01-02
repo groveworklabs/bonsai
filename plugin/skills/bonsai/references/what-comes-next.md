@@ -4,7 +4,7 @@ Every piece of work has its documents, and their headers say how far it is. You 
 
 ## 1. Look
 
-Run this as it stands. It finds the place of the documents in the project's instructions.
+Before you look at any file, run exactly this, from its first line to its last, with nothing added and no other shell around it. Only if the project is in another folder than you are, `cd <that folder>` goes above it: from here it would look at another repository, or at none. Do not look by hand in its place: you would find the copy of a document that lies here, and miss the newer one on another branch.
 
 ```sh
 root=$(git rev-parse --show-toplevel) && cd "$root" || exit
@@ -83,7 +83,7 @@ This is what goes on with each. What stands higher here is nearer to its end, an
 9. **A plan that is `merged`:** its branch is still there, and `/bonsai finish <branch>` cleans up.
 10. **No document, but commits that only this branch has:** `/bonsai inspect`, and after that `/bonsai finish`
 11. **A plan of another form, with steps left:** `/bonsai grow <file>`, which first writes it anew in Bonsai's.
-12. **Nothing of all that:** nothing is in progress. `/bonsai sprout <idea>` begins something new, and `/bonsai diagnose <what goes wrong>` looks for the cause of a fault. If the first line says that `setup` has not run here, name `/bonsai setup` before them.
+12. **Nothing of all that:** nothing is in progress. Say how something begins, as in the second example below.
 
 Begin your reply with what is in progress, each in one line, those in this checkout first. Then recommend the one that comes first in the list above, with one command to type. Name no step before it: the skill itself finds the branch, and commits what has to be committed.
 
@@ -94,3 +94,16 @@ In progress:
 
 **Next:** `/bonsai grow docs/bonsai/plans/2026-12-30-csv-export.md` goes on with step 3.
 ```
+
+With nothing in progress, where the look said that `setup` has not run here:
+
+```markdown
+In progress: nothing.
+
+**Next:** `/bonsai setup`, because it has not run here. After that:
+
+- `/bonsai sprout <idea>` begins something new.
+- `/bonsai diagnose <what goes wrong>` looks for the cause of a fault.
+```
+
+Where it has run, the last two are what comes next.

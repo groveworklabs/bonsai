@@ -20,7 +20,7 @@ Build the plan on a branch of its own. It has made the decisions, and what it le
 It is the one you were given, or else the one whose status is `approved` or `building`. If there are several, ask which. Look for its latest copy on every branch, as `documents.md` says, and read all of it. If no branch has a plan, say so, name `/bonsai sprout`, and stop.
 
 - **A `draft` is not built,** also when the user asks for it: they may not know that it is one. Ask for their approval in section 3.
-- **A spec, or an idea without steps, is no plan,** and you write none for it: the user has not seen how it would be built. Say that `/bonsai sprout <file>` makes the plan, and stop.
+- **A spec, or an idea without steps, is no plan,** also when the user says to go ahead: they have not seen how it would be built. Write none, and load no skill that writes one. Say that `/bonsai sprout <file>` makes the plan with them, and stop.
 - **A plan in another format,** such as the user's own list, you first write anew in Bonsai's, as a `draft` whose `from` names the original. Leave the original as it is, and out of every commit. Ask for its approval in section 3, as `documents.md` says.
 - **`done` or `dropped`:** say so, and stop.
 
