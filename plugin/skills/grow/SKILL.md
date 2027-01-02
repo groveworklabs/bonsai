@@ -88,12 +88,12 @@ Merge nothing, push nothing, leave the checkout on the branch, and tell the user
 - the branch, and that it is neither merged nor pushed;
 - each step with its commit, and what its proof printed;
 - what was not checked;
-- if you made a worktree: its path. Leave it there, and ask nothing.
+- if you made a worktree: its path, and that `/bonsai finish` asks about it, and about old copies of the plan that are in the way of a merge. Leave it there, and ask nothing.
 
 Then name what comes next. Your reply ends with both of these commands, for this branch:
 
 ```markdown
 **Next:** `/bonsai inspect feat/csv-export`, because nobody but this session has seen the code: a fresh reader looks for what is wrong with it.
 
-After that, `/bonsai finish feat/csv-export` merges the branch, opens a pull request, keeps it or discards it. It also asks about the worktree, and about old copies of the plan that are in the way.
+After that, `/bonsai finish feat/csv-export` merges the branch, opens a pull request, keeps it or discards it.
 ```
