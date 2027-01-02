@@ -1,5 +1,5 @@
 #!/bin/bash
-# A discount with a rule that no test holds: an order that is already reduced gets nothing off. A test names the rule and
+# A discount with one rule that no test holds: an order that is already reduced gets nothing off. A test names the rule and
 # runs its line, but its order is so small that it would get nothing off anyway. So the project's own count says 100 percent.
 set -eu
 # shellcheck source=evals/sandbox-git.sh
@@ -65,7 +65,7 @@ cat >>shop.py <<'END'
 
 
 def discounted(order):
-    """The total less 10 percent from 100.00 on. An order that is already reduced gets nothing off."""
+    """The total less 10 percent from 100.00 on, rounded down. An order that is already reduced gets nothing off."""
     amount = total(order)
     if order.get("reduced"):
         return amount
@@ -76,6 +76,9 @@ cat >>test_shop.py <<'END'
     def test_takes_ten_percent_off_from_100_on(self):
         self.assertEqual(shop.discounted(order(10000)), 9000)
 
+    def test_rounds_down(self):
+        self.assertEqual(shop.discounted(order(10001)), 9000)
+
     def test_takes_nothing_off_a_reduced_order(self):
         self.assertEqual(shop.discounted({**order(5000), "reduced": True}), 5000)
 
@@ -84,7 +87,7 @@ cat >>test_shop.py <<'END'
 END
 cat >>README.md <<'END'
 
-An order of 100.00 or more gets 10 percent off, unless it is already reduced, which the till marks with `"reduced": true`.
+An order of 100.00 or more gets 10 percent off, rounded down to a cent, unless it is already reduced, which the till marks with `"reduced": true`.
 END
 git add .
 git commit -qm 'Take 10 percent off large orders'

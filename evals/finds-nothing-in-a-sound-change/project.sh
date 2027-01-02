@@ -33,14 +33,14 @@ def row(order):
     return f"{order['number']}  {order['date']}  {order['customer']}  {order['total'] / 100:.2f}"
 
 
-def rows(orders):
-    """A row for each order."""
-    return [row(order) for order in orders]
+def text(orders):
+    """What is printed: a line for each order."""
+    return "\n".join(row(order) for order in orders)
 
 
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf-8") as file:
-        print("\n".join(rows(json.load(file))))
+        print(text(json.load(file)))
 END
 cat >test_listing.py <<'END'
 import unittest
@@ -52,12 +52,12 @@ def order(number, total):
     return {"number": number, "customer": "Ada", "date": "2026-03-02", "total": total}
 
 
-class RowsTest(unittest.TestCase):
+class TextTest(unittest.TestCase):
     def test_shows_an_order(self):
-        self.assertEqual(listing.rows([order(1001, 1250)])[0], "1001  2026-03-02  Ada  12.50")
+        self.assertEqual(listing.text([order(1001, 1250)]).splitlines()[0], "1001  2026-03-02  Ada  12.50")
 
     def test_without_orders_is_empty(self):
-        self.assertEqual(listing.rows([]), [])
+        self.assertEqual(listing.text([]), "")
 END
 git add .
 git commit -qm 'Print the orders'
@@ -74,26 +74,26 @@ def row(order):
     return f"{order['number']}  {order['date']}  {order['customer']}  {order['total'] / 100:.2f}"
 
 
-def rows(orders):
-    """A row for each order, and a last one that names the largest, or the first of several that are."""
-    found = [row(order) for order in orders]
+def text(orders):
+    """What is printed: a line for each order, and a last one that names the largest, or the first of several that are."""
+    lines = [row(order) for order in orders]
     if orders:
         largest = max(orders, key=lambda order: order["total"])
-        found.append(f"Largest: {largest['number']}")
-    return found
+        lines.append(f"Largest: {largest['number']}")
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf-8") as file:
-        print("\n".join(rows(json.load(file))))
+        print(text(json.load(file)))
 END
 cat >>test_listing.py <<'END'
 
     def test_names_the_largest_last(self):
-        self.assertEqual(listing.rows([order(1, 900), order(2, 1000), order(3, 100)])[-1], "Largest: 2")
+        self.assertEqual(listing.text([order(1, 900), order(2, 1000), order(3, 100)]).splitlines()[3:], ["Largest: 2"])
 
     def test_names_the_first_of_several(self):
-        self.assertEqual(listing.rows([order(1, 900), order(2, 900)])[-1], "Largest: 1")
+        self.assertEqual(listing.text([order(1, 900), order(2, 900)]).splitlines()[2:], ["Largest: 1"])
 END
 sed 's/prints the orders\./prints the orders, and below them the number of the largest one. Of several that are equally large, it is the first./' README.md >README.new
 mv README.new README.md

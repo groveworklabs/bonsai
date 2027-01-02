@@ -71,7 +71,7 @@ Read all of the diff.
 
 Do not load the skill inspect: you are the reader that it hands the change to.
 
-For each finding, give the file and the line, the input or the situation in which it goes wrong, what happens then, how you know, and the smallest fix in words. Leave out what was wrong before the change as well, input that nobody would send, and matters of taste. To find nothing is a good result. End with what you read and what you did not.
+For each finding, give the file and the line, the input or the situation in which it goes wrong, what happens then, how you know, and the smallest fix in words. Leave out what was wrong before the change as well, input that nobody would send, what only code that is not written yet could trip over, and matters of taste. To find nothing is a good result. End with what you read and what you did not.
 ```
 
 Wait until it has ended.
@@ -82,7 +82,7 @@ A finding stands only if all three are true:
 
 1. **It goes wrong as it says.** Open the place, and follow the input to the wrong result. Where a command can show it, run that in the copy, beginning with `cd <place>/after &&`. For a behaviour with no test, break it there: the finding holds if every test still passes.
 2. **The change brought it in.** What goes wrong in `<place>/before` in the same way is no finding.
-3. **It can come to that.** Name who or what sends such an input: a user, the project's data, a caller. One that nobody would send is no finding. Neither is a design that works and that you would have made otherwise, even if you can think of later code that it would trip.
+3. **It can come to that.** Name who or what sends such an input: a user, the project's data, a caller. One that nobody would send is no finding. Neither is code that does what its comments and the documents say, even if you would have made it otherwise, or if code that nobody has written yet could trip over it.
 
 Drop the others, and count them. Make one finding of those that one fix repairs.
 
@@ -97,7 +97,7 @@ With no finding, say so plainly in the first line, also to a user who expected o
 
 **Write the same findings into a `report`** if there is at least one. With none, write no file.
 
-A vulnerability stays out of it, as `documents.md` says. If it is the only finding, write no file.
+A vulnerability stays out of it without a trace, as `documents.md` says. If it is the only finding, write no file.
 
 With a file or without, then delete the folder of each `PLACE` line, and every other copy you made, by its path.
 
