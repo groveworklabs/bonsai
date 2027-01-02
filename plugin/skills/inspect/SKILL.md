@@ -19,7 +19,7 @@ It is given `[directive] [what]`, or nothing.
 
 ## 1. Settle what is reviewed
 
-It is the commit, the file or the pull request that the user names. Otherwise it is all that the branch holds against the branch it goes into, committed or not. Run this as it stands, with that branch put in:
+It is the commit, the file or the pull request that the user names. Otherwise it is all that the checked-out branch holds against the branch it goes into, committed or not. Run this as it stands, with that branch put in:
 
 ```sh
 cd "$(git rev-parse --show-toplevel)" &&
@@ -31,8 +31,10 @@ cp -R "$place/after" "$place/reader" &&
 cp "$(git rev-parse --git-path index)" "$place/index" &&
 GIT_INDEX_FILE="$place/index" git add --intent-to-add . &&
 GIT_INDEX_FILE="$place/index" git diff "$base" >"$place/change.diff" &&
-git log --oneline "$base"..HEAD && git status --short --untracked-files=all && git apply --stat "$place/change.diff" &&
-echo "PLACE: $place" && { [ -s "$place/change.diff" ] || echo "EMPTY: nothing to review"; }
+GIT_INDEX_FILE="$place/index" git diff --stat "$base" &&
+git log --oneline "$base"..HEAD && git status --short --untracked-files=all &&
+echo "PLACE: $place" &&
+if [ -s "$place/change.diff" ]; then echo "NEXT: have a fresh subagent read it, before you do"; else echo "EMPTY: nothing to review"; fi
 ```
 
 It copies the project into a new temporary folder, as it was before the change and as it is after it, and writes the whole change beside the copies, new files included.
@@ -56,7 +58,7 @@ Find out what the change is for: the plan it was built from, the request, the me
 
 ## 3. Have a fresh subagent read it
 
-Start one new subagent that knows nothing of this session, not a copy of it. Give it this, filled in. Leave out what you think of the change, and where you suspect something: it would look there and nowhere else.
+Do this for a small change too, and before you read the change yourself: you know what it is meant to do, and would read it as if it did that. Start one new subagent that knows nothing of this session, not a copy of it. Give it this, filled in, and nothing of what you think of the change.
 
 ```text
 Review a change, and report what is wrong with it. Work in <place>/reader, a copy of the project made for you: run and try there what you like, and repair nothing. Each command that you run starts in the user's own project, where you may write nothing. So begin every one with: cd <place>/reader &&

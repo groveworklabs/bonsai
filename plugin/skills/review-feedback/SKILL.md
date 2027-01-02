@@ -1,6 +1,6 @@
 ---
 name: review-feedback
-description: Weighs feedback on a change point by point, fixes what holds and declines the rest with evidence. Load first when the user passes on a review, a report, pull request comments or what somebody said.
+description: Weighs feedback on a change point by point, fixes what holds and declines the rest with evidence. Load it first when the user passes on a review, a report or comments on a pull request.
 metadata:
   layer: stage
   stage: answer-review
@@ -34,7 +34,7 @@ Do not agree to please, and do not argue to win.
 
 ## 3. Write down the verdicts
 
-Before you change any file, write this table in a message, with a row for each point:
+Before the first fix, and before you load the skills for it, write this table in a message, with a row for each point. The user can then stop you:
 
 | Point | Verdict | What shows it |
 | :--- | :--- | :--- |
@@ -52,12 +52,12 @@ Then go on with the points that no answer can change. Put all the questions toge
 
 ## 4. Fix one after the other
 
-For each point that is to be fixed, from the first step to the last before you start the next:
+If the table of section 3 is not in a message yet, write it now. Then take each point that is to be fixed through all four steps before you start the next:
 
-1. Load `bonsai:test-first`, and make the fault a failing test. Then write the least that passes. When something fails and you do not see why, load `bonsai:diagnose`.
-2. Load `bonsai:prove`, and show that the fault is gone: start the program with what the reviewer described.
-3. If the feedback is a report, set the finding's state in it.
-4. Load `bonsai:commit`, and name the point and its files, with the report among them. If the change under review is itself not committed, commit nothing: leave the fix beside it and say so.
+1. **Test.** Load `bonsai:test-first`, and make the fault a failing test. Then write the least that passes. When something fails and you do not see why, load `bonsai:diagnose`.
+2. **Proof.** Load `bonsai:prove`, and start the program with what the reviewer described: the test shows only that the function is right.
+3. **Report.** If the feedback is one, set the finding's state in it.
+4. **Commit.** Load `bonsai:commit`, and name the point and its files, with the report among them. That needs no question, because nothing is pushed. If the change under review is itself not committed, commit nothing: leave the fix beside it and say so.
 
 A skill still in view need not be loaded again. If the point turns out not to hold, or its fix breaks something, go back to section 2 with it.
 
