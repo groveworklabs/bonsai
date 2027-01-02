@@ -40,7 +40,7 @@ For a plan, go through these three as well, one after the other, and leave none 
 
 - **Each item of the spec:** which step builds it, and which proof shows it?
 - **Each step:** does the project work after it, if nobody builds the next one? Does it need something that only a later one makes?
-- **Each proof:** would it fail if the step were not built, or built wrong? Does it still come out after the last step, when all of them are run again? Does it touch data that is the user's own? Does its command exist? Work out each value that it expects with a command.
+- **Each proof:** hold it against the code as it is today, without the step: if all that it asks for is there already, it proves nothing. Would it fail if the step were built wrong? Does it still come out after the last step, when all of them are run again? Does it touch data that is the user's own? Does its command exist? Work out each value that it expects with a command.
 
 ## 3. Check each finding
 

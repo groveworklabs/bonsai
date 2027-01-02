@@ -29,7 +29,7 @@ The page shows the late loans first, and how long each has been late.
 - [ ] 1. Put the late loans first
   - Files: `lend/loans.py` (changed), `tests/test_loans.py` (changed)
   - Change: `for_page(db, today=None)` returns the rows of `late(db, today)`, sorted by `due_on` and then by the tool's name, and behind them the other rows of `out(db)` in its order. Without `today` it takes `date.today()`.
-  - Proof: `python3 -m unittest` passes, with a test that for two late loans and two that are not late gives the longest overdue first, then the other late one, then the two others by the names of their tools.
+  - Proof: `python3 -m unittest` passes, with a test that for two late loans and two that are not late gives the longest overdue first, then the other late one, then the two others by the names of their tools, and one that puts two late loans with the same `due_on` in the order of their tools' names.
 - [ ] 2. Show them on the page
   - Files: `lend/page.py` (changed), `tests/test_page.py` (new)
   - Change: `page(rows, today=None)` writes the date of a late loan as `2026-12-01 (4 days late)`, and as `2026-12-01 (1 day late)` after one day. The number is the days from `due_on` to `today`, which is `date.today()` if it is not given. The date of any other loan stays as it is. `do_GET` passes `loans.for_page(db.connect())` to `page` in place of `loans.out(db.connect())`.
