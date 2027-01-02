@@ -34,7 +34,7 @@ For a spec or a decision record, that is to plan from it. For a plan, it is to b
 
 For a spec, take each item by itself as well: does another item, `## Left out` or `## Decided` say otherwise? Who needs it? How it is built is for the plan, and no finding.
 
-For a decision record, see also whether what would reopen it has happened already.
+For a decision record, hold each reason against the code and the data, and see whether what would reopen it has happened already.
 
 For a plan, go through these three as well, one after the other, and leave none out:
 
@@ -56,11 +56,11 @@ Try to show that it is wrong: open the place again, search once more, run the co
 
 ## 4. Report
 
-The report is your reply, from its first line on. Announce nothing before it: whoever waits may get only the announcement. Say in the first line whether somebody can go on with the document as it stands. With no finding, say that nothing in it would stop or mislead them. That is a good result: add nothing to fill the list, and praise nothing.
-
-Then give each finding in this form, the worst first:
+The report is your whole reply, in this form, the worst finding first:
 
 ```markdown
+**The plan cannot be built as it stands:** step 2 calls a function that is not there.
+
 ## 1. Step 2 calls a function that is not there
 
 - Level: must
@@ -69,6 +69,8 @@ Then give each finding in this form, the worst first:
 - Shown by: `grep -rn to_cents .` finds only the plan.
 - Fix: write "`read_amount(text)` from step 1" in its place.
 ```
+
+The first line says whether somebody can go on with the document as it stands. Write nothing before it, not even that you have finished checking: a turn can end there, and the findings are lost. With no finding, the first line says that nothing would stop or mislead them. That is a good result: add nothing to fill the list, and praise nothing.
 
 - **`must`:** whoever goes on builds something wrong, or has to stop.
 - **`should`:** they get through, and something goes wrong or is missing later.

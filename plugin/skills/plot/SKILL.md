@@ -30,6 +30,7 @@ Go through the change as if you built it, and note each point that the spec, the
 - What `documents.md` lets you settle yourself, you settle, in the way the project does the like already.
 - All the rest you ask, in one message and before you write the plan. So too where the spec is wrong about the code, or goes against a record.
 - If two designs would work, differ in what they cost later, and neither is plainly the better here, name both in a line each, name `/bonsai architecture`, and end there.
+- What the user wants or answers can go against the spec. Say so, and plan it all the same: it stands under `## Decisions` as theirs, with what it replaces in the spec. Leave the spec as it is, and its status.
 
 Where only trying something out shows whether a step can work, load `bonsai:prototype`.
 
@@ -42,7 +43,7 @@ Write the file in the form that `documents.md` gives, each step with its three l
   - open: "Check the amount and show an error."
   - settled: "`read_amount(text)` returns whole cents. For an empty text, a letter or an amount below 0 it raises `BadAmount` with `not an amount: <text>`, which `main` prints before it ends with 1."
 - **Files** holds the tests, the documents and the callers too that the change would leave wrong.
-- **Proof** is one command and what it prints once the step is built. What a user gets is shown by the program itself, with real values. If data has to be there first, a test of the step makes it: the plan holds no script. Every proof is run again after the last step and has to come out then too. So say what each new test holds, and not how many run, and expect no line or total that a later step changes. Where the project's checks are slow, cost something or need a service, name the one that is enough, and what has to run for it.
+- **Proof** is one command and what it prints once the step is built. What a user gets is shown by the program itself, with real values. If data has to be there first, a test of the step makes it: the plan holds no script. Every proof is run again after the last step and has to come out then too. So say what each new test holds, and not how many run, and expect no line or total that a later step changes. What the project's checks print on success, copy from your own run. Where the project's checks are slow, cost something or need a service, name the one that is enough, and what has to run for it.
 - **The order:** first what could show that the plan does not work. After each step the project works, also if nobody builds the next one.
 - **The length:** a step is one thing that is tested, and rarely takes more than 300 words. If one does, see whether it is two. Most changes take two to seven steps. If one needs more than ten, say where you would cut it in two, and ask.
 
@@ -64,12 +65,11 @@ A loop skill that loaded this one may do something with the finished draft here,
 
 Do it as `documents.md` says. Before the text, say in a line each which steps build which item of the spec, and what you settled that the user would notice. After the yes this skill is at its end: say that `/bonsai grow <file>` builds the plan.
 
-If the user wants something in the plan that goes against its spec, say so, and write it under `## Decisions` as theirs, with what it replaces in the spec. Leave the spec as it is.
-
 ## 6. Change a plan that exists
 
 1. Work on the copy that counts. If the plan is `done`, leave it, and write a new one for what changes now.
-2. Compare it with the spec and the code as they are now. An `approved` spec is approved as it stands: do not ask about its status. Change the steps as `documents.md` says under "When the plan has to change". What a ticked step built and nobody wants any more is a fault in it too. No open step gets another number, so that the user finds again what they know: a new one starts with `- [ ]` and the next number that is free, also when it then stands before a lower one.
-3. Settle what is open, as in section 2. A `Question:` is for the user to answer, also if they say that you settle it or the spec seems to: show it with what you recommend. Their answer goes into its step, and the line goes.
-4. Check it, as in section 4.
-5. If nothing changes but what they have answered, write it in at once: it needs no second yes. Otherwise show what changes and why, and then the whole text, and wait, also if they have said to go on building: they have not seen this change. Write it into the file only after the yes: until then somebody could build it. Its status and its branch stay as they are. Only a `draft` you change at once, and go on with section 5.
+2. A `Question:` in it is for the user alone to answer, also if they tell you to settle it or the spec seems to: show it with what you recommend, and end there. Once they have answered, write that into the step at once, with all that follows from it, and take the line out. It needs no second yes.
+3. Compare it with the spec and the code as they are now. An `approved` spec is approved as it stands: do not ask about its status. Change the steps as `documents.md` says under "When the plan has to change". What a ticked step built and nobody wants any more is a fault in it too. No open step gets another number, so that the user finds again what they know: a new one starts with `- [ ]` and the next number that is free, also when it then stands before a lower one.
+4. Settle what is open, as in section 2.
+5. Check it, as in section 4.
+6. Show what else changes and why, and then the whole text, and wait, also if they have said to go on building: they have not seen this change. Write it into the file only after the yes: until then somebody could build it. Its status and its branch stay as they are. Only a `draft` you change at once, and go on with section 5.
