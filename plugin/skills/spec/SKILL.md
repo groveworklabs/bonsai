@@ -17,8 +17,8 @@ A spec says what must be true once one change is made, so that whoever plans or 
 
 ## 1. Look first
 
-- Read what you were given, a file as well as a line. A file stays as it is.
-- Look for a spec of this change that is there already. If there is one, section 5 says how it is changed.
+- Read what you were given. A file stays as it is, and `from` names it if it lies in the repository.
+- Look for a spec of this change that is there already. If there is one, go on from it, by section 5.
 - Read the code, the data and the documents that the change touches.
 
 Begin your first message with what you found that the user may not know, each with its place: what exists already, a limit, and above all what the request contradicts.
@@ -32,7 +32,7 @@ Go through these in this order, because an early answer can make the later ones 
 1. **What it is for:** who needs it, what they do today and what is wrong with that.
 2. **What it does:** the usual case from its start to its end, with real values: what goes in, what comes out, who sees it and where.
 3. **What it meets:** the data that is there already, and the people and the parts that rely on what changes.
-4. **What can go wrong:** nothing there, far too much, a wrong value, the same thing twice, somebody who may not, a stop halfway.
+4. **What is not the usual case:** nothing there, several at once for the same person, far too much, a wrong value, the same thing twice, somebody who may not, a stop halfway.
 5. **What it leaves out,** of all that one could expect of it.
 
 After each answer, go through them again: an answer opens new points. Where only trying something out settles a point, load `bonsai:prototype`.
@@ -78,9 +78,7 @@ Not while something stands under `## Open`: ask about that alone, and for approv
 
 1. Copy the whole spec into your reply, word for word, and ask whether they approve it. Then wait, also when the user has answered every question: they have not seen this text.
 2. If they want something else, change the draft and ask again in the same way.
-3. On their word, set `status: approved`. Tell them where the spec lies, and that it is not committed: it is committed on the branch of the change when that is built.
-
-Commit nothing and build nothing.
+3. On their word, set `status: approved`. Tell them where the spec lies, and that it is not committed: that happens on the branch of the change, once it is built. Commit nothing yourself.
 
 ## 5. Change a spec that exists
 

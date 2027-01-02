@@ -1,6 +1,6 @@
 ---
 name: architecture
-description: Weighs the ways a system could be built, and records the user's decision. Use when more than one technical design would really work and a change of mind is costly, such as where data is kept.
+description: Weighs the ways to build something, and records the user's decision. Use when asked how to build, store, send or connect something, even as a mere question, or when more than one design would work.
 metadata:
   layer: stage
   stage: system-design
@@ -17,12 +17,13 @@ This skill settles one question about how the system is built. You work out the 
 
 ## 1. Look first
 
-- Read the decisions that are there: every decision record, and the project's own, which may lie elsewhere, such as in `docs/adr/`.
+- Read every decision record, and the project's own, which may lie elsewhere, such as in `docs/adr/`.
 - Read the spec, if there is one, the code that the question touches, and what it runs on.
+- If a record answers this question already, a changed detail is changed in that file: set it to `draft` in the same edit, and go to section 5. A different decision gets a record of its own, which replaces the old one.
 
-Then write the question down in one line. If there are several, take the one that the others hang on.
+**Then look for the obvious way, before you ask anything.** If the project already does a thing of the same kind, such as keeping a similar value or making a similar call, the new one goes the same way and nothing is in question. Say so in a few lines, name the place that shows it, and stop: no questions, no ways and no record.
 
-**If the project has one obvious way,** such as the one in which it does the same thing already, there is no question. Say so, name the place that shows it, write no record, and stop.
+Otherwise write the question down in one line. If the user asks how something works that is not there yet, the question is how it will be built: say that it is missing, and go on. If there are several questions, take the one that the others hang on.
 
 ## 2. Ask
 
@@ -82,8 +83,9 @@ More than one picture a second is uploaded.
 
 - The decision names the parts, what each does, what passes between them and what happens when one fails. Whoever plans from it has no design left to make.
 - The reasons are those that decided, and the user's own. If they left the choice to you, say so there.
+- `from` names the spec, or is `none`. An earlier decision is named in the text.
 
-**Where the project keeps records of its own,** the new one goes there, in the project's form and under its next number, below the header that the conventions ask for. If its instructions for agents do not name that place, ask, and recommend it: nobody looks in two places for a decision.
+**Where the project keeps records of its own,** the new one goes there, in the project's form and under its next number, below the header that the conventions ask for. Where that form has a status too, both say the same. If its instructions for agents do not name that place, ask, and recommend it: nobody looks in two places for a decision.
 
 Ask now about whatever is still open: a finished draft has no open point. A loop skill that loaded this one may do something with it here, such as have it reviewed. Otherwise go straight on.
 
@@ -91,7 +93,5 @@ Ask now about whatever is still open: a finished draft has no open point. A loop
 
 1. Copy the whole record into your reply, word for word, and ask whether they approve it. Then wait, also when they chose the way a moment ago: they have not seen this text.
 2. If they want something else, change the draft and ask again in the same way.
-3. On their word, set `status: approved`. If they agreed to replace an earlier record, set that one to `dropped` now and not before, and name the new one in the line that says why.
-4. Tell them where the record lies, and that it is not committed: it is committed on the branch of the change when that is built. If the spec says something else now, name the item, and leave the spec as it is: `/bonsai spec <file>` changes it.
-
-Commit nothing and build nothing.
+3. On their word, set `status: approved`. If they agreed to replace an earlier record, set that one to `dropped` now and not before, and name the new one in the line that says why. One in the project's own form is marked in the way of that form.
+4. Tell them where the record lies, and that it is not committed: that happens on the branch of the change, once it is built. Commit nothing yourself. If the spec says something else now, name the item, and leave the spec as it is: `/bonsai spec <file>` changes it.
