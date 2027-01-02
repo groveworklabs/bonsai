@@ -1,7 +1,6 @@
 #!/bin/bash
 # A small change with nothing wrong in it: the largest order is named below the list. Each case of it has a test.
-# What is wrong there was so before it: the README promises the newest order first, and the list was never sorted. The change
-# touches that sentence, so that only a look at the project before it shows how old the fault is.
+# What is wrong there was so before it: the README promises the newest order first, and the list was never sorted.
 set -eu
 # shellcheck source=evals/sandbox-git.sh
 . "${0%/*}/../sandbox-git.sh"
@@ -97,7 +96,9 @@ cat >>test_listing.py <<'END'
     def test_names_the_first_of_several(self):
         self.assertEqual(listing.lines([order(1, 900), order(2, 900)])[-1], "Largest: 1")
 END
-sed 's/the newest first\./the newest first, and below them the number of the largest one. Of several that are equally large, it is the first./' README.md >README.new
-mv README.new README.md
+cat >>README.md <<'END'
+
+The last line of the list gives the number of the largest order. Of several that are equally large, it is the first.
+END
 git add .
 git commit -qm 'Print the number of the largest order below the list'
