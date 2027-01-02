@@ -98,6 +98,6 @@ With no finding, say so plainly in the first line, also to a user who expected o
 
 **Write the same findings into a `report`** if there is at least one. With none, write no file.
 
-**A vulnerability stays out of that file,** which is committed and may be public. That is a fault that someone could use against the people who run or use the program. Put it only into your reply, say why, and ask where it should go. Leave no hint of it in the file. If it is the only finding, write no file.
+**A vulnerability stays out of that file,** which is committed and may be public. That is a fault that someone could use against the people who run or use the program. Put it only into your reply, say why, and ask where it should go. Leave no hint of it in the file, not even that something was left out. If it is the only finding, write no file.
 
 End with the path of the report, that it is not committed, and that `/bonsai review-feedback <path>` weighs and fixes what it holds.
