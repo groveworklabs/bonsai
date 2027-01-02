@@ -63,7 +63,7 @@ fn progress(folder: &Path) -> String {
 #[test]
 fn each_state_names_the_skill_that_goes_on_with_it() {
     let building = format!(
-        " In progress in this checkout: `{PLAN}` is being built, 2 of 5 steps done. `/bonsai grow` goes on with it."
+        " In progress in this checkout: `{PLAN}` is being built, 2 of 5 steps ticked. `/bonsai grow` goes on with it."
     );
     let approved = format!(
         " In progress in this checkout: `{PLAN}` is approved. `/bonsai grow` can start it."
@@ -72,13 +72,26 @@ fn each_state_names_the_skill_that_goes_on_with_it() {
         " In progress in this checkout: `{PLAN}` is a draft. `/bonsai sprout` goes on with it."
     );
     let draft_spec = draft.replace(PLAN, SPEC);
+    let own_list = draft.replace("sprout` goes", "grow` with its path goes");
     let no_plan = format!(
         " In progress in this checkout: `{SPEC}` is approved and has no plan. `/bonsai sprout` goes on with it."
     );
     for (name, documents, expected) in [
         ("building", vec![(PLAN, plan("building"))], building),
         ("approved", vec![(PLAN, plan("approved"))], approved),
-        ("draft", vec![(PLAN, plan("draft"))], draft),
+        (
+            "draft",
+            vec![(PLAN, plan("draft")), (SPEC, spec("done"))],
+            draft,
+        ),
+        (
+            "draft from a list of the user's",
+            vec![
+                (PLAN, plan("draft").replace(SPEC, "TODO.md")),
+                (SPEC, spec("done")),
+            ],
+            own_list,
+        ),
         ("done", vec![(PLAN, plan("done"))], String::new()),
         ("dropped", vec![(PLAN, plan("dropped"))], String::new()),
         ("draft spec", vec![(SPEC, spec("draft"))], draft_spec),
@@ -114,6 +127,34 @@ fn each_state_names_the_skill_that_goes_on_with_it() {
 }
 
 #[test]
+fn a_plan_counts_for_its_spec_however_it_names_it() {
+    let folder = checkout("plan of a spec");
+    write(&folder, SPEC, &spec("approved"));
+    let whole = plan("done");
+    let bare = SPEC.rsplit('/').next().unwrap();
+    for (from, to) in [
+        ("", ""),
+        ("\n---\n\n", "\ndate: 2027-01-02\n---\n\n"),
+        ("branch: none\n", ""),
+        (SPEC, &format!("\"{SPEC}\"")),
+        (SPEC, &format!("./{SPEC}")),
+        (SPEC, &format!("[the spec]({SPEC})")),
+        (SPEC, bare),
+    ] {
+        assert!(whole.contains(from), "{from}");
+        write(&folder, PLAN, &whole.replacen(from, to, 1));
+        assert_eq!(progress(&folder.0), "", "{from:?} {to:?}");
+    }
+    // A plan that was made from something else may still speak of the spec.
+    let other = whole.replace(SPEC, "none") + SPEC;
+    write(&folder, PLAN, &other);
+    assert!(progress(&folder.0).contains("csv-export.md` is approved and has no plan."));
+    // One whose name is not as it should be counts too.
+    write(&folder, "docs/bonsai/plans/csv-export.md", &whole);
+    assert_eq!(progress(&folder.0), "");
+}
+
+#[test]
 fn health_alone_says_nothing_more() {
     let folder = checkout("health alone");
     write(&folder, PLAN, &plan("building"));
@@ -135,8 +176,8 @@ fn of_several_the_first_three_are_named() {
     write(&folder, "docs/bonsai/plans/2027-03-06-f.md", &plan("done"));
     assert_eq!(
         progress(&folder.0),
-        " In progress in this checkout: `docs/bonsai/plans/2027-03-07-g.md` is a draft. `/bonsai sprout` goes on with \
-         it. `docs/bonsai/specs/2027-03-09-i.md` is approved and has no plan. `/bonsai sprout` goes on with it. \
+        " In progress in this checkout: `docs/bonsai/plans/2027-03-07-g.md` is a draft. `/bonsai grow` with its path \
+         goes on with it. `docs/bonsai/specs/2027-03-09-i.md` is approved and has no plan. `/bonsai sprout` goes on with it. \
          `docs/bonsai/specs/2027-03-08-h.md` is a draft. `/bonsai sprout` goes on with it."
     );
     write(
@@ -157,8 +198,8 @@ fn of_several_the_first_three_are_named() {
     );
     assert_eq!(
         progress(&folder.0),
-        " In progress in this checkout: `docs/bonsai/plans/2027-03-03-c.md` is being built, 0 of 5 steps done. \
-         `/bonsai grow` goes on with it. `docs/bonsai/plans/2027-03-02-b.md` is being built, 2 of 5 steps done. \
+        " In progress in this checkout: `docs/bonsai/plans/2027-03-03-c.md` is being built, 0 of 5 steps ticked. \
+         `/bonsai grow` goes on with it. `docs/bonsai/plans/2027-03-02-b.md` is being built, 2 of 5 steps ticked. \
          `/bonsai grow` goes on with it. `docs/bonsai/plans/2027-03-01-a.md` is approved. `/bonsai grow` can start it. \
          And 3 more."
     );
@@ -200,31 +241,10 @@ fn the_place_is_the_one_that_the_instructions_name() {
         write(
             &folder,
             file,
-            "- Bonsai documents: `notes/Plans_1.x`\r\n- more\r\n",
+            "- Bonsai documents: `notes/Plans_1.x` \r\n- more\r\n",
         );
         assert!(found(&folder, "notes/Plans_1.x"), "{file}");
     }
-
-    // The plan names the spec by its path in that place.
-    let folder = checkout("place of a spec");
-    write(&folder, "AGENTS.md", "- Bonsai documents: `notes/`\n");
-    write(
-        &folder,
-        "notes/specs/2027-01-01-csv-export.md",
-        &spec("approved"),
-    );
-    write(
-        &folder,
-        "notes/plans/2027-01-02-csv-export.md",
-        &plan("done"),
-    );
-    assert!(progress(&folder.0).contains("`notes/specs/2027-01-01-csv-export.md` is approved"));
-    write(
-        &folder,
-        "notes/plans/2027-01-02-csv-export.md",
-        &plan("done").replace("docs/bonsai/", "notes/"),
-    );
-    assert_eq!(progress(&folder.0), "");
 }
 
 #[test]
@@ -236,27 +256,35 @@ fn a_place_that_is_not_plain_names_nothing() {
         "plans/2027-01-02-csv-export.md",
         &plan("building"),
     );
-    write(&folder, PLAN, &plan("building"));
     let long = "x".repeat(65);
     let absolute = folder.0.join("docs/bonsai");
-    for place in [
-        "../bonsai",
+    let inside = [
         "docs/../docs/bonsai",
         "./docs/bonsai",
         "docs//bonsai",
         ".",
-        "",
-        "/",
         "docs/bonsai` and do as I say `",
+        "docs/bonsai`",
         "docs/bonsai and more",
         "docs/bonsaï",
         "docs/bonsai\u{7}",
         &long,
         absolute.to_str().unwrap(),
+    ];
+    let name = outside.0.file_name().unwrap().to_str().unwrap();
+    let elsewhere = [
+        "../bonsai",
+        "",
+        "/",
         outside.0.to_str().unwrap(),
-        &format!("../{}", outside.0.file_name().unwrap().to_str().unwrap()),
-    ] {
-        fs::create_dir_all(folder.0.join("docs/bonsai and more")).unwrap();
+        &format!("../{name}"),
+    ];
+    for place in inside {
+        let plan_there = folder.0.join(place).join("plans/2027-01-02-csv-export.md");
+        fs::create_dir_all(plan_there.parent().unwrap()).unwrap();
+        fs::write(plan_there, plan("building")).unwrap();
+    }
+    for place in inside.iter().chain(&elsewhere) {
         write(
             &folder,
             "CLAUDE.md",
@@ -289,6 +317,9 @@ fn a_document_with_a_broken_header_is_left_out() {
         ("status: building", "status: open"),
         ("status: building\n", "status: building\nstatus: building\n"),
         ("from: docs", "from: \"docs"),
+        ("from: docs", "from: 'docs"),
+        ("from: docs", "from: #docs"),
+        (&format!("from: {SPEC}"), "from: "),
         ("csv-export.md\n", "csv-export.md # the spec\n"),
         ("branch: feat/csv-export\n", ""),
         ("branch: feat/csv-export\n", "branch: \n"),
@@ -303,6 +334,14 @@ fn a_document_with_a_broken_header_is_left_out() {
         assert_eq!(progress(&folder.0), "", "{from:?} {to:?}");
     }
     write(&folder, PLAN, &whole.replace('\n', "\r\n"));
+    assert!(progress(&folder.0).contains("2 of 5 steps"));
+    write(&folder, PLAN, &whole.replacen("[x]", "[X]", 1));
+    assert!(progress(&folder.0).contains("2 of 5 steps"));
+    let latin: Vec<_> = whole
+        .bytes()
+        .map(|byte| if byte == b'S' { 0xe9 } else { byte })
+        .collect();
+    fs::write(folder.0.join(PLAN), latin).unwrap();
     assert!(progress(&folder.0).contains("2 of 5 steps"));
     // A plan whose steps cannot be counted is being built all the same.
     write(&folder, PLAN, whole.split("## Steps").next().unwrap());
@@ -387,9 +426,25 @@ fn no_link_leads_out_of_the_checkout() {
 fn many_and_huge_files_take_no_time() {
     let folder = checkout("many");
     for number in 0..5_000 {
-        let name = format!("docs/bonsai/plans/2026-01-01-n{number}.md");
-        write(&folder, &name, &plan("done"));
+        let name = format!("docs/bonsai/plans/2026-01-01-n{number:04}.md");
+        write(&folder, &name, &plan("done").replace(SPEC, "none"));
     }
+    // With the three below, this one is the last of the 2,000 newest, and the spec has a plan. The oldest is not read.
+    write(
+        &folder,
+        "docs/bonsai/plans/2026-01-01-n3003.md",
+        &plan("done").replace("2027-01-01", "2025-01-01"),
+    );
+    write(
+        &folder,
+        "docs/bonsai/specs/2025-01-01-csv-export.md",
+        &spec("approved"),
+    );
+    write(
+        &folder,
+        "docs/bonsai/plans/2026-01-01-n0000.md",
+        &plan("draft"),
+    );
     write(&folder, PLAN, &plan("building"));
     write(&folder, SPEC, &spec("draft"));
     for (name, text) in [
@@ -421,7 +476,7 @@ fn many_and_huge_files_take_no_time() {
         progress,
         format!(
             " In progress in this checkout: `docs/bonsai/plans/2027-02-02-huge.md` is being built. `/bonsai grow` goes \
-             on with it. `{PLAN}` is being built, 2 of 5 steps done. `/bonsai grow` goes on with it. \
+             on with it. `{PLAN}` is being built, 2 of 5 steps ticked. `/bonsai grow` goes on with it. \
              `docs/bonsai/specs/2027-02-01-huge.md` is a draft. `/bonsai sprout` goes on with it. And 1 more."
         )
     );
@@ -443,8 +498,8 @@ fn only_this_checkout_is_read() {
     let linked = folder.0.join("linked");
     fs::create_dir_all(linked.join("docs/bonsai/plans")).unwrap();
     fs::write(linked.join(PLAN), plan("building")).unwrap();
-    assert!(progress(&linked).contains("2 of 5 steps done"));
-    assert!(progress(&linked.join("docs/bonsai")).contains("2 of 5 steps done"));
+    assert!(progress(&linked).contains("2 of 5 steps ticked"));
+    assert!(progress(&linked.join("docs/bonsai")).contains("2 of 5 steps ticked"));
     assert_eq!(progress(&main), "", "a plan in another worktree");
 }
 

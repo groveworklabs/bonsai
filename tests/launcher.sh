@@ -84,7 +84,7 @@ progress() {
   rm "$tmp/progress"
 }
 # shellcheck disable=SC2016 # What the agent reads.
-in_progress='In progress in this checkout: `docs/plans/a.md` is being built, 2 of 5 steps done. `/bonsai grow` goes on with it.'
+in_progress='In progress in this checkout: `docs/plans/a.md` is being built, 2 of 5 steps ticked. `/bonsai grow` goes on with it.'
 # busy <file> <version> [<command>]: installs a stand-in engine that says at session start what $tmp/progress holds, and
 # then runs the command.
 busy() {
@@ -221,6 +221,14 @@ for option in '' false; do
   progress "engine of another version, guard option '$option'" "${without:-$rules_and_variable}" no
   busy "$BONSAI_ENGINE" 7.8.9 'exit 1'
   progress "engine that fails, guard option '$option'" "${without:-$rules_and_variable}" no
+done
+busy "$BONSAI_ENGINE" 7.8.9
+for length in 600 601; do
+  line=$(head -c "$length" /dev/zero | tr '\0' x)
+  printf '%s\n' "$line" >"$tmp/progress"
+  expected=$rules_and_setting
+  [ "$length" -gt 600 ] || expected="$expected$newline$newline$line"
+  run "$length characters in progress, guard turned off" session-start "$expected"
 done
 # With the guard turned off, the engine has no more time.
 busy "$BONSAI_ENGINE" 7.8.9 'exec sleep 20'

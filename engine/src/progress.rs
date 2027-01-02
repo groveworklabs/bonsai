@@ -12,7 +12,7 @@ use std::time::Duration;
 /// Where the disk is slow, the line is left out, because session start takes an engine that is slow for a broken one.
 const TIME: Duration = Duration::from_secs(1);
 /// Of each kind of document, only so many are read, the newest first.
-const MOST_FILES: usize = 200;
+const MOST_FILES: usize = 2_000;
 const LARGEST_HEADER: u64 = 4 << 10;
 const LARGEST_FILE: u64 = 1 << 20;
 const MOST_NAMED: usize = 3;
@@ -42,11 +42,13 @@ fn look() -> Option<String> {
         found.extend(plans.iter().filter(|plan| plan.status == status));
     }
     found.extend(specs.iter().filter(|spec| {
-        let planned = || plans.iter().any(|plan| plan.from == spec.path);
+        let planned = || plans.iter().any(|plan| plan.is_from(spec));
         spec.status == "draft" || (spec.status == "approved" && !planned())
     }));
     let named = found.iter().take(MOST_NAMED);
-    let named: Vec<_> = named.map(|document| document.describe(root)).collect();
+    let named: Vec<_> = named
+        .map(|document| document.describe(root, &specs))
+        .collect();
     let line = |shown: usize| {
         let more = match found.len() - shown {
             0 => String::new(),
@@ -63,16 +65,24 @@ struct Document {
     kind: &'static str,
     /// From the root of the checkout.
     path: String,
+    /// Empty when the name or the header is not as the conventions say, so that the document is never named.
     status: String,
+    /// What it was made from. Without a header that can be read, all that was read, which may say it some other way.
     from: String,
 }
 
 impl Document {
-    fn describe(&self, root: &Path) -> String {
+    /// Whether it was made from this one, by the name of the file alone, because the path before it is written in many ways.
+    fn is_from(&self, other: &Self) -> bool {
+        let name = other.path.rsplit('/').next();
+        name.is_some_and(|name| self.from.contains(name))
+    }
+
+    fn describe(&self, root: &Path, specs: &[Self]) -> String {
         let (state, next) = match (self.kind, self.status.as_str()) {
             (_, "building") => {
                 let steps = steps(root, &self.path);
-                let steps = steps.map(|(done, all)| format!(", {done} of {all} steps done"));
+                let steps = steps.map(|(done, all)| format!(", {done} of {all} steps ticked"));
                 let state = format!("being built{}", steps.unwrap_or_default());
                 (state, "`/bonsai grow` goes on with it.")
             }
@@ -80,6 +90,11 @@ impl Document {
             (_, "approved") => (
                 "approved and has no plan".to_owned(),
                 "`/bonsai sprout` goes on with it.",
+            ),
+            // `grow` made it from a list of the user's own, and by itself it looks for no draft.
+            ("plan", _) if !specs.iter().any(|spec| self.is_from(spec)) => (
+                "a draft".to_owned(),
+                "`/bonsai grow` with its path goes on with it.",
             ),
             _ => ("a draft".to_owned(), "`/bonsai sprout` goes on with it."),
         };
@@ -112,18 +127,20 @@ fn place(root: &Path) -> Option<String> {
     place.split('/').all(plain).then_some(place)
 }
 
-/// The documents of a kind whose name and header are as the conventions say, the newest first.
+/// The documents of a kind, the newest first.
 fn documents(root: &Path, place: &str, kind: &'static str) -> Vec<Document> {
     let folder = format!("{place}/{kind}s");
     let listing = inside(root, &folder).and_then(|folder| folder.read_dir().ok());
     let names = listing.into_iter().flatten().flatten();
     let names = names.filter_map(|entry| entry.file_name().into_string().ok());
-    let mut names: Vec<_> = names.filter(|name| is_dated(name)).collect();
+    let mut names: Vec<_> = names.filter(|name| name.ends_with(".md")).collect();
     names.sort_unstable_by(|one, other| other.cmp(one));
     names.truncate(MOST_FILES);
     let documents = names.into_iter().filter_map(|name| {
         let path = format!("{folder}/{name}");
-        let (status, from) = header(&read(root, &path, LARGEST_HEADER)?, kind)?;
+        let text = read(root, &path, LARGEST_HEADER)?;
+        let header = is_dated(&name).then(|| header(&text, kind)).flatten();
+        let (status, from) = header.unwrap_or_else(|| (String::new(), text));
         Some(Document {
             kind,
             path,
@@ -168,7 +185,7 @@ fn header(text: &str, kind: &str) -> Option<(String, String)> {
     let whole = |value: &String| !value.is_empty();
     next("---").filter(String::is_empty)?;
     next("kind: ").filter(|value| value == kind)?;
-    let status = next("status: ").filter(whole)?;
+    let status = next("status: ")?;
     let from = next("from: ").filter(whole)?;
     if kind == "plan" {
         next("branch: ").filter(whole)?;
@@ -186,7 +203,7 @@ fn steps(root: &Path, plan: &str) -> Option<(usize, usize)> {
             .filter(|step| step.starts_with(|first: char| first.is_ascii_digit()))
             .count()
     };
-    let done = count("- [x] ");
+    let done = count("- [x] ") + count("- [X] ");
     let all = done + count("- [ ] ");
     (all > 0 && (text.len() as u64) < LARGEST_FILE).then_some((done, all))
 }

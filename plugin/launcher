@@ -197,7 +197,8 @@ case $1 in
     else
       state=$(engine_state) || printf '\n%s\n' "$state"
     fi
-    [ -z "$progress" ] || printf '\n%s\n' "$progress"
+    # A long one would push the rules out of what Claude Code shows the agent. The engine's own stays within this.
+    [ -z "$progress" ] || [ "${#progress}" -gt 600 ] || printf '\n%s\n' "$progress"
     exit 0
     ;;
   subagent-start)
