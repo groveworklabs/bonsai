@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 /// A temporary folder, removed at the end.
-struct Folder(PathBuf);
+pub(super) struct Folder(pub(super) PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("bonsai guard {}-{name}", std::process::id()));
+    pub(super) fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("bonsai test {}-{name}", std::process::id()));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -26,7 +26,7 @@ impl Drop for Folder {
     }
 }
 
-fn piped() -> (Stdio, Stdio) {
+pub(super) fn piped() -> (Stdio, Stdio) {
     (Stdio::piped(), Stdio::piped())
 }
 
@@ -42,7 +42,7 @@ fn isolated(command: &mut Command) -> &mut Command {
         .env("GIT_CEILING_DIRECTORIES", std::env::temp_dir())
 }
 
-fn git(folder: &Path, arguments: &str) -> String {
+pub(super) fn git(folder: &Path, arguments: &str) -> String {
     let mut git = Command::new("git");
     git.args([
         "-c",
@@ -693,7 +693,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 2045);
+    assert_eq!(rows.len(), 2081);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -772,6 +772,24 @@ fn a_rebase_before_the_form_moves_its_branch() {
         )
         .is_some()
     );
+
+    let folder = Folder::new("rebase onto the branch it follows");
+    repository(&folder.0, "branches");
+    git(&folder.0, "branch -q -u topic twin");
+    for (rebase, expected) in [
+        ("git rebase", false),
+        ("git rebase --keep-base", true),
+        ("git rebase -i --autosquash", false),
+        ("git rebase -i --autosquash --keep-base", true),
+    ] {
+        let command = format!("git switch twin && {rebase} && git branch -D topic");
+        assert_eq!(ask(&folder.0, &command).is_some(), expected, "{rebase}");
+    }
+    git(&folder.0, "switch -q --orphan alone");
+    commit(&folder.0, "alone");
+    let command = "git rebase --keep-base main; git branch -D alone";
+    let (_, question) = ask(&folder.0, command).unwrap();
+    assert!(question.contains("share no commit"), "{question}");
 
     let folder = Folder::new("stopped rebase of no branch");
     repository(&folder.0, "detached");

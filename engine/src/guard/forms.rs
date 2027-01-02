@@ -106,6 +106,8 @@ pub(super) struct Rebase {
     pub(super) stays: bool,
     /// It takes the branches along that stand on the commits it replaces. With no answer here, a setting says so.
     pub(super) updates: Option<bool>,
+    /// It puts the branch on the last commit that it shares with its upstream, and not on the upstream itself.
+    pub(super) keeps: bool,
 }
 
 /// A push that makes the remote drop what it has.

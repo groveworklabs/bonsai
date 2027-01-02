@@ -1,7 +1,7 @@
 #!/bin/sh
-# Prints the standing rules for a hook, says when the engine cannot be run or an earlier one is at work, and hands a
-# hook's input to the engine's guard. A hook never fails a session, so all three hooks exit with success whatever
-# happened.
+# Prints the standing rules for a hook, says when the engine cannot be run or an earlier one is at work and what the
+# engine finds in progress, and hands a hook's input to the engine's guard. A hook never fails a session, so all three
+# hooks exit with success whatever happened.
 # `health` says whether the engine runs. `install` downloads it, and nothing else here may touch the network.
 
 dir=$(dirname "$0")
@@ -129,10 +129,13 @@ find_engine() {
   fi
 }
 
-# Succeeds when the engine that was found reports the version it has to be within two seconds.
+# Succeeds when the engine that was found reports the version it has to be within two seconds. Sets `progress` to what
+# the engine says after that, which is nothing unless BONSAI_IN_PROGRESS is set.
 right_version() {
-  case $(answer "$engine" health 3</dev/null) in
-    "bonsai $running "*) return 0 ;;
+  reported=$(answer "$engine" health 3</dev/null)
+  case $reported in
+    "bonsai $running "*' '*) progress=${reported#"bonsai $running "* } ;;
+    "bonsai $running "*) ;;
     *) return 1 ;;
   esac
 }
@@ -148,9 +151,16 @@ quoted() {
   printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
+# Sets `runs` when there is an engine to run.
+look_for_engine() {
+  runs=''
+  progress=''
+  ! { find_engine && right_version; } || runs=yes
+}
+
 # Says whether the pin's engine runs, and if not, what is wrong and what helps. Succeeds only when it runs.
 engine_state() {
-  if ! { find_engine && right_version; }; then
+  if [ -z "$runs" ]; then
     echo "Bonsai's engine is not installed, is out of date or cannot be run, so its guard is off: Bonsai does not ask before a git command destroys work."
   elif [ "$running" != "$version" ]; then
     printf '%s\n' "This version of Bonsai needs engine $version, which is not installed. Until it is, Bonsai's guard runs engine $running, and may miss a git command that $version asks about."
@@ -177,12 +187,18 @@ engine_state() {
 case $1 in
   session-start)
     cat "$dir/standing-rules.md"
-    # The guard is all the engine does so far, so with it off a missing or an earlier engine needs no line of its own.
+    # One call tells both, because the hook has no time for another.
+    BONSAI_IN_PROGRESS=1
+    export BONSAI_IN_PROGRESS
+    look_for_engine
+    # What a missing or an earlier engine changes is the guard, so with the guard off it needs no line of its own.
     if guard_off; then
       printf '\n%s\n' "Bonsai's guard is turned off by its setting: Bonsai does not ask before a git command destroys work. Before you run one that could, look at what would be lost, and ask first as the rules above say. Do not change the setting unless the user asks you to."
     else
       state=$(engine_state) || printf '\n%s\n' "$state"
     fi
+    # A long one would push the rules out of what Claude Code shows the agent. The engine's own stays within this.
+    [ -z "$progress" ] || [ "${#progress}" -gt 600 ] || printf '\n%s\n' "$progress"
     exit 0
     ;;
   subagent-start)
@@ -203,6 +219,7 @@ case $1 in
     exit 0
     ;;
   health)
+    look_for_engine
     engine_state
     exit
     ;;
