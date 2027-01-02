@@ -68,6 +68,8 @@ The states are in the conventions' `documents.md`. A point that waits for the us
 
 Feedback that is not a report gets one only if the user asks for it.
 
+Delete every copy of the project that you made, by its path.
+
 ## 6. Tell the user
 
 For each point: what was done, with its commit and the line that proves it, or what shows that it does not hold, or why it waits. Then what you were asked to do and left, and that nothing is pushed.
