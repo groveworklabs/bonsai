@@ -18,7 +18,7 @@ These rules hold while a Bonsai skill is at work, beside the standing rules. A s
 - Read the project first: its instructions, documents, code and history. Ask nothing that they answer.
 - Ask what only the user can decide. Give two to four options with what each costs, the one you recommend first, and say why.
 - Ask questions together, except one that depends on the answer to another.
-- Before you write a document that others will build from, ask until no open point would change it, however long that takes.
+- Before a document that others build from is approved, ask until no open point would change it, however long that takes.
 - Where a choice is easy to reverse and the user would not notice it, make it and say what you chose.
 - Write each answer into the document you are working on, so that nobody asks again.
 
