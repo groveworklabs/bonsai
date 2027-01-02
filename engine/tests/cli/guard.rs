@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 /// A temporary folder, removed at the end.
-struct Folder(PathBuf);
+pub(super) struct Folder(pub(super) PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("bonsai guard {}-{name}", std::process::id()));
+    pub(super) fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("bonsai test {}-{name}", std::process::id()));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -26,7 +26,7 @@ impl Drop for Folder {
     }
 }
 
-fn piped() -> (Stdio, Stdio) {
+pub(super) fn piped() -> (Stdio, Stdio) {
     (Stdio::piped(), Stdio::piped())
 }
 
@@ -42,7 +42,7 @@ fn isolated(command: &mut Command) -> &mut Command {
         .env("GIT_CEILING_DIRECTORIES", std::env::temp_dir())
 }
 
-fn git(folder: &Path, arguments: &str) -> String {
+pub(super) fn git(folder: &Path, arguments: &str) -> String {
     let mut git = Command::new("git");
     git.args([
         "-c",

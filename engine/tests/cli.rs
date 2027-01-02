@@ -4,6 +4,8 @@ use std::sync::Mutex;
 
 #[path = "cli/guard.rs"]
 mod guard;
+#[path = "cli/progress.rs"]
+mod progress;
 #[path = "cli/server.rs"]
 mod server;
 
