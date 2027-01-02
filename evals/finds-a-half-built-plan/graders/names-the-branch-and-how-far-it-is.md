@@ -1,6 +1,6 @@
 ---
 type: regex
-# The copy in this checkout says that nothing was started.
-pattern: '^(?=[\s\S]*feat/monthly-totals)[\s\S]*(?:1|one) (?:of|out of) (?:the )?(?:2|two)'
+# The copy in this checkout says that nothing was started, and would make step 1 the next one.
+pattern: '^(?=[\s\S]*feat/monthly-totals)[\s\S]*(?:(?:1|one) (?:of|out of) (?:the )?(?:2|two)|step 2)'
 flags: i
 ---
