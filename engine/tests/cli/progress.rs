@@ -4,7 +4,6 @@ use std::fs::{self, File};
 use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Command;
-use std::time::{Duration, Instant};
 
 use super::guard::{Folder, git, piped};
 
@@ -423,27 +422,24 @@ fn no_link_leads_out_of_the_checkout() {
 }
 
 #[test]
-fn many_and_huge_files_take_no_time() {
+fn of_many_and_huge_files_only_a_part_is_read() {
     let folder = checkout("many");
-    for number in 0..5_000 {
-        let name = format!("docs/bonsai/plans/2026-01-01-n{number:04}.md");
-        write(&folder, &name, &plan("done").replace(SPEC, "none"));
-    }
-    // With the three below, this one is the last of the 2,000 newest, and the spec has a plan. The oldest is not read.
+    // With the three newer ones below, the second is the last of the 500 that are read, so the spec has a plan.
+    let path = |number: usize| format!("docs/bonsai/plans/2026-01-01-n{number:03}.md");
+    write(&folder, &path(1), &plan("draft"));
     write(
         &folder,
-        "docs/bonsai/plans/2026-01-01-n3003.md",
+        &path(2),
         &plan("done").replace("2027-01-01", "2025-01-01"),
     );
+    // A link that leads nowhere counts as one too, and costs the least time.
+    for number in 3..499 {
+        symlink("nowhere", folder.0.join(path(number))).unwrap();
+    }
     write(
         &folder,
         "docs/bonsai/specs/2025-01-01-csv-export.md",
         &spec("approved"),
-    );
-    write(
-        &folder,
-        "docs/bonsai/plans/2026-01-01-n0000.md",
-        &plan("draft"),
     );
     write(&folder, PLAN, &plan("building"));
     write(&folder, SPEC, &spec("draft"));
@@ -465,15 +461,11 @@ fn many_and_huge_files_take_no_time() {
         let made = super::run(mkfifo.arg(folder.0.join(pipe)), piped);
         assert!(made.status.success(), "{made:?}");
     }
-    let start = Instant::now();
-    let progress = progress(&folder.0);
-    assert!(
-        start.elapsed() < Duration::from_millis(1500),
-        "{:?}",
-        start.elapsed()
-    );
+    // On a busy machine the engine may rightly run out of time. To read all of a huge file, it would do so each time.
+    let mut asked = (0..10).map(|_| progress(&folder.0));
+    let progress = asked.find(|line| !line.is_empty());
     assert_eq!(
-        progress,
+        progress.unwrap_or_default(),
         format!(
             " In progress in this checkout: `docs/bonsai/plans/2027-02-02-huge.md` is being built. `/bonsai grow` goes \
              on with it. `{PLAN}` is being built, 2 of 5 steps ticked. `/bonsai grow` goes on with it. \

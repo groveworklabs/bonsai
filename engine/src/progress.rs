@@ -12,7 +12,7 @@ use std::time::Duration;
 /// Where the disk is slow, the line is left out, because session start takes an engine that is slow for a broken one.
 const TIME: Duration = Duration::from_secs(1);
 /// Of each kind of document, only so many are read, the newest first.
-const MOST_FILES: usize = 2_000;
+const MOST_FILES: usize = 500;
 const LARGEST_HEADER: u64 = 4 << 10;
 const LARGEST_FILE: u64 = 1 << 20;
 const MOST_NAMED: usize = 3;
