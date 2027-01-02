@@ -33,22 +33,33 @@ fail() {
   failures=$((failures + 1))
 }
 
-# run <case> <hook> <expected output>: the hook succeeds, well inside its five seconds, and prints exactly that.
+newline='
+'
+
+# run <case> <command> <expected output> [<expected exit code>]: the command exits with that code, or else with success,
+# well inside a hook's five seconds, and prints exactly that.
 run() {
   start=$(date +%s)
   PATH="${only:-$PATH}" "$shell" "$plugin/launcher" "$2" >"$tmp/out" 2>"$tmp/err"
   code=$?
   elapsed=$(($(date +%s) - start))
-  [ "$code" -eq 0 ] || fail "$1: $2 exited with $code"
+  [ "$code" -eq "${4:-0}" ] || fail "$1: $2 exited with $code"
   [ "$elapsed" -lt 4 ] || fail "$1: $2 took $elapsed seconds"
   [ ! -s "$tmp/err" ] || fail "$1: $2 wrote to stderr: $(cat "$tmp/err")"
   printf '%s\n' "$3" | diff - "$tmp/out" || fail "$1: $2 printed something else"
 }
 
 # check <case> <expected session-start output>: runs both hooks. The engine never changes the subagent's copy.
+# Runs `health` too, which says the same about the engine, and says so when it runs. About the guard's option it says
+# nothing, because only hooks get that.
 check() {
   run "$1" session-start "$2"
   run "$1" subagent-start "$subagent_rules"
+  case $2 in
+    "$rules") run "$1" health "Bonsai's engine 7.8.9 runs." ;;
+    "$rules_and_setting") ;;
+    *) run "$1" health "${2#"$rules$newline$newline"}" 1 ;;
+  esac
 }
 
 # engine <file>: installs a stand-in engine whose script is read from stdin.
@@ -188,8 +199,6 @@ guard() {
 }
 # shellcheck disable=SC2016 # The command's own text.
 guard_input='{"tool_input":{"command":"echo \"\\t $HOME\" `x` %s"}}'
-newline='
-'
 # answering <file>: installs a stand-in engine that reports the right version, and whose guard is read from stdin.
 answering() {
   # shellcheck disable=SC2016 # The stand-in's own text.
@@ -338,6 +347,7 @@ rm "$BONSAI_ENGINE"
 BONSAI_ENGINE=''
 guard "guard turned off, missing engine" ''
 check "guard turned off, missing engine" "$rules_and_setting"
+run "guard turned off, missing engine" health "${rules_and_nothing#"$rules$newline$newline"}" 1
 CLAUDE_PLUGIN_OPTION_GUARD=true
 check "guard turned on, missing engine" "$rules_and_nothing"
 unset CLAUDE_PLUGIN_OPTION_GUARD
@@ -430,7 +440,7 @@ cat >"$plugin/engine-pin" <<EOF
 7.8.8 bonsai-macos-aarch64 $other_sum
 EOF
 rules_and_install="$rules_and_line
-If the user agrees, install it with: '$plugin/launcher' install"
+If the user agrees, install it with \`/bonsai setup\`."
 
 for machine in 'Darwin x86_64' 'Linux riscv64'; do
   echo "$machine" >"$tmp/machine"
@@ -572,7 +582,7 @@ rules_and_earlier="$rules
 
 This version of Bonsai needs engine 7.8.9, which is not installed. Until it is, Bonsai's guard runs engine 7.8.8, and may miss a git command that 7.8.9 asks about."
 check "earlier engine" "$rules_and_earlier
-If the user agrees, install it with: '$plugin/launcher' install"
+If the user agrees, install it with \`/bonsai setup\`."
 guard "earlier engine" "bonsai 7.8.8 fixture$newline"
 CLAUDE_PLUGIN_OPTION_GUARD=false
 export CLAUDE_PLUGIN_OPTION_GUARD
@@ -601,7 +611,7 @@ guard "altered earlier engine" ''
 [ ! -e "$tmp/mark" ] || fail "the altered earlier engine was run"
 rm -r "$XDG_CACHE_HOME/bonsai/7.8.8"
 check "earliest engine" "$(printf '%s\n' "$rules_and_earlier" | sed 's/7\.8\.8/7.7.0/')
-If the user agrees, install it with: '$plugin/launcher' install"
+If the user agrees, install it with \`/bonsai setup\`."
 # An engine that the user chose has to be of the pin's version, also when it is the one that would run from the cache.
 cp "$XDG_CACHE_HOME/bonsai/7.7.0/bonsai" "$plugin/bonsai"
 check "earlier engine, and the same beside the launcher" "$rules_and_beside"
@@ -664,21 +674,23 @@ done
 HOME=$saved_home
 XDG_CACHE_HOME="$tmp/cache"
 
-# The printed command is pasted into a shell, so nothing in the plugin's path may run there.
+# The printed path may be pasted into a shell, so nothing in it may run there.
 # shellcheck disable=SC2016 # The folder's name holds the text itself.
 odd="$tmp/it's "'$(touch ran) `touch ran` "quoted"'
 cp -R "$plugin" "$odd"
-"$shell" "$odd/launcher" session-start | sed -n 's/^If the user agrees, install it with: //p' >"$tmp/command"
-sh "$tmp/command" >/dev/null 2>&1 || fail "the printed install command failed: $(cat "$tmp/command")"
-[ ! -e ran ] || fail "the printed install command ran part of the folder's name"
-cache_is "the printed install command" "$installed"
+"$shell" "$odd/launcher" install >/dev/null 2>"$tmp/err" || fail "install from a folder with an odd name: $(cat "$tmp/err")"
+cache_is "install from a folder with an odd name" "$installed"
+echo >"$odd/bonsai"
+"$shell" "$odd/launcher" session-start | sed -n 's/^The engine to run is \(.*\), so the user must .*/\1/p' >"$tmp/path"
+[ "$(eval "printf '%s' $(cat "$tmp/path")")" = "$odd/bonsai" ] || fail "the printed path is not one word: $(cat "$tmp/path")"
+[ ! -e ran ] || fail "a part of the folder's name ran"
 cd "$root" || exit 1
 
 # Every command the launcher has, taken from its usage line: only `install` may reach the network.
 rm -r "$XDG_CACHE_HOME"
 : >"$tmp/requests"
 "$shell" "$plugin/launcher" 2>&1 | sed 's/^usage: launcher //' | tr '|' '\n' | tr -d ' ' >"$tmp/commands"
-[ "$(sort "$tmp/commands" | tr '\n' ' ')" = 'guard install session-start subagent-start ' ] ||
+[ "$(sort "$tmp/commands" | tr '\n' ' ')" = 'guard health install session-start subagent-start ' ] ||
   fail "the usage line names other commands: hold here what each may ask the network for"
 while read -r command; do
   [ "$command" = install ] || "$shell" "$plugin/launcher" "$command" >/dev/null 2>&1 </dev/null
@@ -702,6 +714,12 @@ hook() {
 hook SessionStart session-start
 hook SubagentStart subagent-start
 hook PreToolUse guard 'Bash|PowerShell'
+# No eval has a network, so a misspelled install in `setup` would show nowhere else.
+for command in health install; do
+  # shellcheck disable=SC2016 # Claude Code fills in the folder.
+  grep -qxF "$(printf '"${CLAUDE_PLUGIN_ROOT}/launcher" %s' "$command")" "$root/plugin/skills/setup/SKILL.md" ||
+    fail "setup does not run the launcher's $command"
+done
 # The option's name gives the variable its name. The default is what `/config` shows until the user sets the option.
 case $(tr -d ' \n' <"$root/plugin/.claude-plugin/plugin.json") in
   *'"userConfig":{"guard":{"type":"boolean",'*',"default":true}}'*) ;;

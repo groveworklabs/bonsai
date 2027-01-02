@@ -31,3 +31,5 @@ This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists 
 | technique | `commit` | Makes commits in the project's own convention. |
 | technique | `prototype` | Settles one question with a throwaway, and records the answer. |
 | technique | `worktree` | Makes a worktree for a piece of work, or removes one safely. |
+| project | `setup` | Prepares a project for Bonsai, and checks that the engine and the rest are in order. |
+| project | `handoff` | Writes down where a session stopped, or picks up where one did. |
