@@ -985,9 +985,18 @@ impl Repository<'_> {
         from: &[&str],
         keep: &[String],
     ) -> Result<Vec<(String, String)>, Failure> {
+        self.log("--format=%S %h %s", from, keep)
+    }
+
+    /// The same, each by what the format says before its first space and after it.
+    pub(super) fn log(
+        &self,
+        format: &str,
+        from: &[&str],
+        keep: &[String],
+    ) -> Result<Vec<(String, String)>, Failure> {
         // To check a signature, git would run a program.
-        let mut arguments = vec!["log", "--no-show-signature", "--encoding=UTF-8"];
-        arguments.push("--format=%S %h %s");
+        let mut arguments = vec!["log", "--no-show-signature", "--encoding=UTF-8", format];
         arguments.extend(from);
         arguments.push("--not");
         arguments.extend(keep.iter().map(String::as_str));

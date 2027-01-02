@@ -196,6 +196,15 @@ fn repository(folder: &Path, state: &str) -> PathBuf {
                 git(folder, "branch -q -u main");
             }
         }
+        "local stack" => {
+            git(folder, "checkout -q -b part --track main");
+            commit(folder, "first");
+            git(folder, "checkout -q -b topic --track part");
+            commit(folder, "second");
+            git(folder, "checkout -q main");
+            commit(folder, "ahead");
+            git(folder, "checkout -q topic");
+        }
         "stacked" | "stacked and updating" => {
             git(folder, "checkout -q -b part");
             commit(folder, "first");
@@ -704,7 +713,7 @@ fn every_command_on_the_list_gets_its_answer() {
         .unwrap();
     let rows: Vec<_> = table.lines().skip(1).map(Row::new).collect();
     // Changes with the table, so that no row is lost unseen.
-    assert_eq!(rows.len(), 2129);
+    assert_eq!(rows.len(), 2142);
     let names: BTreeSet<_> = rows.iter().map(|row| row.state).collect();
     let states = on_each(&Vec::from_iter(names), |name| State::new(name));
     let places: BTreeMap<_, _> = states
@@ -851,9 +860,37 @@ fn a_rebase_goes_by_where_its_upstream_stood() {
     git(&folder.0, "commit -q --amend -m better");
     git(&folder.0, "switch -q topic");
     // The remote's copy is another one after this.
-    assert!(ask(&folder.0, "git rebase --keep-base --fork-point").is_some());
+    let (_, question) = ask(&folder.0, "git rebase --keep-base --fork-point").unwrap();
+    assert!(
+        question.contains("replace or leave out 2 commits"),
+        "{question}"
+    );
     git(&folder.0, "update-ref -d refs/remotes/origin/topic");
     assert!(ask(&folder.0, "git rebase").is_none());
+    git(&folder.0, "branch -q base topic~3");
+    let command =
+        "git switch main && git rebase --force-rebase base && git switch topic && git rebase";
+    assert!(ask(&folder.0, command).is_none());
+
+    let folder = Folder::new("a later version of a commit");
+    repository(&folder.0, "local stack");
+    let asks = |command: &str| {
+        git(&folder.0, "switch -q topic");
+        ask(&folder.0, command).is_some()
+    };
+    git(&folder.0, "switch -q part");
+    fs::write(folder.0.join("first.txt"), "better\n").unwrap();
+    git(&folder.0, "commit -q -a --amend --no-edit");
+    assert!(!asks("git rebase"));
+    git(&folder.0, "rebase -q main part");
+    assert!(!asks("git rebase"));
+    // Others, made in the same second.
+    git(&folder.0, "switch -q part");
+    git(&folder.0, "reset -q --hard main");
+    commit(&folder.0, "third");
+    assert!(asks("git rebase"));
+    let amended = "git switch part && git commit --amend --no-edit && git switch topic";
+    assert!(asks(&format!("{amended} && git rebase")));
 }
 
 #[test]

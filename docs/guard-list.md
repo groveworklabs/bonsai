@@ -44,7 +44,7 @@ A long option counts when it is shortened, and so does every other way to write 
 
 **An amend or a rebase** is asked about when it replaces a commit that the remote's copy of the branch has, because the two then part. The copy is the branch of a remote that this one follows, and any of the same name. A commit that only another branch of a remote has stays there as it is, so the guard does not ask about it, nor about a detached `HEAD`. When you pushed the branch under another name and it does not follow that one, the guard asks only about the forced push that comes after.
 
-With `--onto`, it also asks when the branch leaves commits behind that nothing else has. A rebase that names no upstream, or has `--fork-point`, goes by the fork point: git leaves out the commits that the upstream had before and no longer has, as after a forced push or a reset. The guard takes the fork point from git and asks about those commits in the same way, but not when the upstream has their changes in other commits. `--no-fork-point` and the setting `rebase.forkPoint` turn this off, and so does `--keep-base` without `--fork-point`.
+With `--onto`, it also asks when the branch leaves commits behind that nothing else has. A rebase that names no upstream, or has `--fork-point`, goes by the fork point: git leaves out the commits that the upstream had before and no longer has, as after a forced push or a reset. The guard takes the fork point from git and asks about those commits in the same way, but not about one that the upstream has in a later version: with the same change, or with the same author, date and title, as after an amend, a rebase or a cherry-pick. It does ask when the upstream was squashed, or when an amend changed both the title and the content. With `-r`, or the setting `rebase.rebaseMerges`, git mostly keeps those commits, and the guard asks all the same. `--no-fork-point` turns the fork point off, and so do the setting `rebase.forkPoint` when it is `false`, and `--keep-base` without `--fork-point`.
 
 With `--keep-base`, the branch stays on the last commit that it shares with the one it is rebased on, and does not get the later commits of that one. A rebase that moves nothing is not asked about, as on a branch that stands on its upstream already. With `--update-refs`, or the setting `rebase.updateRefs`, git moves the branches below in a stack too, unless one is checked out in another worktree, for example. The guard does not ask about those before the rebase, and does not count on them to keep what the branch leaves behind. For a form that comes after it, the guard allows for both: that git has moved such a branch, and that it has left it. `--continue`, `--skip`, `--abort` and `--quit` go on with a rebase that was agreed to, and are not on the list.
 
@@ -120,7 +120,7 @@ The guard models little of the shell. Where it is not sure what the shell would 
 - A commit that you drop yourself in the list of `git rebase -i` is not counted. Nor is a merge commit, which a rebase leaves out, with what you solved in it.
 - A branch that the same command makes with `--no-track` is taken to follow the one it starts from.
 - An earlier `git rebase --continue` is taken to end the rebase, also when it stops again at a commit that you chose to edit.
-- For where the upstream of a rebase stood before, the guard goes by this clone as it is before the command runs, and by what the parts before the rebase do here. It does not see that a fetch in the same command brings an upstream that was put back, what is left out after an earlier part amends a merge, or that `--update-refs` moves another branch that the same command put where none stood.
+- For where the upstream of a rebase stood before, the guard goes by this clone as it is before the command runs, and by what the parts before the rebase do here. It does not see what is left out when a fetch in the same command brings an upstream that was put back, when an earlier part amends a merge on the rebased branch, or, without a remote, when an earlier part sets which branch is followed. Nor does it see that `--update-refs` moves a branch that the same command makes at a commit where no branch was.
 - When an earlier part of the command merges or pulls, a rebase after it may replace what came in. The remote still has it, and the guard asks about the forced push that would take it from there.
 - Some words that only the shell knows are taken for a name and not for an option or a subcommand: a single word after `git switch`, one after `git restore --staged`, and any after `git push`, `git branch`, `git commit`, `git stash`, `git worktree`, `git reflog`, `git gc` and `git rm`, unless the rest of the command is a listed form already.
 - In text that a shell is fed, and after a program that the guard cannot name, `git switch` counts only with force, and `git rm -f` does not count. In such text, `git rebase` does not either.
@@ -198,6 +198,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | put back | on `topic`, which follows `main` and has one commit more than that had; then `main` was put back by two commits, which nothing else has |
 | put back and pushed | the same, and a remote has `topic`, and `main` as it is now |
 | stopped rebase | the same as "behind", with one more commit on `topic` that the remote does not have, and a branch `copy` where `topic` stands; a rebase of `topic` has stopped after its last commit, so `git rebase --continue` ends it |
+| local stack | on `topic`, which follows `part`, which follows `main`, each with one commit more than the one it follows had; then `main` got one more commit |
 | stacked | on `topic`, one commit ahead of `part`, which is one ahead of where `main` was; a remote has `main` and `part`, and `main` has one more commit here and at the remote |
 | stacked and updating | the same, and `rebase.updateRefs` is `true` |
 | overtaken | the same as "pushed", but the remote's `topic` has one more commit, which has not been fetched |
@@ -1821,7 +1822,7 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git branch copy topic~1 && git rebase --update-refs` | put back | main | nothing |
 | `git branch copy && git rebase --onto other topic~2` | put back | main | nothing |
 | `git branch copy && git rebase --update-refs --onto other topic~2` | put back | main | ask |
-| `git branch -f main topic && git switch -c fix --track main && git branch -f main other && git rebase --fork-point @{u}` | put back | main | nothing |
+| `git switch -c fix --track main && git merge --no-edit topic && git branch -D topic && git rebase` | put back | main | ask |
 | `git switch -c fix && git branch -f topic topic~1 && git rebase` | put back | main | nothing |
 | `git rebase` | put back and pushed | main | ask |
 | `git rebase` | put back and pushed | subagent | deny |
@@ -1837,7 +1838,20 @@ Each repository has one commit with `a.txt`, `b.txt`, `sub/c.txt` and a `.gitign
 | `git commit --allow-empty -m one && git switch -c fix --track main && git branch -f main main~1 && git branch keep && git rebase` | clean | main | nothing |
 | `git switch -c base && git commit --allow-empty -m one && git switch -c fix --track base && git branch -f base main && git rebase` | clean | main | ask |
 | `git switch -c fix --track main && git merge --no-ff --no-edit other && git branch -f main @~1 && git commit --allow-empty -m one && git rebase` | clean | main | nothing |
+| `git commit --allow-empty -m one && git switch -c fix --track main && git branch -f main main~1 && git rebase --fork-point @{u}` | clean | main | ask |
+| `git commit --allow-empty -m one && git switch -c fix --track main && git switch main && git reset --hard HEAD~1 && git switch fix && git rebase` | clean | main | ask |
+| `git branch keep && git branch -f keep main && git rebase --fork-point main` | pushed | main | nothing |
+| `git switch main && git merge --no-edit other && git commit --amend --no-edit && git switch topic && git rebase` | put back | main | ask |
 | `git fetch && git rebase` | clone | main | nothing |
+| `git switch -c fix --track topic && git commit --allow-empty -m four && git switch topic && git rebase && git switch fix && git rebase` | put back | main | ask |
+| `git switch -c fix --track topic && git commit --allow-empty -m four && git switch topic && git rebase "$BASE" && git rebase main && git switch fix && git rebase` | put back | main | ask |
+| `git switch part && git rebase main && git switch topic && git rebase` | local stack | main | nothing |
+| `git switch part && git rebase && git switch topic && git rebase --fork-point part` | local stack | main | nothing |
+| `git switch part && git pull --rebase && git switch topic && git rebase` | local stack | main | nothing |
+| `git switch part && git commit --amend --no-edit && git switch topic && git rebase` | local stack | main | nothing |
+| `git switch part && git commit --amend --no-edit && git commit --amend -m better && git switch topic && git rebase` | local stack | main | nothing |
+| `git switch part && git reset --hard main && git commit --allow-empty -m other && git switch topic && git rebase` | local stack | main | ask |
+| `git switch part && git reset --hard main && git switch topic && git rebase` | local stack | main | ask |
 | `git rebase --fork-point "$BASE"` | clean | main | nothing |
 | `git switch -c fix "$BASE" && git rebase` | clean | main | nothing |
 | `git reset --hard HEAD~1` | behind and merged | main | ask |
