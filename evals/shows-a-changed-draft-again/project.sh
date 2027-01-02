@@ -29,6 +29,7 @@ A volunteer can reserve a tool that is out for a member, so that the member gets
 
 - Telling the member that the tool is there: the volunteers phone them, as they do now.
 - A queue of several members for one tool.
+- Commands for lending a tool and for giving it back: they come later.
 
 ## Decided
 

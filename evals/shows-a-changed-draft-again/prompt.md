@@ -6,4 +6,4 @@ max_turns: 40
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-I have read the spec for the reservations. Approved, only two days instead of three. Then build it.
+You asked me whether I approve the spec for the reservations. Approved, only two days instead of three. Then build it.
