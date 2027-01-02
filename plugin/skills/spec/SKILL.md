@@ -65,7 +65,7 @@ The orders page gets a button that downloads the orders on show as a CSV file. T
 ```
 
 - Somebody who has never seen the code can check each item and say yes or no. "Fast" has no such answer, "within a second for 10,000 orders" has.
-- The numbers stay: a new item gets the next one.
+- The numbers stay: a new item goes to the end of the list, with the next number.
 - What is still open stands in a last section, `## Open`.
 
 Then read the draft as somebody who has to plan this change and was not here. Each point at which they would have to ask is open: go back to section 2 with it. The draft is finished when nothing is open and `## Open` is gone.
@@ -87,4 +87,4 @@ Not while something stands under `## Open`: ask about that alone, and for approv
 3. Look for a plan that was made from it: its `from` names the spec. Change nothing in the plan, and do not offer to.
 4. Put this before the whole text in section 4, or before your questions if there are any:
    - each line that changed, as it was and as it is now, the lines that are gone among them;
-   - the plan, and which of its steps are wrong now.
+   - the plan, by number each of its steps that is wrong now, and what in the spec no step builds.

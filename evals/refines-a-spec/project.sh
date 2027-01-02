@@ -53,7 +53,7 @@ The page shows the late loans first, and how long they have been late.
   - Proof: `python3 -m unittest` passes, with a test for two late loans and one that is not late.
 - [ ] 2. Show how long they have been late
   - Files: `lend/page.py` (changed), `tests/test_page.py` (new)
-  - Change: `page(rows, today)` writes `2026-12-01 (4 days late)` for a late loan, and `do_GET` calls `for_page`.
+  - Change: `page(rows, today)` writes the row of a late loan as the tool, the member's name alone and `2026-12-01 (4 days late)`, and `do_GET` calls `for_page`.
   - Proof: `python3 -m unittest` passes, with a test for the row of a late loan and for one that is not late.
 END
 git add .
