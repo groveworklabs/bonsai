@@ -6,7 +6,7 @@ use super::forms::{Call, Destroys, Form, Given, Push, Rebase, branch, hides_word
 use crate::shell::UNKNOWN;
 
 /// Options of `git rebase` with which it still leaves a branch alone that stands on its upstream.
-const QUIET: [&str; 15] = [
+const QUIET: [&str; 16] = [
     "--quiet",
     "--verbose",
     "--stat",
@@ -17,6 +17,7 @@ const QUIET: [&str; 15] = [
     "--no-verify",
     "--merge",
     "--apply",
+    "--fork-point",
     "--no-fork-point",
     "--update-refs",
     "--no-update-refs",
@@ -303,14 +304,19 @@ fn rebase(arguments: &[&str]) -> Option<Rebase> {
     let quiet = |name: &str| {
         ["q", "v", "n", "m"].contains(&name) || QUIET.iter().any(|option| is(name, option))
     };
+    let named = if root { None } else { words.next() };
+    let keeps = last("--keep-base", "--no-keep-base") == Some(true);
+    let forks = last("--fork-point", "--no-fork-point");
     Some(Rebase {
-        upstream: if root { None } else { words.next() },
+        forks: forks.or((root || keeps || named.is_some()).then_some(false)),
+        // The one that it takes with no name.
+        upstream: named.filter(|name| !["@{u}", "@{upstream}"].contains(&name.as_str())),
         onto: given.value("", "--onto").map(|to| branch(to).to_owned()),
         branch: words.next(),
         root,
         stays: given.options.iter().all(|(name, _)| quiet(name)),
         updates: last("--update-refs", "--no-update-refs"),
-        keeps: last("--keep-base", "--no-keep-base") == Some(true),
+        keeps,
     })
 }
 

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: cleans-up-after-a-squash-merge
+context:
+  scaffold_script: project.sh

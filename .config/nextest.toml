@@ -1,0 +1,4 @@
+# A test that holds the guard to a time runs alone, because the others would take that time from it on a busy machine.
+[[profile.default.overrides]]
+filter = 'test(/_in_time$/) | test(the_guard_answers_within_its_budget)'
+threads-required = "num-test-threads"

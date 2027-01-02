@@ -46,6 +46,10 @@ fn depends(steps: &[Step], destroys: &Destroys) -> bool {
         }
 }
 
+/// A commit, and what it has in common with its later versions: an amend, a rebase and a cherry-pick keep the author and the
+/// author's date. Others may be made in the same second, so the title counts too.
+const VERSION: &str = "--format=%m%H %an %ae %at %s";
+
 /// More ways than this in which the steps may go are not tried.
 const MOST_WAYS: usize = 64;
 
@@ -172,16 +176,24 @@ impl Tip {
 
     /// Whether it may have a commit that the base does not. Without one, a rebase only takes it forward.
     fn has_own(&self, there: &Repository, base: &Tip) -> Result<bool, Failure> {
-        let (Some(commit), Some(base)) = (self.last_seen(), &base.commit) else {
+        let (Some(commit), Some(_)) = (self.last_seen(), &base.commit) else {
             return Ok(true);
         };
-        let own = there.commits(&["--max-count=1", commit], std::slice::from_ref(base))?;
+        let base: Vec<_> = base.known().cloned().collect();
+        let own = there.commits(&["--max-count=1", commit], &base)?;
         Ok(!own.is_empty())
     }
 
     /// Every commit that it is known to hold.
     fn known(&self) -> impl Iterator<Item = &String> {
         self.commit.iter().chain(&self.holds)
+    }
+
+    /// The same, when it holds what these do too.
+    fn and(mut self, others: &[Tip]) -> Self {
+        let known = others.iter().flat_map(Tip::known).cloned();
+        self.holds.extend(known);
+        self
     }
 }
 
@@ -215,6 +227,10 @@ pub(super) struct History<'a> {
     laid: Option<Vec<Tip>>,
     /// The branches and tags that a step changed, by their full names. One without a place is gone.
     refs: BTreeMap<String, Option<Tip>>,
+    /// Where a step put a branch that a later one moved, which no reflog has yet.
+    stood: Vec<(String, Tip)>,
+    /// Where a branch stood before a step that made its commits anew, as a rebase does, except those of the second.
+    anew: BTreeMap<usize, [Tip; 2]>,
     /// What a step gave a remote.
     given: Vec<Tip>,
     /// Where the branch stood before a reset that made the commits it left changes again.
@@ -270,6 +286,8 @@ impl<'a> History<'a> {
             switched: BTreeSet::new(),
             laid: None,
             refs: BTreeMap::new(),
+            stood: Vec::new(),
+            anew: BTreeMap::new(),
             given: Vec::new(),
             undone: Vec::new(),
             amended: Vec::new(),
@@ -455,6 +473,7 @@ impl<'a> History<'a> {
         match &step.act {
             Act::Commits { amends, several } => {
                 let mut tip = self.stands(there, &place)?;
+                let old = tip.clone();
                 if *amends {
                     self.amended.push((String::new(), tip.clone()));
                     // The commit it replaces may be one that the last step made, so the branch no longer has them all.
@@ -468,6 +487,9 @@ impl<'a> History<'a> {
                     tip.holds.clear();
                 } else if !amends {
                     tip.above = tip.above.map(|above| above + 1).filter(|_| !several);
+                }
+                if *amends {
+                    self.renew(number, &old, &tip);
                 }
                 tip.fresh.push(number);
                 (tip.made, tip.fetched) = (true, false);
@@ -500,20 +522,22 @@ impl<'a> History<'a> {
             Act::Rebases(rebase) => {
                 let tip = self.stands(there, &place)?;
                 let upstream = self.upstream(there, &place, rebase, &tip)?;
+                let (forks, _) = self.forks(there, &place, rebase, &tip)?;
                 let stays = match &upstream {
-                    Some(upstream) => self.stays(rebase, &tip, upstream)?,
-                    None => None,
+                    Some(upstream) if forks.is_empty() => self.stays(rebase, &tip, upstream)?,
+                    _ => None,
                 };
                 if stays == Some(true) {
                     return Ok(());
                 }
-                let after = upstream.clone().unwrap_or_default();
+                let after = upstream.clone().unwrap_or_default().and(&forks);
                 let onto = match &rebase.onto {
                     Some(onto) => self.resolve(there, &place, onto)?,
                     None => upstream,
                 };
                 let own = tip.has_own(there, &after)?;
                 if own {
+                    self.renew(number, &tip, &after);
                     self.take_along(there, &place, rebase.updates, [&tip, &after])?;
                 }
                 let mut tip = onto.unwrap_or_default();
@@ -543,6 +567,7 @@ impl<'a> History<'a> {
                         self.put(&place, onto);
                         return Ok(());
                     }
+                    self.renew(number, &tip, &onto);
                     self.take_along(there, &place, *updates, [&tip, &onto])?;
                     let old = tip;
                     tip = onto;
@@ -597,7 +622,7 @@ impl<'a> History<'a> {
                 };
                 let hidden = hides_word(name);
                 if !hidden {
-                    self.refs.insert(name.clone(), Some(tip));
+                    self.point(name.clone(), tip);
                     self.starts.insert(name.clone(), to.clone());
                 }
                 if *switches {
@@ -769,10 +794,7 @@ impl<'a> History<'a> {
             return Ok(());
         }
         let ends = old.iter().map(|old| format!("--merged={old}"));
-        let after = after
-            .commit
-            .iter()
-            .map(|after| format!("--no-merged={after}"));
+        let after = after.known().map(|after| format!("--no-merged={after}"));
         let range: Vec<_> = ends.chain(after).collect();
         // An earlier part may have made a branch where only a remote had one.
         let mut listing = vec!["for-each-ref", "--format=%(objectname)"];
@@ -901,13 +923,17 @@ impl<'a> History<'a> {
     /// Puts `HEAD` and the branch it is on somewhere else.
     fn put(&mut self, place: &str, tip: Tip) {
         match self.heads.get(place) {
-            Some(Head::On(name)) => {
-                self.refs.insert(name.clone(), Some(tip));
-            }
+            Some(Head::On(name)) => self.point(name.clone(), tip),
             Some(Head::Detached(_)) => {
                 self.heads.insert(place.to_owned(), Head::Detached(tip));
             }
             _ => self.astray = true,
+        }
+    }
+
+    fn point(&mut self, name: String, tip: Tip) {
+        if let Some(Some(old)) = self.refs.insert(name.clone(), Some(tip)) {
+            self.stood.push((name, old));
         }
     }
 
@@ -1307,7 +1333,9 @@ impl<'a> History<'a> {
             Some(name) => self.counterparts(name)?,
             None => Vec::new(),
         };
-        if theirs.is_empty() && !self.pushed && rebase.onto.is_none() {
+        let (forks, mut left) = self.forks(repository, &place, rebase, &tip)?;
+        let alone = theirs.is_empty() && !self.pushed;
+        if alone && rebase.onto.is_none() && left.is_empty() {
             return Ok(Vec::new());
         }
         let upstream = self.upstream(repository, &place, rebase, &tip)?;
@@ -1327,26 +1355,35 @@ impl<'a> History<'a> {
             }
         };
         let commit = tip.commit.as_deref().ok_or(why(&rebase.branch))?;
-        let mut losses = Vec::new();
-        if let (Some(onto), Some(upstream)) = (&rebase.onto, &upstream) {
-            upstream.commit.as_ref().ok_or(why(&rebase.upstream))?;
-            let to = self.resolve(repository, &place, onto)?.ok_or(MISSING)?;
-            let owner = branch.as_ref().filter(|name| !hides_word(name));
-            let owner = owner.map(|name| quoted(short(name))).unwrap_or_default();
-            // It takes those after its upstream, so the branch no longer has the ones before.
-            let left = [(owner, upstream.clone())];
-            losses = self.lost(&left, branch.as_slice(), Some(&to))?;
-            for loss in &mut losses {
-                loss.unsure = loss
-                    .unsure
-                    .or(to.commit.is_none().then_some(why(&rebase.onto)));
+        let (to, name) = match (&rebase.onto, &upstream) {
+            (Some(onto), Some(upstream)) => {
+                upstream.commit.as_ref().ok_or(why(&rebase.upstream))?;
+                left.push(upstream.clone());
+                let to = self.resolve(repository, &place, onto)?.ok_or(MISSING)?;
+                (to, &rebase.onto)
             }
+            _ => (upstream.clone().unwrap_or_default(), &rebase.upstream),
+        };
+        let after = upstream.clone().unwrap_or_default().and(&forks);
+        self.take_along(repository, &place, rebase.updates, [&tip, &after])?;
+        let owner = branch.as_ref().filter(|name| !hides_word(name));
+        let owner = owner.map(|name| quoted(short(name))).unwrap_or_default();
+        // It takes those after these, so the branch no longer has the ones before.
+        let left: Vec<_> = left.into_iter().map(|tip| (owner.clone(), tip)).collect();
+        let mut losses = self.lost(&left, branch.as_slice(), Some(&to))?;
+        for loss in &mut losses {
+            loss.unsure = loss.unsure.or(to.commit.is_none().then_some(why(name)));
+        }
+        if alone {
+            return Ok(losses);
         }
         let mut from = Vec::new();
         let mut stays = None;
         if let Some(upstream) = &upstream {
             let base = upstream.commit.clone().ok_or(why(&rebase.upstream))?;
-            stays = self.stays(rebase, &tip, upstream)?;
+            if forks.is_empty() {
+                stays = self.stays(rebase, &tip, upstream)?;
+            }
             from.push(base);
         }
         if stays == Some(true) {
@@ -1364,8 +1401,10 @@ impl<'a> History<'a> {
         }
         if !on_remotes.is_empty() {
             let (count, named) = (count(&on_remotes), named(&on_remotes));
+            let also = (!forks.is_empty()).then_some(" or leave out");
+            let also = also.unwrap_or_default();
             losses.push(Loss {
-                what: format!("replace {count} that a remote already has: {named}"),
+                what: format!("replace{also} {count} that a remote already has: {named}"),
                 unsure,
             });
         }
@@ -1383,11 +1422,142 @@ impl<'a> History<'a> {
         if rebase.root {
             return Ok(None);
         }
-        let name = rebase.upstream.as_deref().unwrap_or("@{upstream}");
+        let followed = match &rebase.upstream {
+            None => self.followed(there, place, rebase)?,
+            named => named.clone(),
+        };
+        let name = followed.as_deref().unwrap_or("@{upstream}");
         let upstream = self.resolve(there, place, name)?;
         match upstream {
             Some(upstream) if rebase.keeps => self.shared(tip, &upstream).map(Some),
             upstream => Ok(upstream),
+        }
+    }
+
+    /// The full name of the branch that a rebase goes by, or nothing when the guard knows none.
+    fn followed(
+        &mut self,
+        there: &Repository,
+        place: &str,
+        rebase: &Rebase,
+    ) -> Result<Option<String>, Failure> {
+        let names = match (&rebase.upstream, self.head(there, place)?) {
+            (Some(name), _) => vec![name.clone()],
+            (None, Head::On(on)) if !self.refollowed => {
+                // One that a step made follows the branch it was made from.
+                let start = self.starts.get(&on).filter(|start| *start != "HEAD");
+                let set = format!("{}@{{upstream}}", short(&on));
+                [set].into_iter().chain(start.cloned()).collect()
+            }
+            _ => Vec::new(),
+        };
+        for name in names.into_iter().filter(|name| !hides_word(name)) {
+            if self.refs.contains_key(&full(&name)) {
+                return Ok(Some(full(&name)));
+            }
+            match there.git(&["rev-parse", "--symbolic-full-name", &name]) {
+                Ok(name) if name.starts_with("refs/") => {
+                    return Ok(Some(name.trim_end().to_owned()));
+                }
+                Ok(_) | Err(FAILED) => {}
+                Err(why) => return Err(why),
+            }
+        }
+        Ok(None)
+    }
+
+    /// Where the upstream of a rebase stood before, as far as the branch still has commits from there that the upstream
+    /// has not. Git takes them for removed on purpose, and leaves them out. Behind these, those of them that the
+    /// upstream has no later version of.
+    fn forks(
+        &mut self,
+        there: &Repository,
+        place: &str,
+        rebase: &Rebase,
+        tip: &Tip,
+    ) -> Result<(Vec<Tip>, Vec<Tip>), Failure> {
+        let goes = match rebase.forks {
+            Some(goes) => goes,
+            None => there.is_set("rebase.forkpoint")? != Some(false),
+        };
+        if !goes {
+            return Ok(Default::default());
+        }
+        let Some(name) = self.followed(there, place, rebase)? else {
+            return Ok(Default::default());
+        };
+        let mut stood = Vec::new();
+        for commit in tip.known() {
+            match there.git(&["merge-base", "--fork-point", &name, commit]) {
+                Ok(fork) => stood.push(Tip::at(fork.trim_end().to_owned())),
+                Err(FAILED) => {}
+                Err(why) => return Err(why),
+            }
+        }
+        let steps = self.stood.iter().filter(|(branch, _)| *branch == name);
+        stood.extend(steps.map(|(_, stood)| stood.clone()));
+        let upstream = self.resolve(there, place, &name)?.unwrap_or_default();
+        let (mut forks, mut alone) = (Vec::new(), Vec::new());
+        for stood in stood {
+            if self.has(tip, &stood)? && !self.has(&upstream, &stood)? {
+                alone.extend(self.unversioned(&stood, &upstream)?);
+                forks.push(stood);
+            }
+        }
+        Ok((forks, alone))
+    }
+
+    /// Whether one of these surely has all that is known of the other.
+    fn has(&self, one: &Tip, other: &Tip) -> Result<bool, Failure> {
+        let fresh = other.fresh.iter().all(|step| one.fresh.contains(step));
+        let mut own = vec!["--max-count=1"];
+        own.extend(other.known().map(String::as_str));
+        let known: Vec<_> = one.known().cloned().collect();
+        Ok(fresh && self.repository.commits(&own, &known)?.is_empty())
+    }
+
+    /// Each commit that only the first has, when the second has no later version of it, also none from an earlier step.
+    fn unversioned(&self, one: &Tip, other: &Tip) -> Result<Vec<Tip>, Failure> {
+        if other.commit.is_none() || !one.fresh.is_empty() {
+            return Ok(vec![one.clone()]);
+        }
+        let mut gone = self.only(one, other)?;
+        let mut steps = BTreeSet::from_iter(other.fresh.iter().copied());
+        while let Some(step) = steps.pop_last() {
+            if let Some([old, except]) = self.anew.get(&step) {
+                let (still, own) = (self.only(one, old)?, self.only(one, except)?);
+                gone.retain(|commit| still.contains(commit) || !own.contains(commit));
+                // These are older than this one, so none comes twice.
+                let older = old.fresh.iter().filter(|step| !except.fresh.contains(step));
+                steps.extend(older);
+            }
+        }
+        Ok(gone)
+    }
+
+    /// The same, without what a step made.
+    fn only(&self, one: &Tip, other: &Tip) -> Result<Vec<Tip>, Failure> {
+        let commit = other.commit.as_deref().unwrap_or_default();
+        let between = one.known().map(|one| format!("{commit}...{one}"));
+        let between: Vec<_> = between.collect();
+        let mut from: Vec<_> = between.iter().map(String::as_str).collect();
+        // What makes the same change gets another mark than `>`.
+        from.extend(["--left-right", "--cherry-mark"]);
+        let listed = self.repository.log(VERSION, &from, &other.holds)?;
+        let (gone, has): (Vec<_>, Vec<_>) = listed
+            .iter()
+            .partition(|(commit, _)| commit.starts_with('>'));
+        let has: BTreeSet<_> = has.into_iter().map(|(_, version)| version).collect();
+        let gone = gone.iter().filter(|(_, version)| !has.contains(version));
+        Ok(gone
+            .map(|(commit, _)| Tip::at(commit[1..].to_owned()))
+            .collect())
+    }
+
+    /// Notes that a step makes the commits of the first tip anew, except those of the second.
+    fn renew(&mut self, number: usize, old: &Tip, except: &Tip) {
+        if old.commit.is_some() && except.commit.is_some() {
+            self.anew.insert(number, [old.clone(), except.clone()]);
         }
     }
 
