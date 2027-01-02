@@ -87,7 +87,7 @@ More than one picture a second is uploaded.
 
 **Where the project keeps records of its own,** the new one goes there, in the project's form and under its next number, below the header that the conventions ask for. Where that form has a status too, both say the same. If its instructions for agents do not name that place, ask, and recommend it: nobody looks in two places for a decision.
 
-Ask now about whatever is still open: a finished draft has no open point. A loop skill that loaded this one may do something with it here, such as have it reviewed. Otherwise go straight on.
+The draft is finished when nothing in it is open. What is open you ask now, and go on only after the answer. A loop skill that loaded this one may do something with it here, such as have it reviewed. Otherwise go straight on.
 
 ## 5. Ask for approval
 
