@@ -17,7 +17,7 @@ After its header, every document has a title and a few lines that say what it is
 | `upkeep-notes` | Three lists: shortcuts put off, with the file and the limit of each; things to remove; and what a look back decided. |
 | `handoff` | The goal, what is done, what is not, and the next action. The branch, the worktree and the uncommitted files that hold the work. The questions still open. |
 
-**What you settled yourself** in a `spec` or a `decision-record`, and the user did not, stands in a section of its own, `## My choices, not the user's`, each with its reason: a number, a name, what happens on a failure, an idea of yours. All the rest comes from the user or the project, also what people do today. A new dependency is no such choice: ask.
+**A detail that changes neither the design nor what the user gets, you settle yourself** rather than ask: a name, a number, a setting. In a `spec` or a `decision-record` it stands, with its reason, in a section of its own, `## My choices, not the user's`. So does an idea of yours, and what happens on a failure, if the user did not say. All the rest comes from the user or the project, also what people do today. A new dependency is no such choice: ask.
 
 **Where the project keeps decision records of its own,** such as in `docs/adr/`, a new one goes there, in the project's form alone: with its word for the status, and without the header of Bonsai's. Whoever looks for a record looks there too, and goes by that word: `accepted` is `approved`.
 

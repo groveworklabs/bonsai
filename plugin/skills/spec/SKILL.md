@@ -1,6 +1,6 @@
 ---
 name: spec
-description: Writes what one change must do, or refines a spec that exists. Use when what a new feature or a change has to do is still open, before it is planned or built, and when a spec has to change.
+description: Writes what one change must do, or refines a spec that exists. Use when what a new feature or a change has to do is still open, before it is planned or built, and when a spec is approved or changed.
 metadata:
   layer: stage
   stage: specify
