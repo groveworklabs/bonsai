@@ -63,12 +63,19 @@ Change nothing else, and make no commit.
 
    The last line names the newest one that is done. Its session may have broken off, so if that is all there is, show its title and its next action, and ask whether to go on with it. If there is none, say so and stop.
 2. **Read it, and every file that it names,** in the worktree and on the branch that it names. If that worktree or that branch is gone, stop and ask: the work may be merged, so do not make them again. Look there at `git log --oneline -10` and `git status --short --untracked-files=all`, and run the commands again whose results the hand-off reports. Change nothing yet, the hand-off included.
-3. **See what is newer than the hand-off.** It was true when it was written, and somebody may have worked there after that. A file that fits its description can still have changed, so do not judge by reading. Run this, with every file that `git status` showed there:
+3. **See what is newer than the hand-off.** Somebody may have worked there after it was written. A file that fits its description can still have changed, so do not judge by reading. Run this, with every file that `git status` showed there:
 
    ```sh
    find <those files, with their full paths> -newer <the hand-off>
    ```
 
-   What it prints counts as changed, also when you think that there is a harmless reason for its time. It is somebody's work: never take it out because the hand-off does not know it. Tell the user the goal, the next action, and what this printed and each newer commit, or that nothing has changed. Stop here and ask, if the next action works on a file that this printed, if it is done already, or if an open question decides it. Otherwise go on.
-4. **Set its `status` to `done`,** before you begin. This session holds the work and its open questions from here on, so no other one should pick it up.
+   What it prints counts as changed, even if its time seems to have a harmless reason. It is somebody's work: never take it out because the hand-off does not know it. Tell the user the goal, the next action, and what this printed and each newer commit, or that nothing has changed. The commit that holds the hand-off itself is no change.
+
+   Stop here and ask, if one of these is true. Otherwise go on.
+
+   - The next action works on a file that this printed.
+   - The next action is done already.
+   - An open question decides it.
+   - The hand-off was not `open`.
+4. **Set its `status` to `done`,** before you begin. This session holds the work from here on, so no other one should pick it up.
 5. **Go on with the next action,** and do not try again what was ruled out. If this session has to stop too, write the hand-off again in the same file, with `status: open`.
