@@ -66,7 +66,6 @@ The orders page gets a button that downloads the orders on show as a CSV file, f
 ```
 
 - Somebody who has never seen the code can check each item and say yes or no. "Fast" has no such answer, "within a second for 10,000 orders" has.
-- The numbers stay: a new item goes to the end of the list, with the next number.
 - What is open stands in a last section, `## Open`, and only as long as something is.
 
 Then go over the draft twice:
@@ -84,7 +83,7 @@ Do it as `documents.md` says. After the yes, end there, with no plan and no code
 
 1. Look for the plan that was made from it: its `from` names the spec. Change nothing in it, and do not offer to.
 2. If that plan is `done`, the spec is the record of a finished change, and stays as it is. Go on from section 2 with a new spec that holds only what changes now, and whose `from` names the old one.
-3. Otherwise edit the spec before you ask anything. What the user wants now counts, also against what the spec says: tell them the reason that stood there, and do not ask whether they mean it. All the rest stays settled.
+3. Otherwise edit the spec before you ask anything. Each item keeps its number, because the plan may name it: a new one goes to the end of the list, wherever it would fit better. What the user wants now counts, also against what the spec says: tell them the reason that stood there, and do not ask whether they mean it. All the rest stays settled.
 4. Put this before the whole text in section 4, or before your questions if there are any:
    - each line that changed, as it was and as it is now, the lines that are gone among them;
    - the plan, by number each of its steps that is wrong now, and what in the spec no step builds.
