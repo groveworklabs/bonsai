@@ -73,7 +73,7 @@ The layers are a rule, not only a grouping, and calls go downward only. A loop s
 | `spec` | `specify` | Writes what one change must do, or refines a spec that exists. |
 | `architecture` | `system-design` | Works out a technical design and records the decision. |
 | `plot` | `plan` | Breaks a spec into a detailed plan for the user to approve: each step names its files, what changes in them and how it will be shown to work, so that the decisions are made in the plan and not during the build. |
-| `doc-review` | `review-document` | Reviews a spec or a plan and reports findings. |
+| `doc-review` | `review-document` | Reviews a spec, a plan or a decision record and reports findings. |
 | `inspect` | `review-change` | Reviews the diff and reports findings, under a chosen directive such as CodeQL findings or test coverage. It changes nothing. The brief called it `code-review`. |
 | `security-audit` | `review-security` | Looks for vulnerabilities by reading the code against a threat model, for the whole project, the diff or one file. Named in the brief. |
 | `finish` | `integrate` | Finishes a branch: merges it, opens a pull request with the project's own tool, keeps it, or discards it after asking. |
