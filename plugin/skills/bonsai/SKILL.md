@@ -27,7 +27,7 @@ This skill is given `<skill> [argument]`, or nothing. It loads a skill or lists 
 | stage | `spec` | Writes what one change must do, or refines a spec that exists. |
 | stage | `architecture` | Weighs the ways to build a system, and records the decision. |
 | stage | `plot` | Breaks an approved spec into a plan that can be built without a question. |
-| stage | `doc-review` | Reviews a spec or a plan against the code, and changes nothing. |
+| stage | `doc-review` | Reviews a spec, a plan or a decision record against the code, and changes nothing. |
 | stage | `finish` | Merges a branch, opens a pull request, keeps it or discards it, as you choose. |
 | technique | `test-first` | Writes the failing test before the code. |
 | technique | `prove` | Checks each claim with a command before it is made. |

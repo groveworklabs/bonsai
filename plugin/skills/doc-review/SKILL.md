@@ -34,17 +34,20 @@ For a spec or a decision record, that is to plan from it. For a plan, it is to b
 
 For a spec, take each item by itself as well: does another item, `## Left out` or `## Decided` say otherwise? Who needs it? How it is built is for the plan, and no finding.
 
+For a decision record, see also whether what would reopen it has happened already.
+
 For a plan, go through these three as well, one after the other, and leave none out:
 
 - **Each item of the spec:** which step builds it, and which proof shows it?
 - **Each step:** does the project work after it, if nobody builds the next one? Does it need something that only a later one makes?
-- **Each proof:** would it fail if the step were not built, or built wrong? Does its command exist? Work out each value that it expects with a command.
+- **Each proof:** would it fail if the step were not built, or built wrong? Does it still come out after the last step, when all of them are run again? Does it touch data that is the user's own? Does its command exist? Work out each value that it expects with a command.
 
 ## 3. Check each finding
 
 Try to show that it is wrong: open the place again, search once more, run the command. Then ask what a careful builder would do who has the document and the code in front of them. Keep the finding only if even they would build something wrong, leave something out or have to stop. Drop:
 
 - what the code, the source or another line of the document settles;
+- a case that you cannot say who or what would bring about: the data that is there shows what comes;
 - how a test is set up or a helper is written, if what it has to show is settled;
 - a second way to read a sentence that nobody would take who knows what the change is for;
 - what the user has decided or left out, unless it cannot work;
