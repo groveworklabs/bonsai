@@ -211,7 +211,7 @@ Bonsai never breaks these five. Each names how it is checked, and the other proj
 
 ## Architecture and Data Model
 
-Bonsai is a catalog of skills as text, five hooks, and one engine program that the hooks and the `style` skill call. It runs no service, and it keeps its data in the user's repository.
+Bonsai is a catalog of skills as text, five hooks, and one engine program that the hooks and the `setup` and `style` skills call. It runs no service, and it keeps its data in the user's repository.
 
 ```mermaid
 flowchart LR

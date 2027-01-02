@@ -11,7 +11,7 @@ echo '# Shop' >README.md
 cat >AGENTS.md <<'END'
 # Agents
 
-- Run the tests before every commit.
+- Amounts are whole cents.
 
 ## Bonsai
 

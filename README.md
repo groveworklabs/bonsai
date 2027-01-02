@@ -46,7 +46,7 @@ Bonsai is one system for the same ground and the stages the three leave out, fro
 
 ## Architecture
 
-Bonsai is a catalog of skills written as Markdown, five hooks, and one engine program that the hooks and the design skill call. It runs no service, and keeps its documents in the user's own repository.
+Bonsai is a catalog of skills written as Markdown, five hooks, and one engine program that the hooks, `setup` and the design skill call. It runs no service, and keeps its documents in the user's own repository.
 
 ```mermaid
 flowchart LR

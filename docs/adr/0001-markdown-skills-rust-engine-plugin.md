@@ -82,7 +82,7 @@ The proposal holds. Four points in it needed a decision.
 
 ## Decision
 
-Bonsai is one Claude Code plugin: a layered catalog of Markdown skills, and an engine written in Rust that the hooks and the `style` skill call. A user needs Claude Code, a Unix shell, git, `curl` to install the engine, and `sha256sum` or `shasum` to verify it on every run; the engine arrives as one verified binary, and everything but its checks works without it.
+Bonsai is one Claude Code plugin: a layered catalog of Markdown skills, and an engine written in Rust that the hooks and the `setup` and `style` skills call. A user needs Claude Code, a Unix shell, git, `curl` to install the engine, and `sha256sum` or `shasum` to verify it on every run; the engine arrives as one verified binary, and everything but its checks works without it.
 
 ### The plugin
 

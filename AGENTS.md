@@ -12,7 +12,7 @@ Bonsai is a plugin that steers coding agents, and you are one. The skills under 
 
 ## 1. Architecture and Hard Boundaries
 
-Bonsai is one Claude Code plugin: a layered catalog of Markdown skills, five hooks, and one engine written in Rust that the hooks and the `style` skill call through a launcher.
+Bonsai is one Claude Code plugin: a layered catalog of Markdown skills, five hooks, and one engine written in Rust that the hooks and the `setup` and `style` skills call through a launcher.
 
 What each part owns:
 
