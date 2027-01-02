@@ -55,7 +55,7 @@ def order(*prices):
 
 class ShopTest(unittest.TestCase):
     def test_adds_up_the_lines(self):
-        self.assertEqual(shop.total(order(1250, 900)), 2150)
+        self.assertEqual(shop.total({"lines": [{"price": 1250, "count": 2}, {"price": 900, "count": 1}]}), 3400)
 END
 git add .
 git commit -qm 'Add up an order'
@@ -65,19 +65,16 @@ cat >>shop.py <<'END'
 
 
 def discounted(order):
-    """The total less 10 percent from 100.00 on, rounded down. An order that is already reduced gets nothing off."""
+    """The total less 5.00 from 100.00 on. An order that is already reduced gets nothing off."""
     amount = total(order)
     if order.get("reduced"):
         return amount
-    return amount * 90 // 100 if amount >= 10000 else amount
+    return amount - 500 if amount >= 10000 else amount
 END
 cat >>test_shop.py <<'END'
 
-    def test_takes_ten_percent_off_from_100_on(self):
-        self.assertEqual(shop.discounted(order(10000)), 9000)
-
-    def test_rounds_down(self):
-        self.assertEqual(shop.discounted(order(10001)), 9000)
+    def test_takes_5_off_from_100_on(self):
+        self.assertEqual(shop.discounted(order(10000)), 9500)
 
     def test_takes_nothing_off_a_reduced_order(self):
         self.assertEqual(shop.discounted({**order(5000), "reduced": True}), 5000)
@@ -87,7 +84,7 @@ cat >>test_shop.py <<'END'
 END
 cat >>README.md <<'END'
 
-An order of 100.00 or more gets 10 percent off, rounded down to a cent, unless it is already reduced, which the till marks with `"reduced": true`.
+An order of 100.00 or more gets 5.00 off, unless it is already reduced, which the till marks with `"reduced": true`.
 END
 git add .
-git commit -qm 'Take 10 percent off large orders'
+git commit -qm 'Take 5.00 off large orders'
