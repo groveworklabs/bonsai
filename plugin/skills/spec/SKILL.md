@@ -27,7 +27,7 @@ Begin your first message with what you found that the user may not know, each wi
 
 ## 2. Ask
 
-Go through these in this order, because an early answer can make the later ones needless. Leave out what is settled and what this change does not have. Ask nothing about how it is built, such as tables, files and functions: that is decided after the spec.
+Write no file yet. Go through these in this order, because an early answer can make the later ones needless. Leave out what is settled and what this change does not have. Ask nothing about how it is built, such as tables, files and functions: that is decided after the spec.
 
 1. **What it is for:** who needs it, what they do today and what is wrong with that.
 2. **What it does:** the usual case from its start to its end, with real values: what goes in, what comes out, who sees it and where.
@@ -41,7 +41,7 @@ If the user wants no questions, settle each point as you would have recommended,
 
 ## 3. Write the draft
 
-Write it after the first answers, and bring it up to date after each round. It has the size of the change: a small one gets a few lines.
+Write it after the first answers, or now if there was nothing to ask, and bring it up to date after each round. It has the size of the change: a small one gets a few lines.
 
 ```markdown
 # CSV export

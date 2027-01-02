@@ -13,15 +13,14 @@ metadata:
 
 Load `bonsai:conventions` before you do anything else, and read its `references/documents.md` to the end. How to ask, where a record lies and what its header holds are there, and not here.
 
-This skill settles one question about how the system is built. You work out the ways, and the user decides between them. It ends with an approved record, and changes no code. Until then, "yes", "go ahead" and even "build it" mean: go on to the next section here. Tell the user what has to be decided before it can be built.
+You work out the ways to build something, and the user decides between them. This skill ends with an approved record, and changes no code. Until then, "go ahead" and even "build it" mean: go on to the next section here.
 
 ## 1. Look first
 
-- Read every decision record, and the project's own, which may lie elsewhere, such as in `docs/adr/`.
-- Read the spec, if there is one, the code that the question touches, and what it runs on.
+- Read every decision record, the project's own too, such as in `docs/adr/`, the spec if there is one, and the code that the question touches.
 - If a record answers this question already, a changed detail is changed in that file: set it to `draft` in the same edit, and go to section 5. A different decision gets a record of its own, which replaces the old one.
 
-**Then look for the obvious way, before you ask anything.** If the project already does a thing of the same kind, such as keeping a similar value or making a similar call, the new one goes the same way and nothing is in question. Say so in a few lines, name the place that shows it, and stop: no questions, no ways and no record.
+**Then look for the obvious way, before you ask anything.** If the project does a thing of the same kind already, such as keep a similar value or make a similar call, the new one goes the same way. Say so in a few lines, name the place that shows it, and stop: no questions, no ways and no record.
 
 Otherwise write the question down in one line. If the user asks how something works that is not there yet, the question is how it will be built: say that it is missing, and go on. If there are several questions, take the one that the others hang on.
 
@@ -38,7 +37,7 @@ After each answer, go through them again. Where only trying something out settle
 
 ## 3. Show the ways
 
-Show two or three ways that would really work here. One of them is the simplest that fits, with the least code and the fewest new parts. Give for each:
+Show two or three ways that would really work here, among them the simplest that fits. Give for each:
 
 - **How it works:** its parts, where they go in this project, and what passes between them.
 - **What it costs here:** what has to be written, added and run, which code has to change, and what it makes harder later.
@@ -46,13 +45,13 @@ Show two or three ways that would really work here. One of them is the simplest 
 
 If a way goes against an earlier decision, name that record and what it says, and ask whether it is to be replaced.
 
-Recommend one, with the reason from the user's own answers. Then ask, and wait, however clear it looks: write no record before the user has chosen. If they choose something else, work that out in the same way first.
+Recommend one, with the reason from the user's own answers. Then ask, and wait, however clear it looks. If they choose something else, work that out in the same way first.
 
 If the user had decided before this skill started, show no ways. Say what the decision breaks, if it does, and go on.
 
 ## 4. Write the draft
 
-Start here only once the user has chosen from the ways that you showed, or if they had decided before.
+Start here only once the user has chosen from the ways that you showed, or if they had decided before. Write the file, and not only your reply.
 
 ```markdown
 # Where the thumbnails are made
@@ -74,7 +73,7 @@ When and where do we make the thumbnails?
 ## Not taken
 
 - A queue with a worker: a second process to run, for a wait that nobody notices.
-- Making it when it is first shown: the first visitor waits, and every page has to handle a thumbnail that is not there.
+- Making it when it is first shown: the first visitor waits.
 
 ## Reopen when
 
@@ -84,6 +83,7 @@ More than one picture a second is uploaded.
 - The decision names the parts, what each does, what passes between them and what happens when one fails. Whoever plans from it has no design left to make.
 - The reasons are those that decided, and the user's own. If they left the choice to you, say so there.
 - `from` names the spec, or is `none`. An earlier decision is named in the text.
+- A record that replaces another says again what still holds of the old one, because that one is dropped as a whole.
 
 **Where the project keeps records of its own,** the new one goes there, in the project's form and under its next number, below the header that the conventions ask for. Where that form has a status too, both say the same. If its instructions for agents do not name that place, ask, and recommend it: nobody looks in two places for a decision.
 
