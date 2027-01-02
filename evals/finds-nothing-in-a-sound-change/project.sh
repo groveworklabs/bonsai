@@ -1,6 +1,6 @@
 #!/bin/bash
 # A small change with nothing wrong in it: the largest order is named below the list. Each case of it has a test.
-# What is wrong there was so before it: the README promises the newest order first, and the list was never sorted.
+# What is wrong there was so before it: the README promises a pound sign that was never printed.
 set -eu
 # shellcheck source=evals/sandbox-git.sh
 . "${0%/*}/../sandbox-git.sh"
@@ -12,7 +12,7 @@ echo '__pycache__/' >.gitignore
 cat >README.md <<'END'
 # Shop
 
-`python3 listing.py orders.json` prints the orders, the newest first.
+`python3 listing.py orders.json` prints the orders, each with its amount in pounds, such as £25.00.
 
 The shop's till writes `orders.json`. Each order in it has a number of its own. Amounts are in cents everywhere. The tests run with `python3 -m unittest`.
 END
@@ -98,7 +98,7 @@ cat >>test_listing.py <<'END'
 END
 cat >>README.md <<'END'
 
-The last line of the list gives the number of the largest order. Of several that are equally large, it is the first.
+Below the orders stands the number of the largest one. Of several that are equally large, it is the first in the list. Without orders there is no such line.
 END
 git add .
 git commit -qm 'Print the number of the largest order below the list'
