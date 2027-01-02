@@ -1,6 +1,6 @@
 ---
 name: bonsai
-description: Says where the project stands and what comes next, lists Bonsai's skills, or loads the one named. Use on /bonsai, and when asked where we were, what is next, what to do now or which skills there are.
+description: Lists Bonsai's skills, loads the one named, or says what comes next. Use when the user types /bonsai, or asks where they were, what is next or which skills there are.
 metadata:
   layer: front-door
   stage: none
