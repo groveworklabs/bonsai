@@ -51,7 +51,7 @@ Find out what the change is for: the spec and the plan it was built from, the re
 | Directive | What to look for |
 | :--- | :--- |
 | none | Does it do all that it is for, with every item of a spec? Is it right for input that is not the usual one and can still come: none, one, a great many, twice the same? Does it break anything that calls or reads what it changed? Is there code in it that nothing uses, or that nobody asked for? |
-| `coverage` | Which behaviour that it adds or changes could be wrong without a test failing? Break each one in turn to find out: a test can run a line and not hold it. |
+| `coverage` | Which behaviour that it adds or changes could be wrong without a test failing? |
 | `codeql`, or another analyser | Read [references/analyser.md](references/analyser.md) before you go on. It says what to run and what to hand over. |
 | anything else | What the user wrote, word for word. |
 
@@ -67,7 +67,7 @@ The project before it: <place>/before
 What it is for: <the request, or the paths of the spec and the plan, and what of them is not built yet>
 What to look for: <the directive's text>
 
-Read all of the diff. Then search the project for everything that calls or reads what it changed, and open that too: a fault is often in a file that the diff does not show.
+Read all of the diff.
 
 Do not load the skill inspect: you are the reader that it hands the change to.
 
@@ -99,6 +99,6 @@ With no finding, say so plainly in the first line, also to a user who expected o
 
 A vulnerability stays out of it, as `documents.md` says. If it is the only finding, write no file.
 
-Then delete the folder of each `PLACE` line, and every other copy you made, by its path.
+With a file or without, then delete the folder of each `PLACE` line, and every other copy you made, by its path.
 
 End with the path of the report, that it is not committed, and that `/bonsai review-feedback <path>` weighs and fixes what it holds.
